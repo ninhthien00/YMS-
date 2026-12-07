@@ -1,0 +1,2116 @@
+/* ==========================================================================
+   YMS Local Music Scanner, SAF/MediaStore Bridge & Poweramp Library Browser
+   - Zero-copy indexing for Android Capacitor YMSNative plugin, SAF & FSA
+   - Chunked async rendering, A-Z fast scrubber, format filters & tag editor
+   - Deferred DOM & bridge listener setup via initLibraryScanner()
+   ========================================================================== */
+'use strict';
+
+const NATIVE_STREAM_BASE = 'https://local-media.internal';
+
+function getAndroidBridge() {
+  return window.AndroidMusicBridge || window.AndroidBridge || null;
+}
+
+function hasCapacitorLocalMusicBridge() {
+  try {
+    return !!(typeof window !== 'undefined' &&
+      window.YMSNative &&
+      typeof window.YMSNative.isAvailable === 'function' &&
+      window.YMSNative.isAvailable() &&
+      typeof window.YMSNative.pickMusicFolder === 'function');
+  } catch (e) {
+    return false;
+  }
+}
+
+function hasNativeMusicBridge() {
+  if (hasCapacitorLocalMusicBridge()) return true;
+  const b = getAndroidBridge();
+  return !!(b && (
+    typeof b.scanAllMusic === 'function' ||
+    typeof b.scanSafLibraries === 'function' ||
+    typeof b.scanMediaStore === 'function' ||
+    typeof b.pickMusicFolder === 'function'
+  ));
+}
+
+function resolveNativeStreamUrl(song) {
+  if (!song || !song.uri) return null;
+  const b = getAndroidBridge();
+  if (b && typeof b.getStreamUrl === 'function') {
+    try {
+      const customUrl = b.getStreamUrl(song.uri);
+      if (customUrl) return customUrl;
+    } catch (e) {}
+  }
+  if (b && typeof b.useDirectContentUri === 'function') {
+    try {
+      if (b.useDirectContentUri()) return song.uri;
+    } catch (e) {}
+  }
+  if (song.uri.startsWith('http://') || song.uri.startsWith('https://')) {
+    return song.uri;
+  }
+  if ((song.uri.startsWith('content://') || song.uri.startsWith('file://')) && typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.convertFileSrc === 'function') {
+    try {
+      return window.Capacitor.convertFileSrc(song.uri);
+    } catch (e) {}
+  }
+  if (song.uri.startsWith('file://')) {
+    return song.uri;
+  }
+  return `${NATIVE_STREAM_BASE}/stream?uri=${encodeURIComponent(song.uri)}`;
+}
+
+function resolveNativeCoverUrl(rawTrack, trackId) {
+  if (rawTrack && rawTrack.coverUrl) return rawTrack.coverUrl;
+  const b = getAndroidBridge();
+  if (b && typeof b.getCoverUrl === 'function') {
+    try {
+      const u = b.getCoverUrl(trackId);
+      if (u) return u;
+    } catch (e) {}
+  }
+  if (b && typeof b.hasCoverEndpoint === 'function') {
+    try {
+      if (b.hasCoverEndpoint()) return `${NATIVE_STREAM_BASE}/cover?id=${encodeURIComponent(trackId)}`;
+    } catch (e) {}
+  }
+  if (hasCapacitorLocalMusicBridge() && !b) {
+    return defaultSvgCover;
+  }
+  return hasNativeMusicBridge() ? `${NATIVE_STREAM_BASE}/cover?id=${encodeURIComponent(trackId)}` : defaultSvgCover;
+}
+
+function configureLibraryPickerMode() {
+  const capNative = hasCapacitorLocalMusicBridge();
+  const nativeAvailable = hasNativeMusicBridge();
+  const b = getAndroidBridge();
+  const btnSaf = document.getElementById('btn-native-saf');
+  const btnMs = document.getElementById('btn-native-mediastore');
+  const btnDir = document.getElementById('btn-dir-api');
+  const btnFbFolder = document.getElementById('btn-fallback-folder');
+  const btnFbFiles = document.getElementById('btn-fallback-files');
+
+  if (nativeAvailable) {
+    if (btnSaf) btnSaf.style.display = (capNative || (b && typeof b.pickMusicFolder === 'function')) ? 'inline-flex' : 'none';
+    if (btnMs) btnMs.style.display = (capNative || (b && (typeof b.scanMediaStore === 'function' || typeof b.scanAllMusic === 'function'))) ? 'inline-flex' : 'none';
+    if (btnDir) btnDir.style.display = 'none';
+    if (btnFbFolder) btnFbFolder.style.display = 'none';
+    if (btnFbFiles) btnFbFiles.style.display = 'none';
+  } else {
+    if (btnSaf) btnSaf.style.display = 'none';
+    if (btnMs) btnMs.style.display = 'none';
+    if (btnDir) btnDir.style.display = window.showDirectoryPicker ? 'inline-flex' : 'none';
+    if (btnFbFolder) btnFbFolder.style.display = 'inline-flex';
+    if (btnFbFiles) btnFbFiles.style.display = 'inline-flex';
+  }
+}
+
+async function runPaginatedNativeImport(fetchPageFn, options = {}) {
+  const silent = !!options.silent;
+  const scanScope = options.scanScope || 'all';
+  const pageSize = Math.max(50, Math.min(500, Number(options.limit || 200)));
+  const state = createNativeIngestSession(scanScope);
+  let offset = 0;
+  let pageNum = 0;
+  let abortedOrDenied = false;
+
+  while (pageNum < 250) {
+    const res = await fetchPageFn(offset, pageSize);
+    if (!res || res.cancelled) {
+      return { cancelled: true, count: state.nextSongs.length };
+    }
+    if (res.denied) {
+      return { denied: true, count: state.nextSongs.length };
+    }
+    ingestNativePageIntoSession(res, state);
+
+    const total = Number(res.total || (offset + (Array.isArray(res.tracks) ? res.tracks.length : 0)) || 0);
+    const loadedSoFar = state.stats.totalReceived;
+    if (!silent) {
+      const pct = total > 0 ? Math.min(96, Math.max(15, Math.round((loadedSoFar / total) * 90) + 6)) : 65;
+      updateScanProgressUI(
+        true,
+        total > 0 ? `Đang lập chỉ mục (${loadedSoFar}/${total})...` : `Đang lập chỉ mục (${loadedSoFar} bài)...`,
+        pct,
+        'Chỉ lưu URI gốc & thông tin nhẹ — không sao chép tệp...'
+      );
+    }
+
+    if (!res.hasMore) break;
+    const nextOff = Number(res.nextOffset);
+    if (!isFinite(nextOff) || nextOff <= offset) break;
+    offset = nextOff;
+    pageNum++;
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  if (!abortedOrDenied) {
+    await finalizeNativeIngestSession(state, silent);
+  }
+  return { cancelled: false, denied: false, count: state.nextSongs.length };
+}
+
+function requestNativeSafFolder() {
+  if (hasCapacitorLocalMusicBridge()) {
+    if (isImporting) return true;
+    window.isImporting = true;
+    updateScanProgressUI(true, 'Đang chọn thư mục SAF...', 15, 'Cấp quyền đọc thư mục nhạc bền vững trên Android...');
+    Promise.resolve(window.YMSNative.pickMusicFolder({ limit: 200 }))
+      .then(async (firstPage) => {
+        if (!firstPage || firstPage.cancelled || !firstPage.success) return;
+        const state = createNativeIngestSession('saf');
+        ingestNativePageIntoSession(firstPage, state);
+        if (firstPage.hasMore && typeof window.YMSNative.scanSafLibraries === 'function') {
+          let offset = Number(firstPage.nextOffset || 200);
+          let pageNum = 1;
+          while (pageNum < 250) {
+            const total = Number(firstPage.total || offset);
+            const pct = total > 0 ? Math.min(96, Math.round((state.stats.totalReceived / total) * 90) + 6) : 70;
+            updateScanProgressUI(true, `Đang lập chỉ mục (${state.stats.totalReceived}/${total})...`, pct, 'Quét phân trang SAF không tải nặng RAM...');
+            const nextPage = await window.YMSNative.scanSafLibraries({ offset, limit: 200 });
+            if (!nextPage || !nextPage.success) break;
+            ingestNativePageIntoSession(nextPage, state);
+            if (!nextPage.hasMore || Number(nextPage.nextOffset) <= offset) break;
+            offset = Number(nextPage.nextOffset);
+            pageNum++;
+            await new Promise(r => setTimeout(r, 0));
+          }
+        }
+        await finalizeNativeIngestSession(state, false);
+      })
+      .catch(() => {
+        showToast('Không thể mở trình chọn thư mục SAF');
+      })
+      .finally(() => {
+        window.isImporting = false;
+        setTimeout(() => updateScanProgressUI(false), 300);
+      });
+    return true;
+  }
+  const b = getAndroidBridge();
+  if (b && typeof b.pickMusicFolder === 'function') {
+    try {
+      b.pickMusicFolder();
+      return true;
+    } catch (e) {
+      showToast('Không thể mở trình chọn thư mục SAF');
+    }
+  }
+  return false;
+}
+
+function requestNativeMusicFiles() {
+  if (hasCapacitorLocalMusicBridge() && typeof window.YMSNative.pickMusicFiles === 'function') {
+    if (isImporting) return true;
+    window.isImporting = true;
+    updateScanProgressUI(true, 'Đang mở bộ chọn tệp nhạc...', 25, 'Chọn bài hát từ thiết bị Android...');
+    Promise.resolve(window.YMSNative.pickMusicFiles())
+      .then(async (res) => {
+        if (!res || res.cancelled || !res.success) return;
+        await ingestNativeTrackList(res, false, { scanScope: 'saf_file' });
+      })
+      .catch(() => {
+        showToast('Không thể mở bộ chọn tệp nhạc');
+      })
+      .finally(() => {
+        window.isImporting = false;
+        setTimeout(() => updateScanProgressUI(false), 300);
+      });
+    return true;
+  }
+  return false;
+}
+
+function getBridgeDeclaredDurationUnit(bridge) {
+  if (!bridge) return null;
+  try {
+    if (typeof bridge.getDurationUnit === 'function') {
+      const u = String(bridge.getDurationUnit() || '').trim().toLowerCase();
+      if (u) return u;
+    }
+    if (typeof bridge.isDurationInMs === 'function') {
+      return bridge.isDurationInMs() ? 'ms' : 's';
+    }
+    if (typeof bridge.isDurationInMilliseconds === 'function') {
+      return bridge.isDurationInMilliseconds() ? 'ms' : 's';
+    }
+  } catch (e) {}
+  return null;
+}
+
+function resolveNativeTrackDurationSec(raw, payloadDurationUnit = null, bridgeUnit = null) {
+  if (!raw || typeof raw !== 'object') return 0;
+  const explicitSec = raw.durationSec ?? raw.durationSeconds;
+  if (explicitSec !== undefined && explicitSec !== null && isFinite(Number(explicitSec)) && Number(explicitSec) > 0) {
+    return Number(explicitSec);
+  }
+  const explicitMs = raw.durationMs ?? raw.durationMillis;
+  if (explicitMs !== undefined && explicitMs !== null && isFinite(Number(explicitMs)) && Number(explicitMs) > 0) {
+    return Number(explicitMs) / 1000;
+  }
+
+  const rawDur = Number(raw.duration || 0);
+  if (!isFinite(rawDur) || rawDur <= 0) return 0;
+
+  const unitHint = String(raw.durationUnit || payloadDurationUnit || bridgeUnit || '').trim().toLowerCase();
+  if (unitHint === 'ms' || unitHint === 'millis' || unitHint === 'millisecond' || unitHint === 'milliseconds') {
+    return rawDur / 1000;
+  }
+  if (unitHint === 's' || unitHint === 'sec' || unitHint === 'secs' || unitHint === 'second' || unitHint === 'seconds') {
+    return rawDur;
+  }
+
+  if (!Number.isInteger(rawDur)) return rawDur;
+
+  const sizeBytes = Number(raw.size || 0);
+  const bitrateKbps = Number(raw.bitrate || 0);
+  if (sizeBytes > 0 && bitrateKbps > 0) {
+    const estSec = (sizeBytes * 8) / (bitrateKbps * 1000);
+    if (estSec > 0.2) {
+      const errAsSec = Math.abs(rawDur - estSec);
+      const errAsMs = Math.abs((rawDur / 1000) - estSec);
+      return errAsMs < errAsSec ? (rawDur / 1000) : rawDur;
+    }
+  }
+
+  return rawDur > 36000 ? rawDur / 1000 : rawDur;
+}
+
+function buildPhysicalTrackSignature(track) {
+  if (!track) return '';
+  const fname = String(track.fileName || '').trim().toLowerCase();
+  const size = Number(track.size || 0);
+  if (fname && size > 0) return `${fname}::${size}`;
+  const folder = String(track.folder || '').trim().toLowerCase();
+  const dur = Math.round(Number(track.duration || 0));
+  if (fname) return `meta::${folder}::${fname}::${dur}`;
+  return String(track.key || track.uri || '');
+}
+
+function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUnit = null) {
+  const uri = String(raw.uri || raw.contentUri || raw.path || '');
+  const fileName = raw.fileName || raw.displayName || uri.split('/').pop() || `track_${idx}.mp3`;
+  const smart = parseSmartFilename(fileName);
+  const trackKey = uri || raw.key || `${raw.folder || 'SAF'}/${fileName}`;
+  const c = customMetaDb[trackKey] || customMetaDb[fileName] || customMetaDb[uri] || {};
+  const ext = (raw.format || fileName.split('.').pop() || 'AUDIO').toUpperCase();
+  const trackId = String(raw.id || uri || fileName);
+  const durationSec = resolveNativeTrackDurationSec(raw, payloadDurationUnit, bridgeUnit);
+  const folderName = raw.folder || raw.bucketDisplayName || (uri.startsWith('content://media/') ? 'MediaStore' : 'Thư mục SAF');
+  const folderPath = raw.folderPath || raw.relativePath || raw.bucketPath || folderName;
+  const incomingLrc = raw.lrcText || raw.lyrics || null;
+  const lrcUri = raw.lrcUri ? String(raw.lrcUri) : null;
+  const hasNativeMeta = !!(durationSec > 0 && raw.title && raw.artist && raw.album);
+
+  return {
+    id: idx,
+    key: trackKey,
+    uri: uri,
+    sourceType: raw.sourceType || (uri.startsWith('content://media/') ? 'mediastore' : 'saf'),
+    path: uri || raw.path || fileName,
+    folderPath: folderPath,
+    size: Number(raw.size || 0),
+    lastModified: Number(raw.lastModified || raw.dateModified || 0),
+    addedAt: Number(raw.addedAt || raw.lastModified || Date.now()),
+    format: ext,
+    sampleRate: Number(raw.sampleRate || 44100),
+    bitrate: Number(raw.bitrate || 0),
+    bitDepth: Number(raw.bitDepth || 0),
+    duration: durationSec,
+    title: c.title || raw.title || smart.title,
+    artist: c.artist || raw.artist || smart.artist || 'Nghệ sĩ chưa biết',
+    album: c.album || raw.album || folderName,
+    genre: c.genre || raw.genre || 'Chưa phân loại',
+    year: raw.year || null,
+    trackNo: Number(raw.trackNo || smart.trackNo || 0),
+    folder: folderName,
+    fileName: fileName,
+    missing: false,
+    coverFp: raw.coverFp || null,
+    coverUrl: resolveNativeCoverUrl(raw, trackId),
+    lrcUri: lrcUri,
+    hasLrc: !!(incomingLrc || raw.hasLrc || lrcUri),
+    lrcText: incomingLrc,
+    _nativeMetaHydrated: hasNativeMeta
+  };
+}
+
+function createNativeIngestSession(scanScope = 'all') {
+  const bridge = getAndroidBridge();
+  const bridgeUnit = getBridgeDeclaredDurationUnit(bridge);
+  const existingScopedNative = allSongs.filter(s => {
+    if (!s || !s.uri) return false;
+    if (scanScope === 'all') return true;
+    return s.sourceType === scanScope;
+  });
+  const keptOtherTracks = allSongs.filter(s => {
+    if (!s) return false;
+    if (!s.uri) return true;
+    if (scanScope === 'all') return false;
+    return s.sourceType !== scanScope;
+  });
+  const existingByKey = new Map(allSongs.map(s => [s.key, s]));
+  const activeKeys = new Set();
+  const seenSignatures = new Map();
+  keptOtherTracks.forEach(s => {
+    const sig = buildPhysicalTrackSignature(s);
+    if (sig) seenSignatures.set(sig, s);
+  });
+  return {
+    scanScope,
+    bridge,
+    bridgeUnit,
+    existingScopedNative,
+    keptOtherTracks,
+    existingByKey,
+    activeKeys,
+    seenSignatures,
+    nextSongs: [],
+    stats: { added: 0, updated: 0, skippedDup: 0, missingChanged: 0, totalReceived: 0 },
+    playingSongKey: (curIndex >= 0 && allSongs[curIndex]) ? allSongs[curIndex].key : null,
+    playingSongSig: (curIndex >= 0 && allSongs[curIndex]) ? buildPhysicalTrackSignature(allSongs[curIndex]) : null
+  };
+}
+
+function ingestNativePageIntoSession(rawPayload, state) {
+  let rawList = null;
+  let payloadDurationUnit = null;
+  if (Array.isArray(rawPayload)) {
+    rawList = rawPayload;
+  } else if (rawPayload && typeof rawPayload === 'object') {
+    payloadDurationUnit = rawPayload.durationUnit || rawPayload.unit || null;
+    rawList = Array.isArray(rawPayload.tracks) ? rawPayload.tracks
+      : (Array.isArray(rawPayload.items) ? rawPayload.items
+        : (Array.isArray(rawPayload.list) ? rawPayload.list : null));
+  }
+  if (!Array.isArray(rawList) || !rawList.length) return;
+
+  const toPersist = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i];
+    if (!item || (!item.uri && !item.key)) continue;
+    state.stats.totalReceived++;
+    const orderIdx = state.nextSongs.length;
+    const normalized = normalizeNativeTrackItem(item, orderIdx, payloadDurationUnit, state.bridgeUnit);
+    if (state.activeKeys.has(normalized.key)) {
+      state.stats.skippedDup++;
+      continue;
+    }
+
+    const sig = buildPhysicalTrackSignature(normalized);
+    if (sig && state.seenSignatures.has(sig)) {
+      const existingWinner = state.seenSignatures.get(sig);
+      if (existingWinner) {
+        if ((!existingWinner.duration || existingWinner.duration <= 0) && normalized.duration > 0) existingWinner.duration = normalized.duration;
+        if (!existingWinner.bitrate && normalized.bitrate) existingWinner.bitrate = normalized.bitrate;
+        if (!existingWinner.coverFp && normalized.coverFp) existingWinner.coverFp = normalized.coverFp;
+        if (isDefaultCover(existingWinner.coverUrl) && normalized.coverUrl && !isDefaultCover(normalized.coverUrl)) {
+          existingWinner.coverUrl = normalized.coverUrl;
+        }
+        if (!existingWinner.lrcUri && normalized.lrcUri) {
+          existingWinner.lrcUri = normalized.lrcUri;
+          existingWinner.hasLrc = true;
+        }
+        if (!existingWinner.hasLrc && normalized.hasLrc) {
+          existingWinner.hasLrc = true;
+        }
+      }
+      state.stats.skippedDup++;
+      continue;
+    }
+
+    state.activeKeys.add(normalized.key);
+    if (sig) state.seenSignatures.set(sig, normalized);
+
+    const prev = state.existingByKey.get(normalized.key);
+    if (prev) {
+      const custom = customMetaDb[normalized.key] || customMetaDb[normalized.fileName] || customMetaDb[normalized.uri] || {};
+      normalized.addedAt = prev.addedAt || normalized.addedAt;
+      normalized.coverFp = normalized.coverFp || prev.coverFp || null;
+      if (isDefaultCover(normalized.coverUrl) && prev.coverUrl && !isDefaultCover(prev.coverUrl) && (!prev.coverUrl.startsWith('blob:') || activeCoverUrls.has(prev.coverUrl))) {
+        normalized.coverUrl = prev.coverUrl;
+      }
+      // Preserve lazily hydrated tags when re-scanning directory index
+      if (prev._nativeMetaHydrated && !normalized._nativeMetaHydrated) {
+        normalized.title = custom.title || prev.title || normalized.title;
+        normalized.artist = custom.artist || prev.artist || normalized.artist;
+        normalized.album = custom.album || prev.album || normalized.album;
+        normalized.genre = custom.genre || prev.genre || normalized.genre;
+        normalized.year = prev.year || normalized.year;
+        normalized.trackNo = prev.trackNo || normalized.trackNo;
+        if (!normalized.duration && prev.duration > 0) normalized.duration = prev.duration;
+        if (!normalized.bitrate && prev.bitrate > 0) normalized.bitrate = prev.bitrate;
+        if (prev.sampleRate > 0) normalized.sampleRate = prev.sampleRate;
+        normalized._nativeMetaHydrated = true;
+      }
+      normalized.lrcUri = normalized.lrcUri || prev.lrcUri || null;
+      const hadLrc = !!(normalized.lrcText || normalized.lrcUri || prev.hasLrc || prev.lrcText);
+      normalized.hasLrc = hadLrc;
+      const inlineLrc = normalized.lrcText || prev.lrcText || null;
+      const wasMissing = !!prev.missing;
+      if (wasMissing) state.stats.missingChanged++;
+
+      const metaChanged = (
+        prev.size !== normalized.size ||
+        prev.lastModified !== normalized.lastModified ||
+        prev.uri !== normalized.uri ||
+        prev.lrcUri !== normalized.lrcUri ||
+        wasMissing ||
+        (normalized.duration > 0 && Math.abs((prev.duration || 0) - normalized.duration) > 1.5) ||
+        !!normalized.lrcText
+      );
+      if (metaChanged) {
+        state.stats.updated++;
+        toPersist.push({
+          ...normalized,
+          lrcText: inlineLrc,
+          _preserveExistingLrc: !inlineLrc && hadLrc,
+          order: orderIdx,
+          _newThumbBlob: null
+        });
+      }
+      normalized.lrcText = null;
+    } else {
+      state.stats.added++;
+      toPersist.push({
+        ...normalized,
+        order: orderIdx,
+        _newThumbBlob: null
+      });
+      normalized.lrcText = null;
+    }
+    state.nextSongs.push(normalized);
+  }
+  if (toPersist.length) persistSongMetaBatch(toPersist);
+}
+
+async function finalizeNativeIngestSession(state, silent = false) {
+  if (state.stats.totalReceived === 0 && state.existingScopedNative.length > 0) {
+    let hasPerm = true;
+    if (hasCapacitorLocalMusicBridge() && typeof window.YMSNative.hasPersistedMusicAccess === 'function') {
+      try {
+        const pRes = await window.YMSNative.hasPersistedMusicAccess();
+        hasPerm = !!(pRes && pRes.granted);
+      } catch (e) {}
+    } else if (state.bridge && typeof state.bridge.hasPersistedAccess === 'function') {
+      try { hasPerm = !!state.bridge.hasPersistedAccess(); } catch (e) {}
+    }
+    if (silent || !hasPerm) {
+      if (!hasPerm) {
+        const banner = document.getElementById('perm-banner');
+        if (banner) banner.classList.add('active');
+      }
+      return;
+    }
+    const marked = [];
+    state.existingScopedNative.forEach(s => {
+      if (!s.missing) {
+        s.missing = true;
+        marked.push({ ...s, order: s.id, _newThumbBlob: null, _preserveExistingLrc: true });
+      }
+    });
+    if (marked.length) persistSongMetaBatch(marked);
+    updateMissingFilesBanner();
+    updateLibraryStatsBar();
+    renderLibraryView();
+    showToast('Không tìm thấy tệp nhạc khả dụng trong lần quét này — giữ lại chỉ mục cũ');
+    return;
+  }
+
+  const removedKeys = [];
+  for (const prev of state.existingScopedNative) {
+    if (!state.activeKeys.has(prev.key)) {
+      removedKeys.push(prev.key);
+    }
+  }
+
+  window.allSongs = [...state.nextSongs, ...state.keptOtherTracks];
+  allSongs.forEach((s, idx) => { s.id = idx; });
+
+  if (state.playingSongKey) {
+    let nextCur = allSongs.findIndex(s => s.key === state.playingSongKey);
+    if (nextCur === -1 && state.playingSongSig) {
+      nextCur = allSongs.findIndex(s => buildPhysicalTrackSignature(s) === state.playingSongSig);
+    }
+    window.curIndex = nextCur;
+  }
+
+  if (removedKeys.length) deleteSongMetaKeys(removedKeys);
+
+  const permBanner = document.getElementById('perm-banner');
+  if (permBanner) permBanner.classList.remove('active');
+  updateMissingFilesBanner();
+
+  const hasVisibleChanges = state.stats.added > 0 || state.stats.updated > 0 || removedKeys.length > 0 || state.stats.missingChanged > 0;
+  if (hasVisibleChanges || !silent) {
+    updateLibraryStatsBar();
+    renderLibraryView();
+  }
+  if (typeof tryRestorePersistedPlaybackState === 'function') {
+    tryRestorePersistedPlaybackState();
+  }
+
+  if (!silent) {
+    showToast(`Đã đồng bộ ${state.nextSongs.length} bài hát từ URI gốc (+${state.stats.added} mới${removedKeys.length ? `, -${removedKeys.length} xóa` : ''}${state.stats.skippedDup ? `, lọc ${state.stats.skippedDup} trùng` : ''})`);
+  }
+}
+
+async function ingestNativeTrackList(rawPayload, silent = false, options = {}) {
+  if (!rawPayload) return;
+  const scanScope = options.scanScope || 'all';
+  const state = createNativeIngestSession(scanScope);
+  ingestNativePageIntoSession(rawPayload, state);
+  if (!Array.isArray(rawPayload) && typeof rawPayload === 'object' &&
+    !Array.isArray(rawPayload.tracks) && !Array.isArray(rawPayload.items) && !Array.isArray(rawPayload.list)) {
+    return;
+  }
+  await finalizeNativeIngestSession(state, silent);
+}
+
+const pendingNativeMetaHydration = new Map();
+async function hydrateNativeTrackMetadataLazy(song) {
+  if (!song || !song.uri || !String(song.uri).startsWith('content://')) return null;
+  if (!hasCapacitorLocalMusicBridge() || typeof window.YMSNative.getTrackMetadata !== 'function') return null;
+  const key = song.key || song.uri;
+  if (pendingNativeMetaHydration.has(key)) {
+    return pendingNativeMetaHydration.get(key);
+  }
+  const promise = (async () => {
+    try {
+      const meta = await window.YMSNative.getTrackMetadata({ uri: song.uri });
+      if (!meta || meta.available === false) return null;
+      const custom = customMetaDb[song.key] || customMetaDb[song.fileName] || customMetaDb[song.uri] || {};
+      let updated = false;
+      if (!custom.title && meta.title && (!song.title || song.title === parseSmartFilename(song.fileName).title)) {
+        song.title = meta.title;
+        updated = true;
+      }
+      if (!custom.artist && meta.artist && (!song.artist || song.artist === 'Nghệ sĩ chưa biết')) {
+        song.artist = meta.artist;
+        updated = true;
+      }
+      if (!custom.album && meta.album && (!song.album || song.album === song.folder)) {
+        song.album = meta.album;
+        updated = true;
+      }
+      if (!custom.genre && meta.genre && (!song.genre || song.genre === 'Chưa phân loại')) {
+        song.genre = meta.genre;
+        updated = true;
+      }
+      if (meta.year && !song.year) { song.year = String(meta.year); updated = true; }
+      if (meta.trackNo > 0 && !song.trackNo) { song.trackNo = Number(meta.trackNo); updated = true; }
+      if (meta.durationMs > 0 && (!song.duration || Math.abs(song.duration - (meta.durationMs / 1000)) > 1)) {
+        song.duration = meta.durationMs / 1000;
+        updated = true;
+      }
+      if (meta.bitrate > 0 && !song.bitrate) { song.bitrate = Number(meta.bitrate); updated = true; }
+      if (meta.sampleRate > 0 && song.sampleRate !== Number(meta.sampleRate)) { song.sampleRate = Number(meta.sampleRate); updated = true; }
+      song._nativeMetaHydrated = true;
+      persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: null, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
+      return { updated, song };
+    } catch (e) {
+      return null;
+    } finally {
+      pendingNativeMetaHydration.delete(key);
+    }
+  })();
+  pendingNativeMetaHydration.set(key, promise);
+  return promise;
+}
+window.hydrateNativeTrackMetadataLazy = hydrateNativeTrackMetadataLazy;
+
+async function scanNativeMediaStore(silent = false) {
+  const capNative = hasCapacitorLocalMusicBridge();
+  const b = getAndroidBridge();
+  if (!b && !capNative) return false;
+  if (isImporting) return true;
+  window.isImporting = true;
+  if (!silent) updateScanProgressUI(true, 'Đang quét MediaStore...', 25, 'Truy xuất trực tiếp URI âm thanh từ thiết bị...');
+  try {
+    if (capNative && typeof window.YMSNative.scanMediaStore === 'function') {
+      const outcome = await runPaginatedNativeImport(
+        (offset, limit) => window.YMSNative.scanMediaStore({ offset, limit }),
+        { silent, scanScope: 'mediastore', limit: 200 }
+      );
+      if (outcome.denied) {
+        if (!silent) showToast('Cần cấp quyền Đọc tệp âm thanh để quét MediaStore (hoặc chọn Thư mục SAF)');
+        return false;
+      }
+      return true;
+    }
+    let rawJson = '[]';
+    let scanScope = 'mediastore';
+    if (b && typeof b.scanMediaStore === 'function') {
+      rawJson = b.scanMediaStore();
+      scanScope = 'mediastore';
+    } else if (b && typeof b.scanAllMusic === 'function') {
+      rawJson = b.scanAllMusic();
+      scanScope = 'all';
+    }
+    const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+    await ingestNativeTrackList(parsed, silent, { scanScope });
+    return true;
+  } catch (e) {
+    if (!silent) showToast('Lỗi đọc dữ liệu từ MediaStore');
+    return false;
+  } finally {
+    window.isImporting = false;
+    if (!silent) setTimeout(() => updateScanProgressUI(false), 300);
+  }
+}
+
+async function syncNativeLibrary(silent = false) {
+  const capNative = hasCapacitorLocalMusicBridge();
+  const b = getAndroidBridge();
+  if (!b && !capNative) return false;
+  if (isImporting) return true;
+  window.isImporting = true;
+  if (!silent) updateScanProgressUI(true, 'Đang quét thư viện SAF / MediaStore...', 25, 'Chỉ đọc metadata nhẹ & URI gốc, không sao chép tệp...');
+  try {
+    if (capNative && typeof window.YMSNative.scanAllMusic === 'function') {
+      let checkedPermissionFallback = false;
+      const outcome = await runPaginatedNativeImport(
+        async (offset, limit) => {
+          const page = await window.YMSNative.scanAllMusic({ offset, limit });
+          if (offset === 0 && !silent && page && page.count === 0 && !page.hasAudioPermission && (page.treeCount || 0) === 0) {
+            checkedPermissionFallback = true;
+            return { cancelled: true };
+          }
+          return page;
+        },
+        { silent, scanScope: 'all', limit: 200 }
+      );
+      if (checkedPermissionFallback && outcome.cancelled) {
+        window.isImporting = false;
+        return await scanNativeMediaStore(false);
+      }
+      return true;
+    }
+    let rawJson = '[]';
+    let scanScope = 'all';
+    if (b && typeof b.scanAllMusic === 'function') {
+      rawJson = b.scanAllMusic();
+      scanScope = 'all';
+    } else if (b && typeof b.scanSafLibraries === 'function') {
+      rawJson = b.scanSafLibraries();
+      scanScope = 'saf';
+    } else if (b && typeof b.scanMediaStore === 'function') {
+      rawJson = b.scanMediaStore();
+      scanScope = 'mediastore';
+    }
+    const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+    await ingestNativeTrackList(parsed, silent, { scanScope });
+    return true;
+  } catch (e) {
+    if (!silent) showToast('Không thể đồng bộ thư viện từ Android');
+    return false;
+  } finally {
+    window.isImporting = false;
+    if (!silent) setTimeout(() => updateScanProgressUI(false), 300);
+  }
+}
+
+window.onSafFolderGranted = async function () {
+  await syncNativeLibrary(false);
+};
+window.onNativeMusicScanned = async function (jsonPayload) {
+  if (jsonPayload) {
+    try {
+      const list = typeof jsonPayload === 'string' ? JSON.parse(jsonPayload) : jsonPayload;
+      await ingestNativeTrackList(list, false, { scanScope: 'all' });
+      return;
+    } catch (e) {}
+  }
+  await syncNativeLibrary(false);
+};
+window.onAndroidPermissionChanged = async function (granted) {
+  const banner = document.getElementById('perm-banner');
+  if (granted) {
+    if (banner) banner.classList.remove('active');
+    await syncNativeLibrary(true);
+  } else if (banner) {
+    banner.classList.add('active');
+  }
+};
+
+const SUPPORTED_AUDIO_REGEX = /\.(mp3|flac|wav|aac|m4a|mp4|ogg|opus|webm|wma)$/i;
+const IGNORED_DIRS = new Set([
+  'android', 'data', 'obb', '.thumbnails', '.cache', 'cache', 'temp', 'tmp',
+  '.trash', '.trashed', 'lost.dir', 'system volume information', '$recycle.bin',
+  'whatsapp', 'telegram', 'dcim', 'pictures', 'movies', 'alarms', 'notifications', 'ringtones',
+  'voice recorder', 'recordings', 'call recordings', 'sound_recorder'
+]);
+
+function isIgnoredDirectory(dirName) {
+  if (!dirName) return false;
+  const lower = dirName.toLowerCase().trim();
+  return lower.startsWith('.') || IGNORED_DIRS.has(lower);
+}
+
+function isValidAudioCandidate(fileName, fileSize) {
+  if (!fileName || fileName.startsWith('.') || fileName.startsWith('._') || fileName.toLowerCase().startsWith('.trashed-')) return false;
+  if (!SUPPORTED_AUDIO_REGEX.test(fileName)) return false;
+  if (typeof fileSize === 'number' && fileSize < 2048) return false;
+  return true;
+}
+
+function parseSmartFilename(fileName) {
+  let base = (fileName || 'Unknown')
+    .replace(/\.(mp3|flac|wav|m4a|mp4|aac|ogg|opus|webm|wma)$/i, '')
+    .replace(/\[(320kbps|128kbps|flac|lossless|hi-res|official|mv|audio|lyric|lyrics)\]/gi, '')
+    .replace(/\((official\s*(mv|video|audio|lyric\s*video)?|audio\s*only|lyric\s*video|hd|hq)\)/gi, '')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let trackNo = 0;
+  const trackPrefix = base.match(/^(\d{1,3})[\.\-\)\s]+\s*(.+)$/);
+  if (trackPrefix) {
+    trackNo = parseInt(trackPrefix[1], 10) || 0;
+    base = trackPrefix[2].trim();
+  }
+
+  const dashParts = base.split(/\s+[-–—]\s+/);
+  if (dashParts.length >= 2 && dashParts[0].length >= 2 && dashParts[0].length <= 48) {
+    return {
+      artist: dashParts[0].trim(),
+      title: dashParts.slice(1).join(' - ').trim() || base,
+      trackNo
+    };
+  }
+  return { artist: null, title: base || 'Unknown', trackNo };
+}
+
+function updateLibraryStatsBar() {
+  const bar = document.getElementById('lib-stats-bar');
+  if (!bar) return;
+  if (!allSongs.length) {
+    bar.classList.remove('visible');
+    return;
+  }
+  bar.classList.add('visible');
+  const folders = new Set(allSongs.map(s => s.folder)).size;
+  const totalSec = allSongs.reduce((acc, s) => acc + (s.duration || 0), 0);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const durText = hrs > 0 ? `${hrs}g ${mins}p` : `${mins} phút`;
+  const hasUri = allSongs.some(s => !!s.uri);
+  const modeTag = hasUri ? 'URI gốc • Zero-Copy' : 'Chỉ lưu chỉ mục';
+  const leftEl = document.getElementById('lib-stats-left');
+  const rightEl = document.getElementById('lib-stats-right');
+  if (leftEl) leftEl.innerText = `${allSongs.length} bài • ${folders} thư mục (${modeTag})`;
+  if (rightEl) rightEl.innerText = totalSec > 0 ? durText : `${allSongs.length} tracks`;
+}
+
+function updateScanProgressUI(active, title = '', pct = 0, sub = '') {
+  const card = document.getElementById('scan-status-card');
+  if (!card) return;
+  card.classList.toggle('active', active);
+  if (!active) return;
+  const titleEl = document.getElementById('scan-status-title');
+  const pctEl = document.getElementById('scan-status-pct');
+  const fillEl = document.getElementById('scan-progress-fill');
+  const subEl = document.getElementById('scan-status-sub');
+  if (titleEl) titleEl.innerText = title;
+  if (pctEl) pctEl.innerText = `${Math.round(pct)}%`;
+  if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  if (subEl) subEl.innerText = sub;
+}
+
+function cancelActiveScan() {
+  if (scanAbortController) {
+    scanAbortController.abort();
+    showToast('Đang dừng quét thư viện...');
+  }
+}
+
+async function requestDirectoryAccess() {
+  if (!window.showDirectoryPicker) {
+    const picker = document.getElementById('folder-picker');
+    if (picker) picker.click();
+    return;
+  }
+  if (isImporting) return;
+  try {
+    const prevDirHandle = currentDirHandle;
+    const pickedHandle = await window.showDirectoryPicker({ mode: 'read' });
+    let isSameDir = false;
+    if (prevDirHandle && typeof prevDirHandle.isSameEntry === 'function') {
+      try { isSameDir = await prevDirHandle.isSameEntry(pickedHandle); } catch (e) {}
+    }
+    window.currentDirHandle = pickedHandle;
+    if (!isSameDir) {
+      libRenderLimit = LIB_CHUNK_SIZE;
+      libGroupRenderLimit = LIB_CHUNK_SIZE;
+      activeLibGroupDetail = null;
+    }
+    const permBanner = document.getElementById('perm-banner');
+    if (permBanner) permBanner.classList.remove('active');
+    if (idb) {
+      const tx = idb.transaction('sys_handles', 'readwrite');
+      tx.objectStore('sys_handles').put(currentDirHandle, 'root_dir');
+    }
+    await scanAndBuildLibrary(currentDirHandle, isSameDir);
+  } catch (e) {}
+}
+
+async function rescanLibraryIncremental() {
+  if (isImporting) {
+    showToast('Đang quét thư viện...');
+    return;
+  }
+  if (hasNativeMusicBridge()) {
+    await syncNativeLibrary(false);
+    return;
+  }
+  if (currentDirHandle) {
+    try {
+      if (await currentDirHandle.queryPermission({ mode: 'read' }) !== 'granted') {
+        const p = await currentDirHandle.requestPermission({ mode: 'read' });
+        if (p !== 'granted') return;
+      }
+      const permBanner = document.getElementById('perm-banner');
+      if (permBanner) permBanner.classList.remove('active');
+      await scanAndBuildLibrary(currentDirHandle, true);
+      return;
+    } catch (e) {}
+  }
+  triggerAddMoreMusic();
+}
+
+async function runConcurrentPool(items, concurrency, workerFn, signal) {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      if (signal && signal.aborted) break;
+      const idx = cursor++;
+      await workerFn(items[idx], idx);
+      if (idx > 0 && idx % 15 === 0) {
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+  });
+  await Promise.all(workers);
+}
+
+async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
+  if (isImporting) return;
+  window.isImporting = true;
+  window.scanAbortController = new AbortController();
+  const signal = scanAbortController.signal;
+  const t0 = performance.now();
+
+  updateScanProgressUI(true, isIncremental ? 'Đang đồng bộ thư viện...' : 'Đang lập chỉ mục thư mục...', 3, 'Đang quét cấu trúc thư mục con...');
+
+  try {
+    const playingSongKey = (curIndex >= 0 && allSongs[curIndex]) ? allSongs[curIndex].key : null;
+    const playingSongSig = (curIndex >= 0 && allSongs[curIndex]) ? buildPhysicalTrackSignature(allSongs[curIndex]) : null;
+    const existingByKey = new Map(allSongs.map(s => [s.key, s]));
+    const seenSignatures = new Set(allSongs.filter(s => s && s.uri && !s.missing).map(s => buildPhysicalTrackSignature(s)));
+    const activeDiskKeys = new Set();
+
+    auxFilesMap.clear();
+    folderCoverMap.clear();
+    const collected = [];
+
+    async function walk(handle, path = '', depth = 0) {
+      if (signal.aborted || depth > 14) return;
+      for await (const entry of handle.values()) {
+        if (signal.aborted) return;
+        if (entry.kind === 'file') {
+          const lower = entry.name.toLowerCase();
+          if (SUPPORTED_AUDIO_REGEX.test(lower)) {
+            collected.push({ entry, path, name: entry.name });
+          } else if (lower.endsWith('.lrc')) {
+            auxFilesMap.set((path + entry.name).toLowerCase(), entry);
+          } else if (/^(cover|folder|front|album|artwork)\.(jpg|jpeg|png|webp)$/i.test(lower)) {
+            folderCoverMap.set(path.toLowerCase(), entry);
+          }
+        } else if (entry.kind === 'directory') {
+          if (!isIgnoredDirectory(entry.name)) {
+            await walk(entry, path + entry.name + '/', depth + 1);
+          }
+        }
+      }
+    }
+
+    await walk(dirHandle);
+
+    const total = collected.length;
+    let processed = 0, added = 0, updated = 0, skippedDup = 0, skippedInvalid = 0, unchanged = 0;
+    let lastUiFlush = 0, lastRenderFlush = 0;
+    const batchToSave = [];
+
+    await runConcurrentPool(collected, 6, async (item) => {
+      if (signal.aborted) return;
+      const key = item.path + item.name;
+      activeDiskKeys.add(key);
+
+      let fileObj = null;
+      try { fileObj = await item.entry.getFile(); } catch (e) {
+        skippedInvalid++;
+        processed++;
+        return;
+      }
+
+      if (!isValidAudioCandidate(fileObj.name, fileObj.size)) {
+        skippedInvalid++;
+        processed++;
+        return;
+      }
+
+      const sig = `${fileObj.name.toLowerCase()}::${fileObj.size}`;
+      const existing = existingByKey.get(key);
+      if (existing && existing.size === fileObj.size && (!existing.lastModified || existing.lastModified === fileObj.lastModified)) {
+        existing.handle = item.entry;
+        seenSignatures.add(sig);
+        if (existing.missing) {
+          existing.missing = false;
+          batchToSave.push({ ...existing, missing: false, order: existing.id, _newThumbBlob: null, _preserveExistingLrc: !!existing.hasLrc && !existing.lrcText });
+        }
+        unchanged++;
+        processed++;
+        return;
+      }
+
+      if (!existing && seenSignatures.has(sig)) {
+        skippedDup++;
+        processed++;
+        return;
+      }
+      const folderName = item.path.replace(/\/$/, '').split('/').pop() || dirHandle.name || 'Thư mục nhạc';
+      const rec = await buildLightweightSongRecord(fileObj, key, item.path, folderName, item.entry, existing);
+      processed++;
+
+      if (!rec) {
+        skippedInvalid++;
+        return;
+      }
+
+      seenSignatures.add(sig);
+      batchToSave.push(rec);
+      if (existing) updated++;
+      else added++;
+
+      if (batchToSave.length >= 25) {
+        persistSongMetaBatch(batchToSave.splice(0, batchToSave.length));
+      }
+
+      const now = performance.now();
+      if (now - lastUiFlush > 90 || processed === total) {
+        lastUiFlush = now;
+        const elapsedSec = Math.max(0.1, (now - t0) / 1000);
+        const speed = Math.round(processed / elapsedSec);
+        const pct = total > 0 ? Math.round((processed / total) * 100) : 100;
+        updateScanProgressUI(
+          true,
+          `Đang quét (${processed}/${total}) • ${speed} bài/s`,
+          pct,
+          `${item.name} • +${added} mới • ${unchanged} không đổi`
+        );
+      }
+
+      if (added > 0 && (added === 24 || now - lastRenderFlush > 550)) {
+        lastRenderFlush = now;
+        updateLibraryStatsBar();
+        renderLibraryView();
+      }
+    }, signal);
+
+    if (batchToSave.length) persistSongMetaBatch(batchToSave);
+
+    let removed = 0;
+    if (!signal.aborted && isIncremental && total > 0) {
+      const removedKeys = [];
+      window.allSongs = allSongs.filter(s => {
+        if (!s.uri && !activeDiskKeys.has(s.key)) {
+          removedKeys.push(s.key);
+          if (s.coverUrl && s.coverUrl.startsWith('blob:') && activeCoverUrls.has(s.coverUrl) && !isActivePlayerCoverUrl(s.coverUrl)) {
+            URL.revokeObjectURL(s.coverUrl);
+            activeCoverUrls.delete(s.coverUrl);
+          }
+          removed++;
+          return false;
+        }
+        return true;
+      });
+      if (removedKeys.length) deleteSongMetaKeys(removedKeys);
+    } else if (!signal.aborted && isIncremental && total === 0) {
+      const markedMissing = [];
+      allSongs.forEach(s => {
+        if (s && !s.uri && !s.missing) {
+          s.missing = true;
+          markedMissing.push({ ...s, missing: true, order: s.id, _newThumbBlob: null, _preserveExistingLrc: !!s.hasLrc && !s.lrcText });
+        }
+      });
+      if (markedMissing.length) persistSongMetaBatch(markedMissing);
+    }
+
+    allSongs.forEach((s, idx) => { s.id = idx; });
+    if (playingSongKey) {
+      let nextCur = allSongs.findIndex(s => s.key === playingSongKey);
+      if (nextCur === -1 && playingSongSig) {
+        nextCur = allSongs.findIndex(s => buildPhysicalTrackSignature(s) === playingSongSig);
+      }
+      window.curIndex = nextCur;
+    }
+    updateMissingFilesBanner();
+    updateLibraryStatsBar();
+    renderLibraryView();
+
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+    const prefix = signal.aborted ? 'Đã dừng quét' : `Hoàn tất (${elapsed}s)`;
+    const summary = `${prefix}: +${added} mới${updated ? `, ~${updated} cập nhật` : ''}${removed ? `, -${removed} đã xóa` : ''}${skippedDup ? `, bỏ qua ${skippedDup} trùng` : ''}`;
+    showToast(summary);
+  } finally {
+    window.isImporting = false;
+    window.scanAbortController = null;
+    try {
+      const fpEl = document.getElementById('folder-picker');
+      const fiEl = document.getElementById('files-picker');
+      if (fpEl) fpEl.value = '';
+      if (fiEl) fiEl.value = '';
+    } catch (e) {}
+    setTimeout(() => updateScanProgressUI(false), 550);
+  }
+}
+
+function triggerAddMoreMusic() {
+  if (hasNativeMusicBridge()) {
+    if (!requestNativeSafFolder()) scanNativeMediaStore(false);
+    return;
+  }
+  if (window.showDirectoryPicker) {
+    requestDirectoryAccess();
+  } else {
+    const picker = document.getElementById('files-picker');
+    if (picker) picker.click();
+  }
+}
+
+async function handleFallbackLocalFiles(files) {
+  if (!files || !files.length || isImporting) return;
+  window.isImporting = true;
+  window.scanAbortController = new AbortController();
+  const signal = scanAbortController.signal;
+  const t0 = performance.now();
+
+  updateScanProgressUI(true, 'Đang lọc danh sách tệp...', 4, 'Đang loại bỏ tệp rác và thư mục hệ thống...');
+
+  try {
+    const list = Array.from(files);
+    const audioFiles = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      const lower = f.name.toLowerCase();
+      const rel = f.webkitRelativePath || f.name;
+      const parts = rel.split('/');
+      if (parts.some(p => isIgnoredDirectory(p))) continue;
+
+      if (SUPPORTED_AUDIO_REGEX.test(lower)) {
+        audioFiles.push(f);
+      } else if (lower.endsWith('.lrc')) {
+        auxFilesMap.set(rel.toLowerCase(), f);
+      } else if (/^(cover|folder|front|album|artwork)\.(jpg|jpeg|png|webp)$/i.test(lower)) {
+        const folderPath = parts.slice(0, -1).join('/').toLowerCase() + (parts.length > 1 ? '/' : '');
+        folderCoverMap.set(folderPath, f);
+      }
+    }
+
+    const existingByKey = new Map(allSongs.map(s => [s.key, s]));
+    const seenSignatures = new Set(allSongs.filter(s => s && !s.missing).map(s => buildPhysicalTrackSignature(s)));
+    const total = audioFiles.length;
+    const batchToSave = [];
+    let processed = 0, added = 0, skippedDup = 0, skippedInvalid = 0;
+    let lastUiFlush = 0, lastRenderFlush = 0;
+
+    await runConcurrentPool(audioFiles, 6, async (file) => {
+      if (signal.aborted) return;
+      const rel = file.webkitRelativePath || file.name;
+
+      if (!isValidAudioCandidate(file.name, file.size)) {
+        skippedInvalid++;
+        processed++;
+        return;
+      }
+
+      const sig = `${file.name.toLowerCase()}::${file.size}`;
+      const existing = existingByKey.get(rel);
+      if ((existing && existing.size === file.size) || (!existing && seenSignatures.has(sig))) {
+        sessionFileMap.set(rel, file);
+        if (existing && existing.missing) {
+          existing.missing = false;
+          batchToSave.push({ ...existing, missing: false, order: existing.id, _newThumbBlob: null, _preserveExistingLrc: !!existing.hasLrc && !existing.lrcText });
+        }
+        skippedDup++;
+        processed++;
+        return;
+      }
+
+      sessionFileMap.set(rel, file);
+      const parts = rel.split('/');
+      const folderPath = parts.length > 1 ? parts.slice(0, -1).join('/') + '/' : '';
+      const folderName = parts.length > 1 ? parts[parts.length - 2] : 'Nhạc trên máy';
+
+      const rec = await buildLightweightSongRecord(file, rel, folderPath, folderName, null, existing);
+      processed++;
+
+      if (!rec) {
+        skippedInvalid++;
+        return;
+      }
+
+      seenSignatures.add(sig);
+      batchToSave.push(rec);
+      added++;
+      if (batchToSave.length >= 25) {
+        persistSongMetaBatch(batchToSave.splice(0, batchToSave.length));
+      }
+
+      const now = performance.now();
+      if (now - lastUiFlush > 90 || processed === total) {
+        lastUiFlush = now;
+        const elapsedSec = Math.max(0.1, (now - t0) / 1000);
+        const speed = Math.round(processed / elapsedSec);
+        const pct = total > 0 ? Math.round((processed / total) * 100) : 100;
+        updateScanProgressUI(true, `Đang lập chỉ mục (${processed}/${total}) • ${speed} bài/s`, pct, file.name);
+      }
+
+      if (added > 0 && (added === 24 || now - lastRenderFlush > 550)) {
+        lastRenderFlush = now;
+        updateLibraryStatsBar();
+        renderLibraryView();
+      }
+    }, signal);
+
+    if (batchToSave.length) persistSongMetaBatch(batchToSave);
+    allSongs.forEach((s, idx) => { s.id = idx; });
+    updateMissingFilesBanner();
+    updateLibraryStatsBar();
+    renderLibraryView();
+
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+    showToast(`${signal.aborted ? 'Đã dừng' : `Hoàn tất (${elapsed}s)`}: +${added} bài hát${skippedDup ? ` (bỏ qua ${skippedDup} trùng)` : ''}`);
+  } finally {
+    window.isImporting = false;
+    window.scanAbortController = null;
+    try {
+      const fpEl = document.getElementById('folder-picker');
+      const fiEl = document.getElementById('files-picker');
+      if (fpEl) fpEl.value = '';
+      if (fiEl) fiEl.value = '';
+    } catch (e) {}
+    setTimeout(() => updateScanProgressUI(false), 550);
+  }
+}
+
+const LIB_CHUNK_SIZE = 60;
+let libRenderLimit = LIB_CHUNK_SIZE;
+let libGroupRenderLimit = LIB_CHUNK_SIZE;
+
+let activeLibGroupDetail = null;
+let libNavDirection = 'none';
+let libTrackSortMode = safeGetStorage('yms_lib_track_sort', 'alpha');
+let libGroupSortMode = safeGetStorage('yms_lib_group_sort', 'alpha');
+let libFormatFilter = safeGetStorage('yms_lib_format_filter', 'all');
+let libAlbumViewMode = safeGetStorage('yms_lib_album_view', 'grid');
+let isLocalMultiSelectMode = false;
+let selectedLocalSongKeys = new Set();
+
+function getFirstAlphaChar(str) {
+  if (!str) return '#';
+  const cleaned = String(str).trim()
+    .replace(/^[đĐ]/, 'D')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+  const ch = cleaned.charAt(0);
+  return /[A-Z]/.test(ch) ? ch : '#';
+}
+
+function isHiResSong(song) {
+  if (!song) return false;
+  const fmt = (song.format || '').toUpperCase();
+  return fmt === 'FLAC' || fmt === 'WAV' || fmt === 'ALAC' || (song.bitDepth || 0) >= 24 || (song.sampleRate || 0) >= 88200;
+}
+
+function formatAudioSpecShort(song) {
+  if (!song) return 'AUDIO';
+  const fmt = (song.format || 'AUDIO').toUpperCase();
+  if (song.bitDepth && song.bitDepth >= 16) return `${fmt} ${song.bitDepth}b`;
+  if (song.bitrate && song.bitrate > 0) return `${fmt} ${song.bitrate}k`;
+  return fmt;
+}
+
+function matchesLibFormatFilter(song, filterMode = libFormatFilter) {
+  if (!song) return false;
+  if (filterMode === 'available') return !song.missing;
+  if (filterMode === 'all') return true;
+  const fmt = (song.format || '').toUpperCase();
+  if (filterMode === 'lossless') return fmt === 'FLAC' || fmt === 'WAV' || fmt === 'ALAC';
+  if (filterMode === 'mp3') return fmt === 'MP3';
+  if (filterMode === 'aac') return fmt === 'AAC' || fmt === 'M4A' || fmt === 'MP4';
+  if (filterMode === 'ogg') return fmt === 'OGG' || fmt === 'OPUS' || fmt === 'WEBM';
+  return true;
+}
+
+function sortSongsByMode(songs, mode = libTrackSortMode) {
+  const list = [...songs];
+  list.sort((a, b) => {
+    if (mode === 'artist') {
+      const cmp = (a.artist || '').localeCompare(b.artist || '', 'vi', { sensitivity: 'base' });
+      return cmp !== 0 ? cmp : (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+    }
+    if (mode === 'album') {
+      const cmp = (a.album || '').localeCompare(b.album || '', 'vi', { sensitivity: 'base' });
+      if (cmp !== 0) return cmp;
+      if ((a.trackNo || 0) !== (b.trackNo || 0)) return (a.trackNo || 9999) - (b.trackNo || 9999);
+      return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+    }
+    if (mode === 'duration') return (b.duration || 0) - (a.duration || 0);
+    if (mode === 'format') {
+      const cmp = (a.format || '').localeCompare(b.format || '');
+      return cmp !== 0 ? cmp : (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+    }
+    if (mode === 'recent') return (b.addedAt || b.lastModified || 0) - (a.addedAt || a.lastModified || 0);
+    return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+  });
+  return list;
+}
+
+function sortGroupsByMode(groups, mode = libGroupSortMode) {
+  const list = [...groups];
+  list.sort((a, b) => {
+    if (mode === 'count') return b.songs.length - a.songs.length;
+    if (mode === 'duration') return b.totalSec - a.totalSec;
+    return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+  });
+  return list;
+}
+
+function toggleLibrarySearchBar(forceOpen = null) {
+  const wrap = document.getElementById('lib-search-wrap');
+  const inp = document.getElementById('search-input');
+  if (!wrap) return;
+  const shouldOpen = forceOpen !== null ? !!forceOpen : !wrap.classList.contains('open');
+  wrap.classList.toggle('open', shouldOpen);
+  if (shouldOpen && inp) {
+    setTimeout(() => { inp.focus(); }, 40);
+  } else if (!shouldOpen && inp && inp.value) {
+    inp.value = '';
+    renderLibraryView();
+  }
+  if (typeof renderLibToolbarFromState === 'function') renderLibToolbarFromState();
+  vibrate();
+}
+
+function clearLibrarySearch(close = false) {
+  const inp = document.getElementById('search-input');
+  const wrap = document.getElementById('lib-search-wrap');
+  if (inp) inp.value = '';
+  if (close && wrap) wrap.classList.remove('open');
+  renderLibraryView();
+  vibrate();
+}
+
+function updateAlphaIndexVisibility(tabNameOverride = null) {
+  const alphaEl = document.getElementById('alpha-index');
+  const songListEl = document.getElementById('song-list');
+  if (!alphaEl) return;
+  const onLibTab = tabNameOverride
+    ? (tabNameOverride === 'folders')
+    : document.getElementById('tab-folders')?.classList.contains('active');
+  if (!onLibTab) {
+    alphaEl.classList.remove('visible');
+    if (songListEl) songListEl.classList.remove('no-alpha');
+    return;
+  }
+  let showAlpha = false;
+  if (currentLibCategory === 'playlists') {
+    if (typeof activePlaylistDetailId !== 'undefined' && activePlaylistDetailId) {
+      const pl = (typeof ymsPlaylists !== 'undefined') ? ymsPlaylists.find(p => p.id === activePlaylistDetailId) : null;
+      showAlpha = !!(pl && Array.isArray(pl.items) && pl.items.length > 12);
+    } else {
+      showAlpha = (typeof ymsPlaylists !== 'undefined' && ymsPlaylists.length > 8 && typeof playlistListSortMode !== 'undefined' && playlistListSortMode === 'alpha');
+    }
+  } else {
+    showAlpha = (allSongs.length > 0 || (currentLibCategory === 'favs' && favorites.size > 0));
+  }
+  alphaEl.classList.toggle('visible', showAlpha);
+  if (songListEl) songListEl.classList.toggle('no-alpha', !showAlpha);
+}
+
+function setLibCategoryBase(cat, btn) {
+  if (cat !== currentLibCategory) {
+    activeLibGroupDetail = null;
+    libNavDirection = 'none';
+  }
+  if (!btn) {
+    btn = document.querySelector(`#lib-nav-pills .lib-pill[data-cat="${cat}"]`);
+  }
+  window.currentLibCategory = cat;
+  libRenderLimit = LIB_CHUNK_SIZE;
+  libGroupRenderLimit = LIB_CHUNK_SIZE;
+  document.querySelectorAll('.lib-pill').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  exitLocalMultiSelectMode(true);
+  renderLibraryView();
+  vibrate();
+}
+var setLibCategory = setLibCategoryBase;
+
+function openLocalCategoryDetail(category, key, title, sub = '') {
+  activeLibGroupDetail = { category, key, title, sub };
+  libNavDirection = 'open';
+  libRenderLimit = LIB_CHUNK_SIZE;
+  exitLocalMultiSelectMode(true);
+  renderLibraryView();
+  const libTab = document.getElementById('tab-folders');
+  if (libTab) libTab.scrollTop = 0;
+  vibrate();
+}
+
+function closeLocalCategoryDetail() {
+  exitLocalMultiSelectMode(true);
+  activeLibGroupDetail = null;
+  libNavDirection = 'back';
+  libRenderLimit = LIB_CHUNK_SIZE;
+  renderLibraryView();
+  const libTab = document.getElementById('tab-folders');
+  if (libTab) libTab.scrollTop = 0;
+  vibrate();
+}
+
+function buildGroupBuckets(songs, category) {
+  const map = new Map();
+  for (const s of songs) {
+    let key = s.folderPath || s.folder || 'Thư mục nhạc';
+    let title = s.folder || 'Thư mục nhạc';
+    let sub = (s.folderPath && s.folderPath !== s.folder) ? s.folderPath : (s.sourceType === 'mediastore' ? 'MediaStore' : 'Thư mục nội bộ');
+    if (category === 'albums') {
+      title = s.album || s.folder || 'Album chưa biết';
+      key = title.toLowerCase();
+      sub = s.artist || 'Nghệ sĩ chưa biết';
+    } else if (category === 'artists') {
+      title = s.artist || 'Nghệ sĩ chưa biết';
+      key = title.toLowerCase();
+      sub = '';
+    } else if (category === 'genres') {
+      title = s.genre || 'Chưa phân loại';
+      key = title.toLowerCase();
+      sub = '';
+    } else {
+      key = String(key);
+    }
+    if (!map.has(key)) {
+      map.set(key, { key, title, sub, songs: [], totalSec: 0, covers: [], coverFps: [], coverSet: new Set(), albums: new Set() });
+    }
+    const g = map.get(key);
+    g.songs.push(s);
+    g.totalSec += (s.duration || 0);
+    if (s.album) g.albums.add(s.album);
+    const hasCoverRef = !isDefaultCover(s.coverUrl) || !!s.coverFp;
+    const dedupKey = s.coverFp || s.coverUrl;
+    if (hasCoverRef && dedupKey && !g.coverSet.has(dedupKey)) {
+      g.coverSet.add(dedupKey);
+      if (g.covers.length < 4) {
+        g.covers.push(s.coverUrl || defaultSvgCover);
+        g.coverFps.push(s.coverFp || null);
+      }
+    }
+  }
+  const list = Array.from(map.values());
+  list.forEach(g => {
+    if (category === 'artists') {
+      g.sub = `${g.albums.size} album • ${g.songs.length} bài`;
+    } else if (category === 'genres') {
+      const mins = Math.floor(g.totalSec / 60);
+      g.sub = `${g.songs.length} bài hát${mins > 0 ? ' • ' + mins + ' phút' : ''}`;
+    }
+  });
+  return sortGroupsByMode(list);
+}
+
+function filterSongsForCurrentScope(ignoreCategoryDetail = false) {
+  const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+  return allSongs.filter(song => {
+    if (!song) return false;
+    if (!matchesLibFormatFilter(song)) return false;
+    if (currentLibCategory === 'favs' && !favorites.has(song.fileName)) return false;
+    if (!ignoreCategoryDetail && activeLibGroupDetail) {
+      const d = activeLibGroupDetail;
+      if (d.category === 'folders' && (song.folderPath || song.folder || 'Thư mục nhạc') !== d.key) return false;
+      if (d.category === 'albums' && (song.album || song.folder || 'Album chưa biết').toLowerCase() !== d.key) return false;
+      if (d.category === 'artists' && (song.artist || 'Nghệ sĩ chưa biết').toLowerCase() !== d.key) return false;
+      if (d.category === 'genres' && (song.genre || 'Chưa phân loại').toLowerCase() !== d.key) return false;
+    }
+    if (!kw) return true;
+    return (`${song.title} ${song.artist} ${song.album} ${song.genre || ''} ${song.folder}`).toLowerCase().includes(kw);
+  });
+}
+
+async function playLocalSongList(songs, startIdx = 0, forceShuffle = false, contextTitle = '') {
+  const playable = (Array.isArray(songs) ? songs : []).filter(s => s && !s.missing);
+  const list = playable.length ? playable : (Array.isArray(songs) ? songs : []);
+  if (!list.length) {
+    showToast('Không có bài hát khả dụng để phát');
+    return;
+  }
+  const descriptors = list.map(buildUnifiedTrackDescriptorFromLocal);
+  let pickIdx = Math.max(0, Math.min(descriptors.length - 1, startIdx));
+  if (forceShuffle) {
+    if (!isShuffle) {
+      window.isShuffle = true;
+      safeSetStorage('yms_shuffle', 'true');
+      if (btnShuffle) btnShuffle.classList.add('active');
+    }
+    pickIdx = Math.floor(Math.random() * descriptors.length);
+  }
+  await UnifiedPlaybackController.playUnifiedItem(descriptors[pickIdx], descriptors, pickIdx, null, contextTitle);
+  if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
+  vibrate();
+}
+
+function toggleLocalSongSelection(songKey) {
+  if (selectedLocalSongKeys.has(songKey)) selectedLocalSongKeys.delete(songKey);
+  else selectedLocalSongKeys.add(songKey);
+  document.querySelectorAll('.song-card[data-song-key]').forEach(card => {
+    if (card.dataset.songKey === songKey) {
+      const checked = selectedLocalSongKeys.has(songKey);
+      card.classList.toggle('is-selected', checked);
+      const cb = card.querySelector('.pa-pl-checkbox');
+      if (cb) {
+        cb.classList.toggle('checked', checked);
+        cb.innerText = checked ? '✓' : '';
+      }
+    }
+  });
+  if (typeof updateUnifiedMultiSelectBarUI === 'function') updateUnifiedMultiSelectBarUI();
+  vibrate();
+}
+
+function enterLocalMultiSelectMode(initialKey = null) {
+  isLocalMultiSelectMode = true;
+  selectedLocalSongKeys.clear();
+  if (initialKey) selectedLocalSongKeys.add(initialKey);
+  renderLibraryView();
+  if (typeof updateUnifiedMultiSelectBarUI === 'function') updateUnifiedMultiSelectBarUI();
+  vibrate();
+}
+
+function exitLocalMultiSelectMode(silent = false) {
+  if (!isLocalMultiSelectMode && selectedLocalSongKeys.size === 0) return;
+  isLocalMultiSelectMode = false;
+  selectedLocalSongKeys.clear();
+  if (typeof updateUnifiedMultiSelectBarUI === 'function') updateUnifiedMultiSelectBarUI();
+  if (!silent && currentLibCategory !== 'playlists') renderLibraryView();
+}
+
+function toggleLocalMultiSelectMode() {
+  if (isLocalMultiSelectMode) exitLocalMultiSelectMode(false);
+  else enterLocalMultiSelectMode(null);
+}
+
+function getLocalTrackListInCurrentContext() {
+  if (activeLibGroupDetail) {
+    return sortSongsByMode(filterSongsForCurrentScope(false));
+  }
+  return sortSongsByMode(filterSongsForCurrentScope(true));
+}
+
+function playCurrentLibContext(forceShuffle = false) {
+  const songs = getLocalTrackListInCurrentContext();
+  if (!songs.length) {
+    showToast('Không có bài hát nào để phát');
+    return;
+  }
+  const ctxLabel = activeLibGroupDetail ? activeLibGroupDetail.title : (currentLibCategory === 'favs' ? 'Bài hát yêu thích' : 'Thư viện nhạc');
+  playLocalSongList(songs, 0, forceShuffle, ctxLabel);
+}
+
+function renderLibToolbarFromState() {
+  const slot = document.getElementById('pa-lib-toolbar-slot');
+  if (!slot) return;
+  if (currentLibCategory === 'playlists' || !allSongs.length) {
+    slot.innerHTML = '';
+    return;
+  }
+  const searchOpen = document.getElementById('lib-search-wrap')?.classList.contains('open');
+  const inDetail = !!activeLibGroupDetail;
+  const isGroupGridCat = !inDetail && (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists' || currentLibCategory === 'genres');
+  const filterActive = libFormatFilter !== 'all';
+
+  slot.innerHTML = `
+    <div class="pa-lib-toolbar">
+      <div class="pa-toolbar-group">
+        <button type="button" class="pa-tool-btn primary" onclick="playCurrentLibContext(true)" title="Phát ngẫu nhiên">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+          <span>Trộn</span>
+        </button>
+        <button type="button" class="pa-tool-btn" onclick="playCurrentLibContext(false)" title="Phát tất cả">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <span>Phát</span>
+        </button>
+        ${!isGroupGridCat ? `
+          <button type="button" class="pa-tool-btn ${isLocalMultiSelectMode ? 'active' : ''}" onclick="toggleLocalMultiSelectMode()" title="Chọn nhiều bài">☑ Chọn</button>
+        ` : ''}
+      </div>
+      <div class="pa-toolbar-group">
+        ${(!inDetail && currentLibCategory === 'albums') ? `
+          <button type="button" class="pa-tool-btn icon-only" onclick="toggleLibAlbumViewMode()" title="Chuyển Lưới / Danh sách">
+            ${libAlbumViewMode === 'grid'
+              ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>'
+              : '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></svg>'}
+          </button>
+        ` : ''}
+        ${(!inDetail && currentLibCategory === 'folders') ? `
+          <button type="button" class="pa-tool-btn icon-only" onclick="rescanLibraryIncremental()" title="Quét lại thư mục">↻</button>
+        ` : ''}
+        <button type="button" class="pa-tool-btn icon-only ${searchOpen ? 'active' : ''}" onclick="toggleLibrarySearchBar()" title="Tìm kiếm">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button type="button" class="pa-tool-btn ${filterActive ? 'active' : ''}" onclick="openLibOptionsSheet('${isGroupGridCat ? 'groups' : 'tracks'}')" title="Sắp xếp & Bộ lọc">⇅ ⋮</button>
+      </div>
+    </div>
+  `;
+}
+
+function toggleLibAlbumViewMode() {
+  libAlbumViewMode = (libAlbumViewMode === 'grid') ? 'list' : 'grid';
+  safeSetStorage('yms_lib_album_view', libAlbumViewMode);
+  renderLibraryView();
+  vibrate();
+}
+
+function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
+  const isCurrent = (song.id === curIndex);
+  const isSelected = selectedLocalSongKeys.has(song.key);
+  const normChar = getFirstAlphaChar(song.title);
+
+  const card = document.createElement('div');
+  card.className = `song-card${isSelected ? ' is-selected' : ''}${song.missing ? ' is-missing' : ''}`;
+  card.setAttribute('data-firstchar', normChar);
+  card.dataset.songKey = song.key;
+  card.style.borderColor = isCurrent ? 'var(--primary)' : (isSelected ? 'var(--primary)' : 'var(--glass-border)');
+
+  const checkbox = document.createElement('span');
+  checkbox.className = `pa-pl-checkbox${isSelected ? ' checked' : ''}`;
+  checkbox.innerText = isSelected ? '✓' : '';
+
+  const left = document.createElement('div');
+  left.className = 'song-card-left';
+
+  const thumb = document.createElement('img');
+  thumb.className = 'lib-thumb';
+  thumb.loading = 'lazy';
+  thumb.decoding = 'async';
+  thumb.alt = '';
+  thumb.onerror = function () { this.onerror = null; this.src = defaultSvgCover; };
+  bindSongCoverImg(thumb, song);
+
+  const durLabel = song.duration > 0 ? ` • ${fmtTime(song.duration)}` : '';
+  const fmtClass = song.missing ? 'song-fmt-pill missing-pill' : (isHiResSong(song) ? 'song-fmt-pill hires' : 'song-fmt-pill');
+  const fmtText = song.missing ? 'MẤT TỆP' : formatAudioSpecShort(song);
+  const fmtBadge = `<span class="${fmtClass}">${escapeHtml(fmtText)}</span>`;
+
+  const info = document.createElement('div');
+  info.className = 'song-info';
+  info.innerHTML = `
+    <span class="song-card-title" style="${isCurrent ? 'color:var(--primary);' : ''}">${escapeHtml(song.title)}</span>
+    <span class="song-card-sub">${fmtBadge}<span>${escapeHtml(song.artist)}${durLabel}</span></span>
+  `;
+
+  left.appendChild(checkbox);
+  left.appendChild(thumb);
+  left.appendChild(info);
+
+  const isLocalPlaying = !!(audio && !audio.paused);
+  const right = document.createElement('div');
+  right.style.cssText = 'display:flex; align-items:center; gap:4px; flex-shrink:0;';
+  right.innerHTML = `
+    <div class="eq-wave ${isCurrent && isLocalPlaying ? 'playing' : ''}" data-song-id="${song.id}"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+    <button type="button" style="background:none; border:none; color:var(--outline); font-size:20px; padding:6px 8px; cursor:pointer;" onclick="openBottomSheet(${song.id}, event)" title="Tùy chọn">⋮</button>
+  `;
+
+  card.appendChild(left);
+  card.appendChild(right);
+
+  let lpTimer = null;
+  let lpTriggered = false;
+  card.addEventListener('pointerdown', (ev) => {
+    if (ev.target && ev.target.closest('button')) return;
+    lpTriggered = false;
+    lpTimer = setTimeout(() => {
+      lpTriggered = true;
+      if (!isLocalMultiSelectMode) enterLocalMultiSelectMode(song.key);
+      else toggleLocalSongSelection(song.key);
+    }, 430);
+  });
+  const cancelLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+  card.addEventListener('pointerup', cancelLp);
+  card.addEventListener('pointercancel', cancelLp);
+  card.addEventListener('pointermove', cancelLp);
+
+  card.onclick = (ev) => {
+    if (lpTriggered) { lpTriggered = false; return; }
+    if (ev.target && ev.target.closest('button')) return;
+    if (isLocalMultiSelectMode) {
+      toggleLocalSongSelection(song.key);
+      return;
+    }
+    vibrate();
+    if (Array.isArray(queueSongs) && queueSongs.length > 0 && (activeLibGroupDetail || libTrackSortMode !== 'alpha' || libFormatFilter !== 'all')) {
+      const qIdx = queueSongs.findIndex(x => x.key === song.key);
+      playLocalSongList(queueSongs, qIdx >= 0 ? qIdx : 0, false, queueTitle);
+    } else {
+      playByIndex(song.id);
+      if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
+    }
+  };
+  return card;
+}
+
+function renderGroupCategoryCard(group, category, idx) {
+  const normChar = getFirstAlphaChar(group.title);
+  const durMin = Math.floor(group.totalSec / 60);
+  const durTxt = durMin >= 60 ? `${Math.floor(durMin / 60)}g ${durMin % 60}p` : (durMin > 0 ? `${durMin}p` : '');
+  const coverSrc = group.covers[0] || defaultSvgCover;
+  const isArtist = category === 'artists';
+
+  const card = document.createElement('div');
+  card.className = 'pa-cat-card';
+  card.setAttribute('data-firstchar', normChar);
+  card.style.setProperty('--stagger-i', idx);
+
+  const folderChip = category === 'folders'
+    ? `<span class="pa-folder-chip"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></span>`
+    : (category === 'genres'
+      ? `<span class="pa-folder-chip" style="font-size:9px; font-weight:900;">♪</span>`
+      : '');
+
+  card.innerHTML = `
+    <div class="pa-cat-thumb${isArtist ? ' is-circle' : ''}">
+      <img src="${escapeHtml(coverSrc)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+      ${folderChip}
+    </div>
+    <div class="pa-pl-info">
+      <div class="pa-pl-name">${escapeHtml(group.title)}</div>
+      <div class="pa-pl-sub-primary">${group.songs.length} bài hát${durTxt ? ' • ' + durTxt : ''}</div>
+      ${group.sub ? `<div class="pa-pl-sub-secondary">${escapeHtml(group.sub)}</div>` : ''}
+    </div>
+    <div class="pa-pl-card-actions" onclick="event.stopPropagation();">
+      <button type="button" class="pa-pl-quick-play" title="Phát nhóm này">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px;"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+    </div>
+  `;
+
+  const catThumbImg = card.querySelector('.pa-cat-thumb img');
+  if (catThumbImg) {
+    bindSongCoverImg(catThumbImg, { coverFp: (group.coverFps && group.coverFps[0]) || null, coverUrl: coverSrc });
+  }
+
+  const quickPlayBtn = card.querySelector('.pa-pl-quick-play');
+  if (quickPlayBtn) {
+    quickPlayBtn.onclick = (ev) => {
+      ev.stopPropagation();
+      playLocalSongList(sortSongsByMode(group.songs), 0, false, `${group.title}`);
+    };
+  }
+  card.onclick = () => openLocalCategoryDetail(category, group.key, group.title, group.sub);
+  return card;
+}
+
+function renderAlbumGridCard(group, idx) {
+  const normChar = getFirstAlphaChar(group.title);
+  const coverSrc = group.covers[0] || defaultSvgCover;
+  const card = document.createElement('div');
+  card.className = 'pa-pl-card';
+  card.setAttribute('data-firstchar', normChar);
+  card.style.setProperty('--stagger-i', idx);
+
+  card.innerHTML = `
+    <div class="pa-pl-mosaic">
+      <img src="${escapeHtml(coverSrc)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+      <span class="pa-pl-grid-badge">${group.songs.length} bài</span>
+      <button type="button" class="pa-pl-grid-play-fab" title="Phát album">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px;"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+    </div>
+    <div class="pa-pl-info">
+      <div class="pa-pl-name">${escapeHtml(group.title)}</div>
+      <div class="pa-pl-sub-secondary">${escapeHtml(group.sub || 'Album')}</div>
+    </div>
+  `;
+
+  const albumThumbImg = card.querySelector('.pa-pl-mosaic img');
+  if (albumThumbImg) {
+    bindSongCoverImg(albumThumbImg, { coverFp: (group.coverFps && group.coverFps[0]) || null, coverUrl: coverSrc });
+  }
+
+  const playFab = card.querySelector('.pa-pl-grid-play-fab');
+  if (playFab) {
+    playFab.onclick = (ev) => {
+      ev.stopPropagation();
+      playLocalSongList(sortSongsByMode(group.songs, 'album'), 0, false, group.title);
+    };
+  }
+  card.onclick = () => openLocalCategoryDetail('albums', group.key, group.title, group.sub);
+  return card;
+}
+
+function renderLibraryViewBase(expandAll = false) {
+  const box = document.getElementById('song-list');
+  updateAlphaIndexVisibility();
+  renderLibToolbarFromState();
+
+  if (!allSongs.length) {
+    if (box) {
+      box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Thêm nhạc</b> để chọn bài hoặc quét thư mục.</div>`;
+    }
+    return;
+  }
+  if (expandAll === true) {
+    libRenderLimit = allSongs.length;
+    libGroupRenderLimit = allSongs.length;
+  }
+
+  const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+  const frag = document.createDocumentFragment();
+  const sortLabelMap = { alpha: 'A-Z', artist: 'Ca sĩ', album: 'Album', duration: 'Thời lượng', format: 'Định dạng', recent: 'Mới thêm' };
+
+  if (activeLibGroupDetail && (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists' || currentLibCategory === 'genres')) {
+    const d = activeLibGroupDetail;
+    const animCls = libNavDirection === 'open' ? 'pa-view-enter-right' : '';
+    libNavDirection = 'none';
+
+    const wrap = document.createElement('div');
+    if (animCls) wrap.className = animCls;
+
+    const catBackNames = { folders: 'Tất cả Thư mục', albums: 'Tất cả Album', artists: 'Tất cả Ca sĩ', genres: 'Tất cả Thể loại' };
+    const backBar = document.createElement('div');
+    backBar.className = 'pa-pl-back-bar';
+    backBar.innerHTML = `
+      <button type="button" class="pa-pl-back-btn" onclick="closeLocalCategoryDetail()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        <span>${catBackNames[d.category] || 'Danh mục'}</span>
+      </button>
+      <span style="font-size:11px; font-weight:800; color:var(--outline);">⇅ ${sortLabelMap[libTrackSortMode] || 'A-Z'}</span>
+    `;
+    wrap.appendChild(backBar);
+
+    const groupSongs = sortSongsByMode(filterSongsForCurrentScope(false), d.category === 'albums' && libTrackSortMode === 'alpha' ? 'album' : libTrackSortMode);
+    const totalSec = groupSongs.reduce((acc, s) => acc + (s.duration || 0), 0);
+    const mins = Math.floor(totalSec / 60);
+    const hrs = Math.floor(mins / 60);
+    const durStr = hrs > 0 ? `${hrs}g ${mins % 60}p` : `${mins} phút`;
+    const heroSong = groupSongs.find(s => !isDefaultCover(s.coverUrl) || s.coverFp) || null;
+    const heroCover = (heroSong && heroSong.coverUrl) || defaultSvgCover;
+
+    const hero = document.createElement('div');
+    hero.className = 'pa-pl-hero';
+    hero.innerHTML = `
+      <div class="pa-pl-hero-top">
+        <div class="pa-pl-mosaic pa-pl-hero-art">
+          <img src="${escapeHtml(heroCover)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        </div>
+        <div class="pa-pl-hero-meta">
+          <div class="pa-pl-hero-title">${escapeHtml(d.title)}</div>
+          ${d.sub ? `<div class="pa-pl-hero-desc">${escapeHtml(d.sub)}</div>` : ''}
+          <div class="pa-pl-hero-chips">
+            <span class="pa-pl-stat-chip accent">${groupSongs.length} bài hát</span>
+            ${totalSec > 0 ? `<span class="pa-pl-stat-chip">${durStr}</span>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+    const heroImg = hero.querySelector('.pa-pl-hero-art img');
+    if (heroImg && heroSong) bindSongCoverImg(heroImg, heroSong);
+    wrap.appendChild(hero);
+
+    if (!groupSongs.length) {
+      const emptyEl = document.createElement('p');
+      emptyEl.style.cssText = 'text-align:center; padding:24px; color:var(--outline);';
+      emptyEl.innerText = 'Không tìm thấy bài hát phù hợp trong mục này.';
+      wrap.appendChild(emptyEl);
+      if (box) { box.innerHTML = ''; box.appendChild(wrap); }
+      return;
+    }
+
+    const listEl = document.createElement('div');
+    listEl.className = isLocalMultiSelectMode ? 'pa-local-multiselect-active' : '';
+    const slice = kw ? groupSongs.slice(0, Math.max(libRenderLimit, LIB_CHUNK_SIZE * 2)) : groupSongs.slice(0, libRenderLimit);
+    slice.forEach(song => listEl.appendChild(buildLocalSongCardEl(song, groupSongs, d.title)));
+    wrap.appendChild(listEl);
+
+    if (groupSongs.length > slice.length) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn-tool';
+      moreBtn.style.cssText = 'width:100%; padding:12px; margin-top:6px;';
+      moreBtn.innerText = `Hiển thị thêm (${groupSongs.length - slice.length} bài còn lại)`;
+      moreBtn.onclick = () => { libRenderLimit += LIB_CHUNK_SIZE; renderLibraryView(); };
+      wrap.appendChild(moreBtn);
+    }
+
+    if (box) {
+      box.innerHTML = '';
+      box.appendChild(wrap);
+    }
+    if (typeof updateUnifiedMultiSelectBarUI === 'function') updateUnifiedMultiSelectBarUI();
+    return;
+  }
+
+  if (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists' || currentLibCategory === 'genres') {
+    const baseSongs = allSongs.filter(s => s && matchesLibFormatFilter(s));
+    let groups = buildGroupBuckets(baseSongs, currentLibCategory);
+    if (kw) {
+      groups = groups.filter(g => g.title.toLowerCase().includes(kw) || (g.sub || '').toLowerCase().includes(kw) || g.songs.some(s => (`${s.title} ${s.artist}`).toLowerCase().includes(kw)));
+    }
+
+    const backAnimCls = libNavDirection === 'back' ? 'pa-view-enter-left' : '';
+    libNavDirection = 'none';
+    const wrap = document.createElement('div');
+    if (backAnimCls) wrap.className = backAnimCls;
+
+    const catNames = { folders: 'Thư mục nhạc', albums: 'Album', artists: 'Nghệ sĩ / Ca sĩ', genres: 'Thể loại nhạc' };
+    const hdr = document.createElement('div');
+    hdr.className = 'pa-pl-summary';
+    hdr.innerHTML = `<span>${catNames[currentLibCategory]} (${groups.length})</span><span>${baseSongs.length} bài hát</span>`;
+    wrap.appendChild(hdr);
+
+    if (!groups.length) {
+      const emptyEl = document.createElement('p');
+      emptyEl.style.cssText = 'text-align:center; padding:24px; color:var(--outline);';
+      emptyEl.innerText = 'Không có dữ liệu phù hợp với bộ lọc.';
+      wrap.appendChild(emptyEl);
+      if (box) { box.innerHTML = ''; box.appendChild(wrap); }
+      return;
+    }
+
+    const groupSlice = kw ? groups.slice(0, Math.max(libGroupRenderLimit, LIB_CHUNK_SIZE * 2)) : groups.slice(0, libGroupRenderLimit);
+    const listBox = document.createElement('div');
+    if (currentLibCategory === 'albums' && libAlbumViewMode === 'grid') {
+      listBox.className = 'pa-pl-grid';
+      groupSlice.forEach((g, idx) => listBox.appendChild(renderAlbumGridCard(g, idx)));
+    } else {
+      listBox.className = 'pa-cat-list';
+      groupSlice.forEach((g, idx) => listBox.appendChild(renderGroupCategoryCard(g, currentLibCategory, idx)));
+    }
+    wrap.appendChild(listBox);
+
+    if (groups.length > groupSlice.length) {
+      const moreGroupBtn = document.createElement('button');
+      moreGroupBtn.type = 'button';
+      moreGroupBtn.className = 'btn-tool';
+      moreGroupBtn.style.cssText = 'width:100%; padding:12px; margin-top:6px;';
+      moreGroupBtn.innerText = `Hiển thị thêm (${groups.length - groupSlice.length} mục còn lại)`;
+      moreGroupBtn.onclick = () => {
+        libGroupRenderLimit += LIB_CHUNK_SIZE;
+        renderLibraryView();
+      };
+      wrap.appendChild(moreGroupBtn);
+    }
+
+    if (box) {
+      box.innerHTML = '';
+      box.appendChild(wrap);
+    }
+    return;
+  }
+
+  const filtered = sortSongsByMode(filterSongsForCurrentScope(true));
+  if (!filtered.length) {
+    if (box) box.innerHTML = '<p style="text-align:center; padding:24px; color:var(--outline);">Không tìm thấy bài hát phù hợp.</p>';
+    return;
+  }
+
+  const slice = kw ? filtered.slice(0, Math.max(libRenderLimit, LIB_CHUNK_SIZE * 2)) : filtered.slice(0, libRenderLimit);
+  const header = document.createElement('div');
+  header.className = 'pa-pl-summary';
+  header.innerHTML = `<span>${currentLibCategory === 'favs' ? 'Bài hát yêu thích' : 'Tất cả bài hát'} (${filtered.length})</span><span>⇅ ${sortLabelMap[libTrackSortMode] || 'A-Z'}</span>`;
+  frag.appendChild(header);
+
+  const listContainer = document.createElement('div');
+  listContainer.className = isLocalMultiSelectMode ? 'pa-local-multiselect-active' : '';
+  const queueCtxTitle = currentLibCategory === 'favs' ? 'Bài hát yêu thích' : 'Tất cả bài hát';
+  slice.forEach(song => listContainer.appendChild(buildLocalSongCardEl(song, filtered, queueCtxTitle)));
+  frag.appendChild(listContainer);
+
+  if (filtered.length > slice.length) {
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn-tool';
+    moreBtn.style.cssText = 'width:100%; padding:12px; margin-top:6px;';
+    moreBtn.innerText = `Hiển thị thêm (${filtered.length - slice.length} bài còn lại)`;
+    moreBtn.onclick = () => {
+      libRenderLimit += LIB_CHUNK_SIZE;
+      renderLibraryView();
+    };
+    frag.appendChild(moreBtn);
+  }
+
+  if (box) {
+    box.innerHTML = '';
+    box.appendChild(frag);
+  }
+  if (typeof updateUnifiedMultiSelectBarUI === 'function') updateUnifiedMultiSelectBarUI();
+}
+var renderLibraryView = renderLibraryViewBase;
+
+function initAlphabetScrubber() {
+  const alphaBox = document.getElementById('alpha-index');
+  const bubble = document.getElementById('alpha-bubble');
+  if (!alphaBox || alphaBox.dataset.alphaBound === '1') return;
+  alphaBox.dataset.alphaBound = '1';
+
+  const chars = '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const frag = document.createDocumentFragment();
+  chars.forEach(ch => {
+    const span = document.createElement('span');
+    span.innerText = ch;
+    span.dataset.char = ch;
+    frag.appendChild(span);
+  });
+  alphaBox.innerHTML = '';
+  alphaBox.appendChild(frag);
+
+  let lastChar = '';
+  let hideTimer = null;
+
+  const jumpToChar = (clientY) => {
+    const rect = alphaBox.getBoundingClientRect();
+    if (!rect.height) return;
+    const ratio = Math.max(0, Math.min(0.999, (clientY - rect.top) / rect.height));
+    const idx = Math.floor(ratio * chars.length);
+    const ch = chars[idx];
+    if (!ch || ch === lastChar) return;
+    lastChar = ch;
+
+    alphaBox.querySelectorAll('span').forEach(s => s.classList.toggle('active-char', s.dataset.char === ch));
+    if (bubble) {
+      bubble.innerText = ch;
+      bubble.classList.add('show');
+    }
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (bubble) bubble.classList.remove('show');
+      alphaBox.querySelectorAll('span').forEach(s => s.classList.remove('active-char'));
+      lastChar = '';
+    }, 700);
+
+    const isGroupView = !activeLibGroupDetail && (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists' || currentLibCategory === 'genres');
+    if (isGroupView) {
+      const baseSongs = allSongs.filter(s => s && matchesLibFormatFilter(s));
+      const groups = buildGroupBuckets(baseSongs, currentLibCategory);
+      if (groups.length > libGroupRenderLimit) {
+        let matchIdx = groups.findIndex(g => getFirstAlphaChar(g.title) >= ch);
+        if (matchIdx === -1) matchIdx = groups.length - 1;
+        if (matchIdx + 12 > libGroupRenderLimit) {
+          libGroupRenderLimit = Math.min(groups.length, matchIdx + LIB_CHUNK_SIZE);
+          renderLibraryView(false);
+        }
+      }
+    } else if (currentLibCategory !== 'playlists') {
+      const list = getLocalTrackListInCurrentContext();
+      if (list.length > libRenderLimit) {
+        let matchIdx = list.findIndex(s => getFirstAlphaChar(s.title) >= ch);
+        if (matchIdx === -1) matchIdx = list.length - 1;
+        if (matchIdx + 12 > libRenderLimit) {
+          libRenderLimit = Math.min(list.length, matchIdx + LIB_CHUNK_SIZE);
+          renderLibraryView(false);
+        }
+      }
+    }
+
+    const selector = `.song-card[data-firstchar="${ch}"], .pa-cat-card[data-firstchar="${ch}"], .pa-pl-card[data-firstchar="${ch}"], .pa-pl-track-row[data-firstchar="${ch}"]`;
+    let target = document.querySelector(selector);
+    if (!target) {
+      const allIndexed = Array.from(document.querySelectorAll('[data-firstchar]'));
+      target = allIndexed.find(el => el.dataset.firstchar >= ch) || allIndexed[allIndexed.length - 1];
+    }
+    if (target) {
+      target.scrollIntoView({ behavior: 'auto', block: 'start' });
+      vibrate();
+    }
+  };
+
+  alphaBox.addEventListener('touchstart', e => { jumpToChar(e.touches[0].clientY); }, { passive: true });
+  alphaBox.addEventListener('touchmove', e => { jumpToChar(e.touches[0].clientY); }, { passive: true });
+  alphaBox.addEventListener('click', e => { jumpToChar(e.clientY); });
+}
+
+let searchDebounceTimer = null;
+function debouncedFilterSongs() {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => {
+    libRenderLimit = LIB_CHUNK_SIZE;
+    libGroupRenderLimit = LIB_CHUNK_SIZE;
+    renderLibraryView();
+  }, 110);
+}
+
+function openMetadataEditor() {
+  if (typeof closeAllOverlays === 'function') closeAllOverlays();
+  if (selectedSheetSongIdx !== -1 && allSongs[selectedSheetSongIdx]) {
+    const song = allSongs[selectedSheetSongIdx];
+    const tEl = document.getElementById('edit-meta-title');
+    const aEl = document.getElementById('edit-meta-artist');
+    const alEl = document.getElementById('edit-meta-album');
+    const gEl = document.getElementById('edit-meta-genre');
+    if (tEl) tEl.value = song.title;
+    if (aEl) aEl.value = song.artist || '';
+    if (alEl) alEl.value = song.album || '';
+    if (gEl) gEl.value = song.genre || '';
+    if (typeof pushOverlayState === 'function') pushOverlayState('modal');
+    const bd = document.getElementById('sheet-backdrop');
+    const md = document.getElementById('metadata-modal');
+    if (bd) bd.classList.add('active');
+    if (md) md.classList.add('active');
+  }
+}
+
+function saveMetadataChanges() {
+  if (selectedSheetSongIdx === -1 || !allSongs[selectedSheetSongIdx]) return;
+  const song = allSongs[selectedSheetSongIdx];
+  const tEl = document.getElementById('edit-meta-title');
+  const aEl = document.getElementById('edit-meta-artist');
+  const alEl = document.getElementById('edit-meta-album');
+  const gEl = document.getElementById('edit-meta-genre');
+  if (tEl) song.title = tEl.value.trim() || song.title;
+  if (aEl) song.artist = aEl.value.trim() || song.artist;
+  if (alEl) song.album = alEl.value.trim() || song.album;
+  if (gEl) song.genre = gEl.value.trim() || 'Chưa phân loại';
+
+  const metaEntry = { title: song.title, artist: song.artist, album: song.album, genre: song.genre };
+  customMetaDb[song.key] = metaEntry;
+  customMetaDb[song.fileName] = metaEntry;
+  safeSetStorage('yms_custom_meta', JSON.stringify(customMetaDb));
+  persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: null, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
+
+  if (selectedSheetSongIdx === curIndex) {
+    if (typeof checkTitleMarquee === 'function') checkTitleMarquee(song.title);
+    const artistEl = document.getElementById('artist');
+    const hvTitle = document.getElementById('hv-title');
+    const hvArtist = document.getElementById('hv-artist');
+    if (artistEl) artistEl.innerText = song.artist;
+    if (hvTitle) hvTitle.innerText = song.title;
+    if (hvArtist) hvArtist.innerText = song.artist;
+    updateLyricsHeaderInfo(song.title, song.artist);
+  }
+  renderLibraryView();
+  if (typeof closeAllOverlays === 'function') closeAllOverlays();
+  showToast('Đã cập nhật thông tin bài hát');
+  vibrate();
+}
+
+function initLibraryScanner() {
+  configureLibraryPickerMode();
+  initAlphabetScrubber();
+  updateAlphaIndexVisibility();
+}
+
+window.initLibraryScanner = initLibraryScanner;

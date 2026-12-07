@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">YMS Music Player</string>
+    <string name="title_activity_main">YMS Music Player</string>
+    <string name="package_name">com.yms.music</string>
+    <string name="custom_url_scheme">com.yms.music</string>
+    <string name="yms_media_channel_name">YMS Media Playback</string>
+</resources>

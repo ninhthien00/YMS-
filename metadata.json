@@ -1,0 +1,6 @@
+{
+  "name": "YMS Music Player",
+  "description": "YMS Music Player with persistent Service Worker Google & YouTube Music authentication, local library scanning, Poweramp integration, synced lyrics, and 10-band equalizer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

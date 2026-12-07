@@ -1,0 +1,1719 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b090e">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>YMS Music Player</title>
+  <meta name="description" content="YMS Music Player with persistent Service Worker Google & YouTube Music authentication, local library scanning, Poweramp integration, synced lyrics, and 10-band equalizer.">
+  <meta property="og:title" content="YMS Music Player">
+  <meta property="og:description" content="YMS Music Player with persistent Service Worker Google & YouTube Music authentication, local library scanning, Poweramp integration, synced lyrics, and 10-band equalizer.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="./assets/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/yms-logo.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body class="theme-amoled player-mode-poweramp">
+
+  <div class="blur-backdrop">
+    <img id="bg-blur" class="blur-image" src="./assets/images/default-cover.svg" alt="">
+    <div class="blur-vignette"></div>
+  </div>
+  <audio id="audio-engine" preload="auto"></audio>
+
+  <div id="android-toast" class="android-toast">Hãy cấp quyền hoặc chọn lại thư mục nhạc để phát trực tiếp</div>
+
+  <!-- TRUE VIEWPORT-FIXED ALPHABET SCRUBBER & FLOATING LETTER BUBBLE -->
+  <div class="alphabet-index" id="alpha-index"><span data-char="#">#</span><span data-char="A">A</span><span data-char="B">B</span><span data-char="C">C</span><span data-char="D">D</span><span data-char="E">E</span><span data-char="F">F</span><span data-char="G">G</span><span data-char="H">H</span><span data-char="I">I</span><span data-char="J">J</span><span data-char="K">K</span><span data-char="L">L</span><span data-char="M">M</span><span data-char="N">N</span><span data-char="O">O</span><span data-char="P">P</span><span data-char="Q">Q</span><span data-char="R">R</span><span data-char="S">S</span><span data-char="T">T</span><span data-char="U">U</span><span data-char="V">V</span><span data-char="W">W</span><span data-char="X">X</span><span data-char="Y">Y</span><span data-char="Z">Z</span></div>
+  <div class="alpha-float-bubble" id="alpha-bubble">A</div>
+
+  <div class="app-container" id="app-container">
+        <canvas id="visualizer-canvas" class="visualizer-canvas" width="1062" height="372"></canvas>
+
+    <!-- POLICY-COMPLIANT VISIBLE YOUTUBE EMBEDDED PLAYER DOCK -->
+    <div id="yt-player-dock" class="yt-player-dock">
+      <button type="button" class="yt-pip-expand-chip" onclick="confirmYouTubeInteractiveFrame()">▶ Chạm để phát</button>
+      <div id="yt-iframe-target"></div>
+    </div>
+
+    <!-- TAB 1: MAIN PLAYER -->
+    <div id="tab-player" class="tab-content active">
+      <div class="now-playing-header">
+        <span>YMS HYBRID</span>
+        <span id="net-status-badge" class="glass-pill-badge" style="color: var(--primary);">● ONLINE</span>
+        <span id="playing-status-badge" data-i18n="ready">Tạm dừng</span>
+      </div>
+
+      <div class="art-container-outer">
+        <div class="art-wrapper" id="art-touch-zone">
+          <div id="art-glow" class="art-glow"></div>
+
+          <div class="vinyl-disc">
+            <svg class="vinyl-svg-text" viewBox="0 0 300 300">
+              <defs>
+                <path id="vinyl-text-circle" d="M 150, 150 m -112, 0 a 112,112 0 1,1 224,0 a 112,112 0 1,1 -224,0"></path>
+              </defs>
+              <text fill="rgba(255,255,255,0.82)" font-size="10.2" font-weight="800" letter-spacing="2.3">
+                <textPath id="vinyl-curved-label" href="#vinyl-text-circle" startOffset="0%">YMS HYBRID MUSIC • HI-RES AUDIO • YMS HYBRID MUSIC • HI-RES AUDIO • YMS HYBRID MUSIC</textPath>
+              </text>
+            </svg>
+          </div>
+
+          <img id="art-img" class="cover-art" src="./assets/images/default-cover.svg" alt="Cover Art">
+
+          <svg class="vinyl-arm" viewBox="0 0 110 290">
+            <defs>
+              <linearGradient id="arm-plinth-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#1c1c21"></stop>
+                <stop offset="50%" stop-color="#0e0e12"></stop>
+                <stop offset="100%" stop-color="#070709"></stop>
+              </linearGradient>
+              <linearGradient id="arm-rod-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#9e9ea8"></stop>
+                <stop offset="35%" stop-color="#f5f5fa"></stop>
+                <stop offset="72%" stop-color="#c2c2cc"></stop>
+                <stop offset="100%" stop-color="#6e6e78"></stop>
+              </linearGradient>
+              <linearGradient id="arm-head-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#222228"></stop>
+                <stop offset="55%" stop-color="#121216"></stop>
+                <stop offset="100%" stop-color="#09090c"></stop>
+              </linearGradient>
+            </defs>
+            <!-- Top-Right Dark Stadium Plinth Base -->
+            <rect x="46" y="-12" width="44" height="86" rx="22" fill="url(#arm-plinth-grad)" stroke="rgba(255,255,255,0.12)" stroke-width="1.2"></rect>
+            <!-- Pivot Collar Socket -->
+            <rect x="60.5" y="42" width="15" height="17" rx="3.5" fill="#18181d" stroke="rgba(255,255,255,0.18)" stroke-width="1.1"></rect>
+            <!-- Straight Cylindrical Silver Tonearm Rod -->
+            <line x1="68" y1="52" x2="46" y2="224" stroke="url(#arm-rod-grad)" stroke-width="6.2" stroke-linecap="round"></line>
+            <!-- Matte-Black Rectangular Headshell / Cartridge -->
+            <rect x="36.5" y="219" width="16.5" height="36" rx="3.8" fill="url(#arm-head-grad)" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" transform="rotate(7.3 46 224)"></rect>
+            <!-- Crisp Silver Stylus Needle Tip -->
+            <line x1="34" y1="247" x2="22" y2="258" stroke="#f0f0f5" stroke-width="2.4" stroke-linecap="round"></line>
+          </svg>
+        </div>
+
+        <div class="hv-side-controls">
+          <button type="button" class="hv-pill-btn" onclick="vibrate(); openAddCurrentToPlaylist();" title="Thêm vào Playlist YMS">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"></path></svg>
+          </button>
+          <button type="button" id="hv-btn-queue" class="hv-pill-btn" onclick="vibrate(); openQueueDrawer();" title="Danh sách chờ phát">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"></path></svg>
+          </button>
+          <button type="button" id="hv-btn-fav" class="hv-pill-btn" onclick="vibrate(); toggleFavorite();" title="Yêu thích">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+          </button>
+          <button type="button" class="hv-pill-btn" onclick="vibrate(); playPrev();" title="Bài trước">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"></path></svg>
+          </button>
+          <button type="button" id="hv-btn-play" class="hv-pill-btn" onclick="vibrate(); togglePlay();" title="Phát / Tạm dừng">
+            <svg id="hv-play-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>
+          </button>
+          <button type="button" class="hv-pill-btn" onclick="vibrate(); playNext();" title="Bài tiếp">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"></path></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="player-bottom-dock">
+        <div class="track-meta-poweramp">
+          <div class="marquee-container" id="marquee-container">
+            <div id="title" class="track-title" data-i18n="no_song">Chưa có bài hát</div>
+          </div>
+          <div id="artist" class="track-artist" data-i18n="select_folder">Hãy chọn thư mục nhạc</div>
+        </div>
+
+        <div class="hv-bottom-meta">
+          <button type="button" class="hv-circle-btn" onclick="vibrate(); setTab('lyrics', document.querySelectorAll('.nav-item')[1]);" title="Mở lời nhạc">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+          </button>
+          <div class="hv-meta-info">
+            <div class="hv-title-line">
+              <div id="hv-title" class="hv-title">Chưa có bài hát</div>
+            </div>
+            <div id="hv-artist" class="hv-artist">YMS Music</div>
+          </div>
+        </div>
+
+        <div class="pa-utility-row">
+          <div class="pa-util-group">
+            <button type="button" class="btn-glass-pill" onclick="vibrate(); openEqSettings();" title="Bộ cân bằng EQ 10 band">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10 20h4V4h-4v16zm-6 0h4v-8H4v8zM16 9v11h4V9h-4z"></path></svg>
+            </button>
+            <button type="button" id="btn-fav" class="btn-glass-pill" onclick="vibrate(); toggleFavorite();" title="Yêu thích">
+              <span id="fav-heart-char" style="font-size:16px; line-height:1;">♡</span>
+            </button>
+            <button type="button" id="btn-add-cur-playlist" class="btn-glass-pill" onclick="vibrate(); openAddCurrentToPlaylist();" title="Thêm vào Playlist YMS">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"></path></svg>
+            </button>
+          </div>
+          <div class="pa-util-group">
+            <button type="button" id="btn-repeat" class="btn-glass-pill" onclick="vibrate(); toggleRepeat();" title="Lặp lại">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"></path></svg>
+            </button>
+            <button type="button" id="btn-shuffle" class="btn-glass-pill" onclick="vibrate(); toggleShuffle();" title="Trộn bài">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"></path></svg>
+            </button>
+            <button type="button" id="btn-queue-player" class="btn-glass-pill" onclick="vibrate(); openQueueDrawer();" title="Danh sách chờ phát">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"></path></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="wave-seek-wrapper" id="wave-seek-wrapper">
+          <div class="wave-bars-container" id="wave-bars-container"></div>
+          <div id="time-curr" class="time-pill-float time-pill-left">0:00</div>
+          <div id="time-dur" class="time-pill-float time-pill-right">0:00</div>
+        </div>
+
+        <div class="controls-modern-dock">
+          <button type="button" class="btn-transport-glass" onclick="vibrate(); playPrev();" title="Bài trước">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path></svg>
+          </button>
+          <button type="button" id="btn-play-primary" class="btn-play-modern" onclick="vibrate(); togglePlay();" title="Phát / Tạm dừng">
+            <svg id="svg-play-icon" class="icon-play" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>
+          </button>
+          <button type="button" class="btn-transport-glass" onclick="vibrate(); playNext();" title="Bài tiếp">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
+          </button>
+        </div>
+
+        <div class="audio-spec-row">
+          <span id="audio-spec-badge" class="audio-spec-badge">44.1 KHZ • LOSSLESS</span>
+        </div>
+
+        <div id="hv-lyric-peek" class="hv-lyric-peek" onclick="vibrate(); setTab('lyrics', document.querySelectorAll('.nav-item')[1]);">
+          <span class="hv-lyric-dot"></span>
+          <div class="hv-lyric-peek-track">
+            <span id="hv-lyric-peek-text" class="hv-lyric-peek-text">Chưa có lời nhạc đồng bộ</span>
+          </div>
+          <span style="font-size:11px; font-weight:800; color:var(--primary); flex-shrink:0;">LỜI NHẠC</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: LYRICS (CLEAN, RESPONSIVE, 120HZ SINGLE-COORDINATE SYNC) -->
+    <div id="tab-lyrics" class="tab-content">
+      <div class="lyrics-toolbar-compact">
+        <div class="lrc-tools-group">
+          <button type="button" id="btn-toggle-spotify-lrc" class="btn-lrc-mode-pill" onclick="toggleLyricAnim(!isLyricAnimEnabled)" title="Chuyển chế độ Spotify Lyric / Lời thường">
+            <span id="lrc-mode-pill-icon">☰</span>
+            <span id="lrc-mode-pill-label">Lời thường</span>
+          </button>
+          <button type="button" class="btn-tool square-btn" onclick="adjustOffset(-0.5)" title="Lùi lời 0.5s">-0.5</button>
+          <span id="offset-val" style="color:var(--primary); font-family:monospace; font-weight:800; font-size:11px; min-width:34px; text-align:center;">0.0s</span>
+          <button type="button" class="btn-tool square-btn" onclick="adjustOffset(0.5)" title="Tiến lời 0.5s">+0.5</button>
+          <button type="button" class="btn-tool square-btn" onclick="resetOffset()" title="Đặt lại độ trễ">↺</button>
+          <button type="button" id="btn-trans-lrc" class="btn-tool square-btn" onclick="toggleTranslation()" title="Dịch tiếng Việt">VI</button>
+        </div>
+        <div class="font-size-inline-control">
+          <button type="button" class="btn-font-step" onclick="changeFontSize(-2)" title="Giảm cỡ chữ">A-</button>
+          <span id="font-size-val" class="font-size-indicator">22px</span>
+          <button type="button" class="btn-font-step" onclick="changeFontSize(2)" title="Tăng cỡ chữ">A+</button>
+        </div>
+      </div>
+      <div class="lyrics-stage-wrapper" id="lyrics-stage-wrapper">
+        <div id="lyrics-view" class="lyrics-scroll-viewport">
+          <div id="lyrics-track" class="lyrics-gpu-track"><div style="text-align:center;color:var(--outline);padding:60px 20px;">Chưa có lời bài hát</div></div>
+        </div>
+        <button type="button" id="btn-resync-lyrics" class="lrc-resync-pill" onclick="resumeAutoScroll(false)">
+          <span>●</span> Đồng bộ lời
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 3: LIBRARY -->
+    <div id="tab-folders" class="tab-content">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+        <h3 style="margin:0; font-weight:800;" data-i18n="library">Thư viện</h3>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="btn-tool" onclick="rescanLibraryIncremental()" title="Quét cập nhật nhạc mới">↻ Quét lại</button>
+          <button type="button" class="btn-tool active" onclick="triggerAddMoreMusic()">+ Thêm nhạc</button>
+        </div>
+      </div>
+
+      <!-- Android SAF / Folder Permission Reconnect Prompt -->
+      <div id="perm-banner" class="perm-banner">
+        <span id="perm-banner-text">Phiên đọc tệp đã hết hạn — chạm Cho phép để kết nối lại thư mục nhạc</span>
+        <button type="button" id="perm-banner-btn" class="btn-tool active" style="padding:6px 10px; font-size:11px; flex-shrink:0;" onclick="reconnectDirectoryPermission()">Cho phép</button>
+      </div>
+
+      <!-- Missing / Broken Audio Paths Alert Banner -->
+      <div id="missing-files-banner" class="missing-banner">
+        <span id="missing-files-banner-text">Phát hiện bài hát bị mất đường dẫn gốc</span>
+        <div style="display:flex; gap:5px; flex-shrink:0;">
+          <button type="button" class="btn-tool" style="padding:5px 9px; font-size:11px;" onclick="rescanLibraryIncremental()">Quét lại</button>
+          <button type="button" class="btn-tool active" style="padding:5px 9px; font-size:11px;" onclick="pruneMissingLibraryTracks()">Dọn dẹp</button>
+        </div>
+      </div>
+
+      <!-- Live Incremental Scan Progress Card -->
+      <div id="scan-status-card" class="scan-status-card">
+        <div class="scan-status-top">
+          <span id="scan-status-title" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Đang quét thư viện nhạc...</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <span id="scan-status-pct">0%</span>
+            <button type="button" id="btn-cancel-scan" class="btn-scan-cancel" onclick="cancelActiveScan()">Hủy</button>
+          </div>
+        </div>
+        <div class="scan-progress-bar">
+          <div id="scan-progress-fill" class="scan-progress-fill"></div>
+        </div>
+        <div id="scan-status-sub" class="scan-status-sub">Đang kiểm tra các thư mục chứa nhạc...</div>
+      </div>
+
+      <!-- Library Summary Telemetry Bar -->
+      <div id="lib-stats-bar" class="lib-stats-bar">
+        <span id="lib-stats-left">0 bài • 0 thư mục</span>
+        <span id="lib-stats-right" style="color:var(--primary);">0 phút</span>
+      </div>
+
+      <div class="lib-nav-pills" id="lib-nav-pills">
+        <button type="button" class="lib-pill" data-cat="folders" onclick="setLibCategory('folders', this)" data-i18n="folders">Thư mục</button>
+        <button type="button" class="lib-pill active" data-cat="songs" onclick="setLibCategory('songs', this)" data-i18n="songs">Bài hát</button>
+        <button type="button" class="lib-pill" data-cat="albums" onclick="setLibCategory('albums', this)" data-i18n="albums">Album</button>
+        <button type="button" class="lib-pill" data-cat="artists" onclick="setLibCategory('artists', this)" data-i18n="artists">Ca sĩ</button>
+        <button type="button" class="lib-pill" data-cat="genres" onclick="setLibCategory('genres', this)" data-i18n="genres">Thể loại</button>
+        <button type="button" class="lib-pill" data-cat="playlists" onclick="setLibCategory('playlists', this)" data-i18n="playlists">Playlist</button>
+        <button type="button" class="lib-pill" data-cat="favs" onclick="setLibCategory('favs', this)" title="Yêu thích">♥</button>
+      </div>
+
+      <div id="pa-lib-toolbar-slot"></div>
+
+      <div id="lib-search-wrap" class="pa-search-wrap">
+        <input type="text" id="search-input" class="search-bar" placeholder="Tìm bài hát, nghệ sĩ, album, thể loại..." oninput="debouncedFilterSongs()">
+        <button type="button" class="pa-search-clear" onclick="clearLibrarySearch(true)" title="Đóng tìm kiếm">✕</button>
+      </div>
+
+      <div id="song-list"><div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Thêm nhạc</b> để chọn bài hoặc quét thư mục.</div></div>
+
+      <input type="file" id="folder-picker" webkitdirectory="" directory="" multiple="" style="display:none;" onchange="handleFallbackLocalFiles(this.files)">
+      <input type="file" id="files-picker" multiple="" accept="audio/*,.mp3,.flac,.wav,.m4a,.mp4,.aac,.ogg,.opus,.webm,.wma,.lrc,.jpg,.jpeg,.png,.webp" style="display:none;" onchange="handleFallbackLocalFiles(this.files)">
+    </div>
+
+    <!-- TAB 4: SETTINGS (MINIMALIST 5-GROUP HUB + SEARCH + DETAIL SUBPAGES) -->
+    <div id="tab-settings" class="tab-content slide-from-right">
+      <div class="settings-shell">
+
+        <!-- HOME VIEW: TITLE + SEARCH + 5 LOGICAL GROUPS -->
+        <div id="settings-home-view" class="settings-home-view">
+          <div class="settings-home-header">
+            <h3 class="settings-home-title" data-i18n="settings">Cài đặt</h3>
+          </div>
+
+          <div class="settings-search-box">
+            <span class="settings-search-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"></circle><line x1="20" y1="20" x2="16.4" y2="16.4"></line></svg>
+            </span>
+            <input type="search" id="settings-search-input" class="settings-search-input" placeholder="Tìm nhanh cài đặt (theme, lyric, equalizer, quyền...)" aria-label="Tìm cài đặt" oninput="YMSSettings.onSearchInput(this.value)" onkeydown="if(event.key==='Escape'){ YMSSettings.clearSearch(); this.blur(); }">
+            <button type="button" id="settings-search-clear" class="settings-search-clear" aria-label="Xóa tìm kiếm" onclick="YMSSettings.clearSearch()">✕</button>
+          </div>
+
+          <!-- REAL-TIME SEARCH RESULTS -->
+          <div id="settings-search-results" class="settings-search-results" aria-live="polite"></div>
+
+          <!-- 5 PRIMARY SETTINGS GROUPS -->
+          <div id="settings-groups-list" class="settings-section-surface">
+            <button type="button" class="settings-group-row" data-set-group="appearance" onclick="YMSSettings.openGroup('appearance')">
+              <span class="settings-group-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+              </span>
+              <div class="settings-group-meta">
+                <div class="settings-group-name" data-i18n="set_grp_appearance">Giao diện</div>
+                <div class="settings-group-desc" id="set-sum-appearance">Theme, màu sắc, hiệu ứng, Equalizer</div>
+              </div>
+              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+            </button>
+
+            <button type="button" class="settings-group-row" data-set-group="lyrics" onclick="YMSSettings.openGroup('lyrics')">
+              <span class="settings-group-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h14"></path><circle cx="19" cy="14" r="2.5"></circle></svg>
+              </span>
+              <div class="settings-group-meta">
+                <div class="settings-group-name" data-i18n="set_grp_lyrics">Lyrics</div>
+                <div class="settings-group-desc" id="set-sum-lyrics">Kiểu hiển thị, animation, bong bóng lời</div>
+              </div>
+              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+            </button>
+
+            <button type="button" class="settings-group-row" data-set-group="youtube" onclick="YMSSettings.openGroup('youtube')">
+              <span class="settings-group-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"></polygon></svg>
+              </span>
+              <div class="settings-group-meta">
+                <div class="settings-group-name" data-i18n="set_grp_youtube">YouTube Music</div>
+                <div class="settings-group-desc" id="set-sum-youtube">Tài khoản Google, phát nhạc, bộ nhớ đệm</div>
+              </div>
+              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+            </button>
+
+            <button type="button" class="settings-group-row" data-set-group="library" onclick="YMSSettings.openGroup('library')">
+              <span class="settings-group-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+              </span>
+              <div class="settings-group-meta">
+                <div class="settings-group-name" data-i18n="set_grp_library">Thư viện</div>
+                <div class="settings-group-desc" id="set-sum-library">Quét nhạc, quản lý thư mục, metadata</div>
+              </div>
+              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+            </button>
+
+            <button type="button" class="settings-group-row" data-set-group="system" onclick="YMSSettings.openGroup('system')">
+              <span class="settings-group-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+              </span>
+              <div class="settings-group-meta">
+                <div class="settings-group-name" data-i18n="set_grp_system">Hệ thống</div>
+                <div class="settings-group-desc" id="set-sum-system">Quyền ứng dụng, thông báo, dữ liệu, phiên bản</div>
+              </div>
+              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- DETAIL SUBPAGE VIEW -->
+        <div id="settings-detail-view" class="settings-subpage-view">
+          <div class="settings-sub-header">
+            <button type="button" id="btn-settings-back" class="settings-back-btn" aria-label="Quay lại Cài đặt" onclick="YMSSettings.closeGroup()">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <h4 id="settings-detail-title" class="settings-sub-title">Giao diện</h4>
+          </div>
+
+          <!-- 1. APPEARANCE DETAIL PANEL -->
+          <div class="settings-panel" data-settings-panel="appearance">
+            <div class="settings-section-label" data-i18n="grp_player_ui">Giao diện &amp; Hiển thị</div>
+            <div class="settings-section-surface">
+              <div class="set-row" id="set-row-theme">
+                <span class="setting-label" data-i18n="theme_mode">Chủ đề màu</span>
+                <div class="segmented-group" id="seg-theme-mode">
+                  <button type="button" class="seg-btn" data-val="dark" onclick="setThemeMode('dark')">Tối</button>
+                  <button type="button" class="seg-btn active" data-val="amoled" onclick="setThemeMode('amoled')">AMOLED</button>
+                  <button type="button" class="seg-btn" data-val="light" onclick="setThemeMode('light')">Sáng</button>
+                </div>
+              </div>
+
+              <div class="set-row inline" id="set-row-dynamic-art">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="dynamic_art">Đổi màu nền theo ảnh bìa</div>
+                  <div class="set-row-sub">Phối màu chủ đạo từ bìa nhạc đang phát</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-dynamic-art" onchange="toggleDynamicArt(this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row" id="set-row-layout">
+                <span class="setting-label" data-i18n="player_layout">Kiểu trình phát</span>
+                <div class="segmented-group" id="seg-player-layout">
+                  <button type="button" class="seg-btn active" data-val="poweramp" onclick="setPlayerLayout('poweramp')">Poweramp</button>
+                  <button type="button" class="seg-btn" data-val="half-vinyl" onclick="setPlayerLayout('half-vinyl')">Nửa đĩa than</button>
+                  <button type="button" class="seg-btn" data-val="vinyl" onclick="setPlayerLayout('vinyl')">Đĩa tròn</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section-label">Hiệu ứng</div>
+            <div class="settings-section-surface">
+              <div class="set-row" id="set-row-blur">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="setting-label" data-i18n="blur_intensity">Cường độ Blur nền</span>
+                  <span id="blur-val-badge" class="blur-val-badge">56px</span>
+                </div>
+                <div class="blur-slider-row">
+                  <input type="range" id="blur-intensity-slider" class="blur-range-input" min="0" max="90" step="2" value="56" oninput="setBlurIntensity(this.value)">
+                </div>
+                <div class="segmented-group" id="seg-blur-presets">
+                  <button type="button" class="seg-btn" data-val="0" onclick="setBlurIntensity(0)">Tắt</button>
+                  <button type="button" class="seg-btn" data-val="24" onclick="setBlurIntensity(24)">Nhẹ</button>
+                  <button type="button" class="seg-btn" data-val="56" onclick="setBlurIntensity(56)">Vừa</button>
+                  <button type="button" class="seg-btn" data-val="88" onclick="setBlurIntensity(88)">Mạnh</button>
+                </div>
+              </div>
+
+              <div class="set-row" id="set-row-viz">
+                <span class="setting-label" data-i18n="viz_style">Hiệu ứng sóng âm</span>
+                <div class="segmented-group" id="seg-viz-style">
+                  <button type="button" class="seg-btn active" data-val="liquid" onclick="setVisualizerStyle('liquid')">Sóng lỏng</button>
+                  <button type="button" class="seg-btn" data-val="bars" onclick="setVisualizerStyle('bars')">Cột</button>
+                  <button type="button" class="seg-btn" data-val="waveform" onclick="setVisualizerStyle('waveform')">Sóng nét</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section-label" data-i18n="grp_audio_eq">Âm thanh &amp; Equalizer 10 dải</div>
+            <div class="settings-section-surface">
+              <div class="set-row inline" id="set-row-eq-toggle">
+                <div class="set-row-text">
+                  <div class="setting-label">Bật Equalizer 10 dải</div>
+                  <div class="set-row-sub">Tắt để phát ở chế độ mặc định 0 dB</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-eq-enabled" checked="" onchange="setEqEnabled(this.checked); YMSSettings.refreshControlStates();"><span class="slider"></span></label>
+              </div>
+
+              <button type="button" class="set-row tap" id="set-row-eq-preset-picker" onclick="YMSSettings.openEqPresetSheet()">
+                <div class="set-row-text">
+                  <div class="setting-label">Preset Equalizer</div>
+                  <div class="set-row-sub">Chọn nhanh cấu hình âm thanh</div>
+                </div>
+                <span class="set-row-value">
+                  <span id="set-eq-preset-val">Flat</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+
+              <div class="set-row" id="eq-settings-card">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="setting-label" data-i18n="eq_title">Tùy chỉnh 10 Band</span>
+                  <button type="button" class="btn-tool" style="min-height:36px; padding:5px 12px; font-size:11.5px;" onclick="applyEqPreset('flat'); YMSSettings.refreshControlStates();">Đặt lại 0dB</button>
+                </div>
+                <div class="segmented-group set-hidden-legacy" id="seg-eq-preset">
+                  <button type="button" class="seg-btn active" data-val="flat" onclick="applyEqPreset('flat')">Flat</button>
+                  <button type="button" class="seg-btn" data-val="bass" onclick="applyEqPreset('bass')">Bass</button>
+                  <button type="button" class="seg-btn" data-val="pop" onclick="applyEqPreset('pop')">Pop</button>
+                  <button type="button" class="seg-btn" data-val="rock" onclick="applyEqPreset('rock')">Rock</button>
+                  <button type="button" class="seg-btn" data-val="vocal" onclick="applyEqPreset('vocal')">Vocal</button>
+                </div>
+                <div class="eq-10-grid" id="eq-10-grid"><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-0">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-0">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-0" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-0" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">31</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-1">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-1">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-1" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-1" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">62</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-2">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-2">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-2" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-2" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">125</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-3">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-3">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-3" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-3" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">250</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-4">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-4">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-4" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-4" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">500</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-5">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-5">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-5" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-5" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">1k</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-6">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-6">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-6" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-6" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">2k</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-7">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-7">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-7" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-7" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">4k</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-8">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-8">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-8" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-8" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">8k</span>
+                </div><div class="eq-col">
+                  <span class="eq-db-val" id="eq-db-9">0</span>
+                  <div class="eq-fader-zone" id="eq-zone-9">
+                    <div class="eq-fader-track">
+                      <div class="eq-fader-center-tick"></div>
+                      <div class="eq-fader-fill" id="eq-fill-9" style="top: 50%; height: 0%;"></div>
+                      <div class="eq-fader-thumb" id="eq-thumb-9" style="top: 50%;"></div>
+                    </div>
+                  </div>
+                  <span class="eq-label">16k</span>
+                </div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. LYRICS DETAIL PANEL -->
+          <div class="settings-panel" data-settings-panel="lyrics">
+            <div class="settings-section-label">Kiểu hiển thị lời nhạc</div>
+            <div class="settings-section-surface">
+              <div class="set-row inline" id="set-row-lyric-anim">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="lyric_anim">Chế độ Spotify Lyric</div>
+                  <div class="set-row-sub">Làm nổi dòng hiện tại và cuộn mượt theo nhịp</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-lyric-anim" onchange="toggleLyricAnim(this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row inline" id="set-row-auto-trans">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="auto_trans">Dịch lời sang tiếng Việt</div>
+                  <div class="set-row-sub">Hiển thị dòng dịch song song cho bài hát ngoại</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-auto-trans" checked="" onchange="setAutoTranslate(this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <button type="button" class="set-row tap" id="set-row-lrc-fontsize" onclick="YMSSettings.openFontSizeSheet()">
+                <div class="set-row-text">
+                  <div class="setting-label">Cỡ chữ lời bài hát</div>
+                  <div class="set-row-sub">Điều chỉnh kích thước chữ trong màn hình lời</div>
+                </div>
+                <span class="set-row-value">
+                  <span id="set-lrc-fontsize-val">20px</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+            </div>
+
+            <div class="settings-section-label" data-i18n="grp_floating_pip">Lời nổi &amp; Bong bóng (Floating)</div>
+            <div class="settings-section-surface">
+              <div class="set-row inline" id="set-row-fpip-enabled">
+                <div class="set-row-text">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div class="setting-label" data-i18n="fpip_enable">Floating Mode</div>
+                    <span id="fpip-enable-status-pill" class="fpip-state-badge state-not-granted">Chưa kích hoạt</span>
+                  </div>
+                  <div class="set-row-sub">Bong bóng nổi kèm lời khi thoát khỏi ứng dụng</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-fpip-enabled" onchange="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('enabled', this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row inline" id="set-row-fpip-lyrics">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="fpip_show_lyrics">Show Lyrics</div>
+                  <div class="set-row-sub">Hiển thị lời đồng bộ khi mở rộng bong bóng</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-fpip-lyrics" checked="" onchange="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('showLyrics', this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row inline" id="set-row-fpip-lyric-anim">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="fpip_lyrics_anim">Lyrics Animation</div>
+                  <div class="set-row-sub">Hiệu ứng chuyển dòng trên cửa sổ nổi</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-fpip-lyric-anim" checked="" onchange="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('lyricsAnimation', this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row" id="set-row-fpip-anim-style">
+                <span class="setting-label" data-i18n="fpip_anim_style">Animation Style</span>
+                <div class="segmented-group" id="seg-fpip-anim-style">
+                  <button type="button" class="seg-btn active" data-val="fade" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('animationStyle', 'fade')">Fade</button>
+                  <button type="button" class="seg-btn" data-val="slide" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('animationStyle', 'slide')">Slide</button>
+                  <button type="button" class="seg-btn" data-val="highlight" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('animationStyle', 'highlight')">Highlight</button>
+                </div>
+              </div>
+
+              <div class="set-row" id="set-row-fpip-default-state">
+                <span class="setting-label" data-i18n="fpip_default_state">Default State</span>
+                <div class="segmented-group" id="seg-fpip-default-state">
+                  <button type="button" class="seg-btn active" data-val="bubble" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('defaultState', 'bubble')">Bubble</button>
+                  <button type="button" class="seg-btn" data-val="expanded" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('defaultState', 'expanded')">Expanded</button>
+                </div>
+              </div>
+
+              <div class="set-row inline" id="set-row-fpip-autosnap">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="fpip_auto_snap">Auto Snap</div>
+                  <div class="set-row-sub">Tự bám cạnh màn hình khi thả bong bóng</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-fpip-autosnap" checked="" onchange="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('autoSnap', this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row inline" id="set-row-fpip-restore">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="fpip_restore_state">Restore Playback State</div>
+                  <div class="set-row-sub">Khôi phục màn hình và tiến trình khi quay lại YMS</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-fpip-restore" checked="" onchange="if (window.YMSFloatingPiP) window.YMSFloatingPiP.updateSetting('restorePlaybackState', this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row" id="set-row-fpip-cap">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <span class="setting-label">Chế độ nền khả dụng</span>
+                  <span id="fpip-cap-badge" class="fpip-cap-pill">Đang kiểm tra</span>
+                </div>
+                <div id="fpip-cap-desc" class="set-row-sub">Kiểm tra hỗ trợ cửa sổ nổi trên thiết bị...</div>
+                <div id="fpip-cap-actions" class="set-action-pair" style="display:none;">
+                  <button type="button" id="btn-fpip-grant-overlay" class="btn-tool fpip-perm-action-btn" style="display:none;" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.requestOverlayPermission()">Cấp quyền Overlay</button>
+                  <button type="button" id="btn-fpip-enter-syspip" class="btn-tool active fpip-perm-action-btn" style="display:none;" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.enterSystemPipNow()">Mở System PiP</button>
+                  <button type="button" id="btn-fpip-launch-external" class="btn-tool active fpip-perm-action-btn" style="display:none;" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.launchExternalDocPiP()">Mở Document PiP</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. YOUTUBE MUSIC DETAIL PANEL -->
+          <div class="settings-panel" data-settings-panel="youtube">
+            <div class="settings-section-label">Tài khoản Google</div>
+            <div class="settings-section-surface">
+              <div class="set-row" id="set-row-yt-account">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                  <div style="min-width:0; flex:1;">
+                    <div id="set-yt-acc-title" class="setting-label">Chưa kết nối Google</div>
+                    <div id="set-yt-acc-sub" class="set-row-sub">Đăng nhập để đồng bộ Playlist và video đã thích</div>
+                  </div>
+                  <button type="button" id="btn-set-yt-account-action" class="btn-tool active" style="min-height:44px; padding:8px 14px; font-size:12.5px;" onclick="YMSSettings.handleYouTubePrimaryAction()">Đăng nhập</button>
+                </div>
+                <div id="set-yt-account-extra-actions" class="set-action-pair" style="display:none;">
+                  <button type="button" class="btn-tool" onclick="setTab('youtube'); switchYouTubeSubTab('account');">Quản lý tài khoản</button>
+                  <button type="button" class="btn-tool danger-solid" onclick="YMSSettings.confirmYouTubeSignOut()">Đăng xuất</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section-label">Phát nhạc &amp; API</div>
+            <div class="settings-section-surface">
+              <div class="set-row inline" id="set-row-yt-quota">
+                <div class="set-row-text">
+                  <div class="setting-label">Trạng thái YouTube API</div>
+                  <div id="set-yt-quota-sub" class="set-row-sub">Bình thường · Sử dụng trình phát nhúng chính thức</div>
+                </div>
+                <button type="button" id="btn-set-yt-retry-quota" class="btn-tool" style="min-height:40px; padding:6px 12px; font-size:12px; display:none;" onclick="retryYouTubeQuotaRecovery(); YMSSettings.refreshSummaries();">Thử lại</button>
+              </div>
+
+              <button type="button" class="set-row tap" id="set-row-yt-sync" onclick="YMSSettings.syncYouTubeNow()">
+                <div class="set-row-text">
+                  <div class="setting-label">Đồng bộ thư viện YouTube</div>
+                  <div class="set-row-sub">Cập nhật danh sách phát &amp; bài hát đã thích</div>
+                </div>
+                <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+            </div>
+
+            <div class="settings-section-label">Bộ nhớ đệm</div>
+            <div class="settings-section-surface">
+              <button type="button" class="set-row tap" id="set-row-yt-clear-cache" onclick="YMSSettings.confirmClearYouTubeCache()">
+                <div class="set-row-text">
+                  <div class="setting-label">Xóa bộ nhớ đệm YouTube</div>
+                  <div id="set-yt-cache-sub" class="set-row-sub">Đang tính dung lượng cache tìm kiếm &amp; metadata...</div>
+                </div>
+                <span class="set-row-value">Xóa</span>
+              </button>
+
+              <button type="button" class="set-row tap" id="set-row-yt-clear-history" onclick="YMSSettings.confirmClearYouTubeHistory()">
+                <div class="set-row-text">
+                  <div class="setting-label">Xóa lịch sử tìm kiếm YouTube</div>
+                  <div id="set-yt-history-sub" class="set-row-sub">0 từ khóa đã lưu</div>
+                </div>
+                <span class="set-row-value">Xóa</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 4. LIBRARY DETAIL PANEL -->
+          <div class="settings-panel" data-settings-panel="library">
+            <div class="settings-section-label">Quét nhạc</div>
+            <div class="settings-section-surface">
+              <button type="button" class="set-row tap" id="set-row-lib-rescan" onclick="rescanLibraryIncremental()">
+                <div class="set-row-text">
+                  <div class="setting-label">Quét cập nhật thư viện</div>
+                  <div id="set-lib-stats-sub" class="set-row-sub">0 bài hát · Tự động giữ playlist và metadata</div>
+                </div>
+                <span class="set-row-value">Quét ngay</span>
+              </button>
+
+              <button type="button" class="set-row tap" id="set-row-lib-mediastore" onclick="YMSSettings.scanDeviceMediaStore()">
+                <div class="set-row-text">
+                  <div class="setting-label">Quét MediaStore thiết bị</div>
+                  <div class="set-row-sub">Đọc danh sách nhạc toàn bộ bộ nhớ Android</div>
+                </div>
+                <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+            </div>
+
+            <div class="settings-section-label">Quản lý thư mục &amp; Nguồn nhạc</div>
+            <div class="settings-section-surface">
+              <button type="button" class="set-row tap" id="set-row-lib-folder" onclick="if (!requestNativeSafFolder()) triggerAddMoreMusic();">
+                <div class="set-row-text">
+                  <div class="setting-label">Chọn thư mục nhạc</div>
+                  <div class="set-row-sub">Cấp quyền truy cập thư mục qua SAF / trình chọn</div>
+                </div>
+                <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+
+              <button type="button" class="set-row tap" id="set-row-lib-files" onclick="if (!requestNativeMusicFiles()) document.getElementById('files-picker').click();">
+                <div class="set-row-text">
+                  <div class="setting-label">Thêm tệp nhạc lẻ</div>
+                  <div class="set-row-sub">Chọn nhanh các file MP3, FLAC, WAV, M4A...</div>
+                </div>
+                <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+
+              <button type="button" class="set-row tap" id="set-row-lib-storage-perm" onclick="requestNativeStoragePermissionFromSettings()">
+                <div class="set-row-text">
+                  <div class="setting-label">Quyền truy cập bộ nhớ</div>
+                  <div class="set-row-sub">Mở hộp thoại cấp quyền đọc nhạc hệ thống</div>
+                </div>
+                <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+            </div>
+
+            <div class="settings-section-label">Metadata &amp; Dọn dẹp</div>
+            <div class="settings-section-surface">
+              <button type="button" class="set-row tap" id="set-row-lib-prune" onclick="pruneMissingLibraryTracks(); YMSSettings.refreshSummaries();">
+                <div class="set-row-text">
+                  <div class="setting-label">Dọn bài hát mất đường dẫn</div>
+                  <div class="set-row-sub">Xóa các mục trỏ tới tệp không còn trên máy</div>
+                </div>
+                <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+
+              <button type="button" class="set-row tap danger" id="set-row-lib-reset" onclick="clearAllData()">
+                <div class="set-row-text">
+                  <div class="setting-label">Đặt lại thư viện</div>
+                  <div class="set-row-sub">Xóa dữ liệu đã lập chỉ mục và chọn lại nguồn nhạc</div>
+                </div>
+                <span class="set-row-value" style="color:inherit;">Đặt lại</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 5. SYSTEM DETAIL PANEL -->
+          <div class="settings-panel" data-settings-panel="system">
+            <div class="settings-section-label">Tùy chọn chung</div>
+            <div class="settings-section-surface">
+              <div class="set-row" id="set-row-language">
+                <span class="setting-label" data-i18n="language">Ngôn ngữ</span>
+                <div class="segmented-group" id="seg-language">
+                  <button type="button" class="seg-btn active" data-val="vi" onclick="setLanguage('vi')">Tiếng Việt</button>
+                  <button type="button" class="seg-btn" data-val="en" onclick="setLanguage('en')">English</button>
+                </div>
+              </div>
+
+              <button type="button" class="set-row tap" id="set-row-sleep-timer" onclick="YMSSettings.openSleepTimerSheet()">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="sleep_timer">Hẹn giờ tắt nhạc</div>
+                  <div class="set-row-sub">Tự động dừng phát sau thời gian chọn</div>
+                </div>
+                <span class="set-row-value">
+                  <span id="set-sleep-timer-val">Tắt</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+
+              <div class="segmented-group set-hidden-legacy" id="seg-sleep-timer">
+                <button type="button" class="seg-btn active" data-val="off" onclick="setSleepTimer('off')">Tắt</button>
+                <button type="button" class="seg-btn" data-val="15" onclick="setSleepTimer('15')">15p</button>
+                <button type="button" class="seg-btn" data-val="30" onclick="setSleepTimer('30')">30p</button>
+                <button type="button" class="seg-btn" data-val="60" onclick="setSleepTimer('60')">60p</button>
+                <button type="button" class="seg-btn" data-val="eot" onclick="setSleepTimer('eot')">Hết bài</button>
+              </div>
+            </div>
+
+            <div class="settings-section-label">Thông báo &amp; Phát nhạc</div>
+            <div class="settings-section-surface">
+              <div class="set-row inline" id="set-row-wv-mediasession">
+                <div class="set-row-text">
+                  <div class="setting-label">Điều khiển màn hình khóa</div>
+                  <div class="set-row-sub">MediaSession &amp; thông báo trình phát</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-wv-mediasession" checked="" onchange="setWebViewMediaSessionEnabled(this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row inline" id="set-row-wv-headset">
+                <div class="set-row-text">
+                  <div class="setting-label">Tạm dừng khi rút tai nghe</div>
+                  <div class="set-row-sub">Tự ngắt nhạc khi ngắt thiết bị âm thanh</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-wv-headset" checked="" onchange="setWebViewHeadsetPauseEnabled(this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row inline" id="set-row-wv-wakelock">
+                <div class="set-row-text">
+                  <div class="setting-label">Giữ sáng màn hình khi phát</div>
+                  <div class="set-row-sub">Tránh tắt màn hình khi đang xem lời bài hát</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-wv-wakelock" onchange="setWebViewWakeLockEnabled(this.checked)"><span class="slider"></span></label>
+              </div>
+            </div>
+
+            <div class="settings-section-label">Quyền ứng dụng &amp; PiP</div>
+            <div class="settings-section-surface">
+              <div class="set-row inline" id="set-row-syspip">
+                <div class="set-row-text">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div class="setting-label" data-i18n="fpip_system_pip">Android System PiP</div>
+                    <span id="fpip-syspip-status-pill" class="fpip-state-badge state-not-granted">Chưa bật</span>
+                  </div>
+                  <div class="set-row-sub">Thu gọn cửa sổ YMS khi thoát app nếu Floating Mode tắt</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-fpip-system-pip" onchange="if (window.YMSFloatingPiP) window.YMSFloatingPiP.toggleSystemPip(this.checked)"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row" id="fpip-permission-setup">
+                <div class="fpip-perm-header">
+                  <div>
+                    <div class="setting-label" data-i18n="fpip_perm_setup_title">Quyền hệ thống · Android / ColorOS</div>
+                  </div>
+                  <span id="fpip-perm-env-pill" class="fpip-cap-pill is-limited">Đang kiểm tra</span>
+                </div>
+
+                <div id="fpip-perm-summary" class="fpip-perm-summary">
+                  Đang kiểm tra quyền hệ thống trên thiết bị...
+                </div>
+
+                <div id="fpip-overlay-guide-card" class="fpip-overlay-guide-card state-unsupported">
+                  <div class="fpip-perm-top">
+                    <div style="min-width:0; flex:1;">
+                      <div class="fpip-perm-title">Hiển thị trên ứng dụng khác (Overlay)</div>
+                      <div class="fpip-perm-purpose">Quyền <code>SYSTEM_ALERT_WINDOW</code> cho bong bóng nổi</div>
+                    </div>
+                    <span id="fpip-overlay-guide-badge" class="fpip-state-badge state-unsupported" role="status">⊘ Không khả dụng</span>
+                  </div>
+
+                  <div id="fpip-overlay-meta-row" class="fpip-overlay-meta-row">
+                    <span id="fpip-overlay-device-chip" class="fpip-overlay-chip">Thiết bị: Đang nhận diện</span>
+                    <span id="fpip-overlay-method-chip" class="fpip-overlay-chip">Nguồn: Đang kiểm tra</span>
+                  </div>
+
+                  <div id="fpip-overlay-guide-detail" class="fpip-perm-detail">
+                    Đang kiểm tra trạng thái từ hệ thống Android...
+                  </div>
+
+                  <div class="fpip-perm-foot">
+                    <button type="button" id="btn-fpip-overlay-open-settings" class="btn-tool active fpip-perm-action-btn" style="flex:1;" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.requestOverlayPermission()">Mở cài đặt Overlay</button>
+                    <button type="button" id="btn-fpip-overlay-appinfo" class="btn-tool fpip-perm-action-btn" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.openAppSettings()">App Info</button>
+                    <button type="button" id="btn-fpip-overlay-toggle-steps" class="btn-tool fpip-perm-action-btn" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.toggleOverlayGuideSteps()">Hướng dẫn</button>
+                  </div>
+
+                  <div id="fpip-overlay-guide-steps" class="fpip-overlay-steps" style="display:none;">
+                    <div class="coloros-step-item">
+                      <div class="coloros-step-num">1</div>
+                      <div>
+                        <div class="coloros-step-title">Mở Hiển thị trên ứng dụng khác</div>
+                        <div class="coloros-step-desc">Nhấn <strong>Mở cài đặt Overlay</strong> và chọn <strong>YMS</strong>.</div>
+                      </div>
+                    </div>
+                    <div class="coloros-step-item">
+                      <div class="coloros-step-num">2</div>
+                      <div>
+                        <div class="coloros-step-title">Bật quyền hiển thị</div>
+                        <div class="coloros-step-desc">Gạt bật <strong>Cho phép hiển thị trên ứng dụng khác</strong> (hoặc vào App Info → Quyền).</div>
+                      </div>
+                    </div>
+                    <div class="coloros-step-item">
+                      <div class="coloros-step-num">3</div>
+                      <div>
+                        <div class="coloros-step-title">Quay lại YMS</div>
+                        <div class="coloros-step-desc">Hệ thống tự xác minh lại trạng thái qua <code>Settings.canDrawOverlays()</code>.</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="fpip-perm-list" class="fpip-perm-list"></div>
+
+                <div class="fpip-global-actions">
+                  <button type="button" id="btn-fpip-check-all" class="btn-tool active" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.checkAllPermissions({ interactive: true, source: 'button' })" data-i18n="fpip_check_all">Kiểm tra quyền</button>
+                  <button type="button" id="btn-fpip-recheck" class="btn-tool" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.recheckPermissions('manual')" data-i18n="fpip_recheck">Làm mới</button>
+                  <button type="button" id="btn-fpip-coloros-guide" class="btn-tool fpip-guide-btn-full" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.openColorOsGuideModal()" data-i18n="fpip_coloros_guide">Hướng dẫn ColorOS / OxygenOS</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section-label">Dữ liệu &amp; Sao lưu</div>
+            <div class="settings-section-surface">
+              <div class="set-row" id="set-row-backup">
+                <div class="set-row-text">
+                  <div class="setting-label">Sao lưu &amp; Khôi phục JSON</div>
+                  <div class="set-row-sub">Lưu playlist, yêu thích, EQ và metadata sang tệp .json</div>
+                </div>
+                <div class="set-action-pair">
+                  <button type="button" class="btn-tool active" onclick="exportYmsBackupJson()">↓ Xuất JSON</button>
+                  <button type="button" class="btn-tool" onclick="document.getElementById('wv-backup-import-input').click()">↑ Khôi phục</button>
+                </div>
+                <input type="file" id="wv-backup-import-input" accept=".json,application/json" style="display:none;" onchange="importYmsBackupJson(this.files[0])">
+              </div>
+
+              <button type="button" class="set-row tap" id="set-row-export-html" onclick="exportUpgradedYmsHtml()">
+                <div class="set-row-text">
+                  <div class="setting-label">Xuất tệp HTML YMS</div>
+                  <div class="set-row-sub">Lưu bản YMS-music-integrated.html về máy</div>
+                </div>
+                <span class="set-row-value">Xuất</span>
+              </button>
+
+              <button type="button" class="set-row tap danger" id="set-row-clear-all" onclick="clearAllData()">
+                <div class="set-row-text">
+                  <div class="setting-label">Xóa dữ liệu &amp; Đặt lại</div>
+                  <div class="set-row-sub">Xóa thư viện đã lập chỉ mục và thiết lập về mặc định</div>
+                </div>
+                <span class="set-row-value" style="color:inherit;">Đặt lại</span>
+              </button>
+            </div>
+
+            <div class="settings-section-label">Phiên bản &amp; Môi trường</div>
+            <div class="settings-section-surface">
+              <div class="set-row" id="set-row-wv-bridge">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <span class="setting-label">Trạng thái WebView Bridge</span>
+                  <span id="wv-bridge-badge" class="wv-status-pill">● WebView / PWA</span>
+                </div>
+                <div id="wv-runtime-info" class="set-row-sub">Đang kiểm tra môi trường chạy...</div>
+                <div class="set-action-pair">
+                  <button type="button" class="btn-tool" onclick="openWebViewBridgeSpecModal()">&lt;/&gt; Chuẩn API Bridge</button>
+                </div>
+              </div>
+
+              <div class="set-row inline" id="set-row-version">
+                <div class="set-row-text">
+                  <div class="setting-label">Phiên bản ứng dụng</div>
+                  <div class="set-row-sub">YMS Music Player (com.yms.music)</div>
+                </div>
+                <span class="set-row-value">v1.0</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: YOUTUBE MUSIC (HOME, EXPLORE, LIBRARY, SEARCH, ACCOUNT) -->
+    <div id="tab-youtube" class="tab-content">
+      <div class="yt-header-bar">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 auto; overflow:hidden;">
+          <h3 class="ytm-title">YouTube Music</h3>
+        </div>
+        <div class="ytm-header-actions">
+          <button type="button" id="yt-header-account-pill" class="yt-header-account-pill" onclick="switchYouTubeSubTab('account')" title="Quản lý tài khoản Google">
+            <img id="yt-header-avatar" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23d0bcff'%3E%3Cpath d='M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z'/%3E%3C/svg%3E" alt="">
+            <span id="yt-header-account-label">Đăng nhập</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Offline Notice -->
+      <div id="yt-offline-banner" class="yt-banner-card is-warn" style="display:none;">
+        <b>Đang ngoại tuyến:</b> Cần kết nối Internet để tìm kiếm, đồng bộ và phát nhạc YouTube. Nhạc Local trên thiết bị vẫn hoạt động bình thường.
+      </div>
+
+      <!-- Re-auth Notice (Only shown if Google Play Services requires re-consent) -->
+      <div id="yt-auth-expired-banner" class="yt-banner-card is-danger" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div style="flex:1; min-width:0;">
+            <div style="font-weight:800; margin-bottom:2px;">Quyền truy cập Google cần xác thực lại</div>
+            <div style="font-size:11.5px; opacity:0.92;">Phiên Google đã hết hạn hoặc bị thu hồi. Nhấn Kết nối lại để làm mới.</div>
+          </div>
+          <button type="button" class="btn-tool active" style="min-height:38px; padding:6px 12px; font-size:12px; flex-shrink:0;" onclick="YouTubeOAuthModule.reconnect()">Kết nối lại</button>
+        </div>
+      </div>
+
+      <!-- Quota Exceeded Notice (Auto-hides when quota recovers) -->
+      <div id="yt-quota-banner" class="yt-banner-card is-danger" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+          <div style="flex:1; min-width:0;">
+            <div style="font-weight:800; margin-bottom:2px;">YouTube API tạm hết quota</div>
+            <div id="yt-quota-banner-desc" style="font-size:11.5px; opacity:0.92;">
+              Đang dùng dữ liệu cache. Trình phát &amp; link trực tiếp vẫn hoạt động bình thường.
+            </div>
+          </div>
+          <button type="button" class="btn-tool" style="min-height:38px; padding:6px 12px; font-size:12px; flex-shrink:0;" onclick="retryYouTubeQuotaRecovery()">Thử lại</button>
+        </div>
+      </div>
+
+      <!-- Persistent Search Bar (Focus / Input enters Search View cleanly) -->
+      <div class="yt-search-box" id="ytm-global-search-box">
+        <span class="ytm-search-leading-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </span>
+        <input type="search" id="yt-search-input" class="yt-search-input" enterkeyhint="search" placeholder="Tìm bài hát, nghệ sĩ, album hoặc dán link YouTube..." onfocus="if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.enterSearchMode) YouTubeLibraryModule.enterSearchMode();" oninput="onYouTubeSearchInput(this.value)" onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); executeYouTubeSearch(this.value, true); }">
+        <button type="button" id="yt-clear-btn" class="yt-clear-btn" onclick="clearYouTubeSearch()" title="Xóa tìm kiếm">✕</button>
+        <button type="button" class="btn-tool active square-btn ytm-search-submit-btn" onclick="executeYouTubeSearch(document.getElementById('yt-search-input').value, true)" title="Tìm kiếm">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </button>
+      </div>
+
+      <!-- Primary 3-Category Navigation: Home | Explore | Library -->
+      <div class="yt-subnav-bar" id="yt-subnav-bar">
+        <button type="button" class="yt-subtab-btn active" data-ytsub="home" onclick="switchYouTubeSubTab('home', this)">Home</button>
+        <button type="button" class="yt-subtab-btn" data-ytsub="explore" onclick="switchYouTubeSubTab('explore', this)">Explore</button>
+        <button type="button" class="yt-subtab-btn" data-ytsub="library" onclick="switchYouTubeSubTab('library', this)">Library</button>
+      </div>
+
+      <!-- SUB-TAB: HOME (RECOMMENDATIONS, RECENT PLAYLISTS, FREQUENT ARTISTS) -->
+      <div id="yt-subtab-home" class="yt-subtab-pane active">
+        <div id="ytm-home-now-strip" class="ytm-now-strip" onclick="expandToFullPlayer(event)">
+          <img id="ytm-now-strip-thumb" class="ytm-now-strip-thumb" src="" alt="">
+          <div style="flex:1; min-width:0;">
+            <div id="ytm-now-strip-title" style="font-size:13px; font-weight:700; color:var(--on-surface); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Đang phát</div>
+            <div id="ytm-now-strip-sub" style="font-size:11.5px; color:var(--primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">YouTube Music</div>
+          </div>
+          <span style="font-size:12px; font-weight:700; color:var(--primary); flex-shrink:0;">Mở ›</span>
+        </div>
+
+        <div id="yt-search-quick-connect" class="yt-banner-card" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px;">
+          <span style="font-size:12px; color:var(--outline);">Đăng nhập Google để đồng bộ playlist &amp; nhạc đã thích</span>
+          <button type="button" class="btn-tool active" style="min-height:36px; padding:6px 12px; font-size:12px; flex-shrink:0;" onclick="switchYouTubeSubTab('account')">Kết nối</button>
+        </div>
+
+        <div id="ytm-home-content"></div>
+      </div>
+
+      <!-- SUB-TAB: EXPLORE (MOODS, GENRES, CHARTS) -->
+      <div id="yt-subtab-explore" class="yt-subtab-pane">
+        <div id="ytm-explore-content"></div>
+      </div>
+
+      <!-- SUB-TAB: LIBRARY (PLAYLISTS, SAVED/LIKES, CHANNEL UPLOADS, HISTORY) -->
+      <div id="yt-subtab-library" class="yt-subtab-pane">
+        <div class="ytm-lib-segment" id="ytm-lib-segment">
+          <button type="button" class="yt-chip active" data-ytlibmode="playlists" onclick="YouTubeLibraryModule.setLibraryMode('playlists', this)">Playlist</button>
+          <button type="button" class="yt-chip" data-ytlibmode="likes" onclick="YouTubeLibraryModule.setLibraryMode('likes', this)">Bài hát đã lưu</button>
+          <button type="button" class="yt-chip" data-ytlibmode="uploads" onclick="YouTubeLibraryModule.setLibraryMode('uploads', this)">Kênh của tôi</button>
+          <button type="button" class="yt-chip" data-ytlibmode="history" onclick="YouTubeLibraryModule.setLibraryMode('history', this)">Lịch sử</button>
+        </div>
+
+        <div id="ytm-lib-filter-bar" class="ytm-lib-filter-bar">
+          <input type="search" id="ytm-lib-search-input" class="ytm-lib-search" placeholder="Lọc trong thư viện..." oninput="YouTubeLibraryModule.setLibraryFilterQuery(this.value)">
+          <button type="button" id="ytm-lib-sort-btn" class="ytm-lib-sort-btn" onclick="YouTubeLibraryModule.cycleLibrarySort()">Sắp xếp: Mặc định</button>
+        </div>
+
+        <!-- Mode: Playlists (Synced YouTube Playlists + YMS Playlists with YT tracks) -->
+        <div id="ytm-lib-playlists-pane" style="display:flex; flex-direction:column; flex:1;">
+          <div id="yt-playlists-hub-view" style="display:flex; flex-direction:column; flex:1;">
+            <div class="yt-toolbar-row">
+              <div style="min-width:0;">
+                <div style="font-size:14px; font-weight:800;">Playlist YouTube</div>
+                <div id="yt-playlists-sync-time" style="font-size:11.5px; color:var(--outline);">Playlist YouTube &amp; YMS</div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <button type="button" class="btn-tool" style="min-height:38px; padding:6px 10px; font-size:12px;" onclick="openYouTubePlaylistsShortcut()" title="Mở Playlist Local YMS">Local PL</button>
+                <button type="button" id="btn-yt-sync-playlists" class="btn-tool active" style="min-height:38px; padding:6px 12px; font-size:12px;" onclick="YouTubeLibraryModule.syncPlaylists(true)">↻ Đồng bộ</button>
+              </div>
+            </div>
+            <div id="ytm-yms-yt-playlists-block" style="margin-bottom:14px;"></div>
+            <div id="yt-playlists-list" style="flex:1;"></div>
+            <div id="yt-playlists-load-more-wrap" style="display:none; margin-top:10px;">
+              <button type="button" id="btn-yt-playlists-more" class="btn-tool" style="width:100%; min-height:44px;" onclick="YouTubeLibraryModule.loadMorePlaylists()">Tải thêm Playlist</button>
+            </div>
+          </div>
+
+          <div id="yt-playlist-detail-view" style="display:none; flex-direction:column; flex:1;">
+            <div id="yt-playlist-detail-header"></div>
+            <div id="yt-playlist-detail-items" style="flex:1;"></div>
+            <div id="yt-playlist-detail-more-wrap" style="display:none; margin-top:10px;">
+              <button type="button" id="btn-yt-pl-detail-more" class="btn-tool" style="width:100%; min-height:44px;" onclick="YouTubeLibraryModule.loadMorePlaylistItems()">Tải thêm bài trong Playlist</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode: Likes / Uploads / History -->
+        <div id="ytm-lib-tracks-pane" style="display:none; flex-direction:column; flex:1;">
+          <div class="yt-toolbar-row" id="ytm-lib-tracks-toolbar">
+            <div style="min-width:0;">
+              <div id="ytm-lib-tracks-heading" style="font-size:14px; font-weight:800;">Bài hát đã lưu</div>
+              <div id="yt-library-sync-time" style="font-size:11.5px; color:var(--outline);">Chưa đồng bộ</div>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button type="button" id="btn-yt-clear-history" class="btn-tool" style="display:none; min-height:38px; padding:6px 10px; font-size:12px;" onclick="YouTubeLibraryModule.clearPlayHistory()">Xóa lịch sử</button>
+              <button type="button" id="btn-yt-sync-library" class="btn-tool active" style="min-height:38px; padding:6px 12px; font-size:12px;" onclick="YouTubeLibraryModule.syncLibrary(true)">↻ Đồng bộ</button>
+            </div>
+          </div>
+
+          <div id="yt-lib-channel-card"></div>
+          <div id="yt-lib-items-list" style="flex:1;"></div>
+          <div id="yt-lib-load-more-wrap" style="display:none; margin-top:10px;">
+            <button type="button" id="btn-yt-lib-more" class="btn-tool" style="width:100%; min-height:44px;" onclick="YouTubeLibraryModule.loadMoreLibrary()">Tải thêm bài hát</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-TAB: DEDICATED SEARCH RESULTS & SCOPE -->
+      <div id="yt-subtab-search" class="yt-subtab-pane">
+        <div class="pa-pl-back-bar" style="margin-bottom:8px;">
+          <button type="button" id="btn-yt-exit-search" class="pa-pl-back-btn" onclick="YouTubeLibraryModule.exitSearchMode()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>Quay lại</span>
+          </button>
+          <span style="font-size:12px; font-weight:700; color:var(--outline);">Tìm kiếm YouTube Music</span>
+        </div>
+
+        <div class="yt-chips-row" id="yt-search-type-chips">
+          <button type="button" class="yt-chip active" data-ytstype="video" onclick="YouTubeLibraryModule.setSearchType('video', this)">Bài hát</button>
+          <button type="button" class="yt-chip" data-ytstype="channel" onclick="YouTubeLibraryModule.setSearchType('channel', this)">Nghệ sĩ</button>
+          <button type="button" class="yt-chip" data-ytstype="playlist" onclick="YouTubeLibraryModule.setSearchType('playlist', this)">Album / Playlist</button>
+          <button type="button" class="yt-chip" data-ytstype="all" onclick="YouTubeLibraryModule.setSearchType('all', this)">Tất cả</button>
+        </div>
+
+        <div class="yt-chips-row" id="yt-history-chips" style="display:none;"></div>
+
+        <div id="yt-search-drilldown-bar" style="display:none; margin-bottom:8px;"></div>
+
+        <div id="yt-results-list" style="flex:1;"></div>
+
+        <div id="yt-pagination-bar" style="display:none; margin-top:10px;">
+          <button type="button" id="btn-yt-load-more" class="btn-tool" style="width:100%; min-height:44px;" onclick="loadMoreYouTubeResults()">Tải thêm kết quả</button>
+        </div>
+      </div>
+
+      <!-- SUB-TAB: DEDICATED ACCOUNT MANAGEMENT -->
+      <div id="yt-subtab-account" class="yt-subtab-pane">
+        <div class="pa-pl-back-bar" style="margin-bottom:8px;">
+          <button type="button" class="pa-pl-back-btn" onclick="YouTubeLibraryModule.exitAccountView()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>Quay lại YouTube Music</span>
+          </button>
+        </div>
+
+        <div class="yt-account-card" id="yt-account-card">
+          <div class="yt-account-profile-row">
+            <div class="yt-avatar" id="yt-user-avatar-box">
+              <img id="yt-user-avatar" src="" alt="" style="display:none; width:100%; height:100%; object-fit:cover;">
+              <span id="yt-user-avatar-fallback" style="display: inline;">Y</span>
+            </div>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span id="yt-user-name" style="font-size:16px; font-weight:800; color:var(--on-surface);">Chưa kết nối tài khoản</span>
+                <span id="yt-account-status-badge" class="yt-status-line">● Chưa kết nối</span>
+              </div>
+              <div id="yt-user-email" style="font-size:12px; color:var(--outline); word-break:break-all; margin-top:4px;">Đăng nhập Google để đồng bộ kênh &amp; playlist cá nhân</div>
+              <div id="yt-channel-summary" style="font-size:12px; color:var(--primary); font-weight:700; margin-top:4px; display:none;"></div>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; color:var(--outline); padding:10px 12px; border-radius:12px; background:var(--surface-glass); border:1px solid var(--glass-border);">
+            <span>Trạng thái đồng bộ</span>
+            <span id="yt-oauth-sync-status" style="font-weight:700; color:var(--primary); text-align:right;">Chưa kết nối</span>
+          </div>
+
+          <div id="yt-account-error-box" class="yt-banner-card is-danger" style="display:none; margin:0;"></div>
+
+          <div id="yt-android-oauth-box" class="yt-banner-card" style="display:none; margin:0; border-color: rgba(208, 188, 255, 0.35); flex-direction:column; gap:8px;">
+            <div style="font-size:12.5px; font-weight:800; color:var(--on-surface);">Cấu hình Android OAuth 2.0 Client ID (PKCE)</div>
+            <div style="font-size:11.5px; color:var(--outline); line-height:1.45;">
+              Sử dụng Chrome Custom Tabs + <code>com.yms.music:/oauth2redirect</code>. Nhập Android OAuth Client ID (Package: <code>com.yms.music</code>):
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <input type="text" id="yt-android-client-id-input" style="flex:1 1 200px; min-width:0; min-height:42px; font-size:12px; padding:8px 10px; border-radius:10px; border:1px solid var(--glass-border); background:var(--surface-glass); color:var(--on-surface); outline:none;" placeholder="1234567890-abc....apps.googleusercontent.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button type="button" id="btn-yt-save-android-client" class="btn-tool active" style="min-height:42px; padding:8px 12px; font-size:12px; white-space:nowrap;" onclick="YouTubeOAuthModule.submitAndroidClientIdFromUI()">Lưu &amp; Đăng nhập</button>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" id="btn-yt-oauth-connect" class="btn-tool active" style="flex: 1 1 0%; min-width: 210px; min-height: 44px; padding: 10px 14px; display: inline-flex;" onclick="YouTubeOAuthModule.connect()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"></path></svg>
+              <span>Đăng nhập Google / YouTube Music</span>
+            </button>
+            <button type="button" id="btn-yt-oauth-reconnect" class="btn-tool" style="display:none; flex:1; min-height:44px; padding:10px;" onclick="YouTubeOAuthModule.reconnect()">↻ Kết nối lại</button>
+            <button type="button" id="btn-yt-oauth-signout" class="btn-tool" style="display:none; flex:1; min-height:44px; padding:10px;" onclick="YouTubeOAuthModule.signOut()">Đăng xuất</button>
+            <button type="button" id="btn-yt-oauth-revoke" class="btn-tool danger" style="display:none; flex:1; min-height:44px; padding:10px;" onclick="YouTubeOAuthModule.revokeAccess()">Thu hồi quyền</button>
+          </div>
+        </div>
+
+        <div class="yt-banner-card" style="font-size:12px; color:var(--outline);">
+          <div style="font-weight:800; color:var(--on-surface); margin-bottom:6px;">Phiên &amp; Quyền truy cập</div>
+          <div>Phiên Google OAuth 2.0 được lưu an toàn qua Dedicated Service Worker (<code>yms-auth-sw.js</code>) và phát nhạc qua trình phát YouTube IFrame chính thức.</div>
+          <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-tool" style="min-height:40px; padding:8px 12px; font-size:12px;" onclick="exportUpgradedYmsHtml()">↓ Xuất tệp HTML YMS</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MINI PLAYER -->
+  <div id="mini-player" class="mini-player" onclick="expandToFullPlayer(event)">
+    <img id="mini-art" class="mini-art" src="" alt="">
+    <div class="mini-meta">
+      <div id="mini-title-wrapper" class="marquee-container"><div id="mini-title" class="mini-title">Chưa có bài hát</div></div>
+      <div id="mini-artist" class="mini-artist">YMS Music</div>
+    </div>
+    <div class="mini-controls" onclick="event.stopPropagation();">
+      <button type="button" id="btn-mini-play" class="btn-mini-icon" onclick="vibrate(); togglePlay();"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg></button>
+      <button type="button" class="btn-mini-icon" onclick="vibrate(); playNext();">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- FLOATING GLASS BOTTOM NAV (SWAPPED: YOUTUBE MUSIC & CÀI ĐẶT) -->
+  <div class="bottom-nav">
+    <button type="button" class="nav-item active" data-tab="player" onclick="vibrate(); setTab('player', this)">
+      <div class="nav-pill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"></path></svg>
+      </div>
+      <span data-i18n="player">Player</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="lyrics" onclick="vibrate(); setTab('lyrics', this)">
+      <div class="nav-pill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"></path></svg>
+      </div>
+      <span data-i18n="lyrics">Lời nhạc</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="folders" onclick="vibrate(); setTab('folders', this)">
+      <div class="nav-pill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"></path></svg>
+      </div>
+      <span data-i18n="library">Thư viện</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="youtube" onclick="vibrate(); setTab('youtube', this)">
+      <div class="nav-pill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"></path></svg>
+      </div>
+      <span data-i18n="youtube">YouTube</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="settings" onclick="vibrate(); setTab('settings', this)">
+      <div class="nav-pill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"></path></svg>
+      </div>
+      <span data-i18n="settings">Cài đặt</span>
+    </button>
+  </div>
+
+  <!-- CONTEXT MENU SHEET -->
+  <div id="sheet-backdrop" class="sheet-backdrop" onclick="closeAllOverlays()"></div>
+  <div id="bottom-sheet" class="bottom-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div style="font-size:16px; font-weight:800; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="sheet-song-title">Tên bài hát</div>
+    <div id="sheet-song-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+    <div class="sheet-item" onclick="sheetPlayNext()">▶ Phát ngay</div>
+    <div class="sheet-item" onclick="sheetEnqueueNext()">⏭ Phát tiếp theo</div>
+    <div class="sheet-item" onclick="sheetEnqueueLast()">➕ Thêm vào hàng đợi</div>
+    <div class="sheet-item" onclick="sheetToggleFav()">♥ Yêu thích / Bỏ yêu thích</div>
+    <div class="sheet-item" onclick="sheetAddToPlaylist()">📁 Thêm vào Playlist YMS</div>
+    <div class="sheet-item" onclick="openMetadataEditor()">✎ Sửa thông tin bài hát</div>
+    <div class="sheet-item" onclick="sheetViewLyrics()">📝 Xem lời bài hát</div>
+    <div class="sheet-item" onclick="sheetViewInfo()">ℹ Chi tiết tệp</div>
+    <div class="sheet-item danger" onclick="sheetRemoveFromLibrary()">🗑 Xóa khỏi thư viện</div>
+  </div>
+
+  <!-- METADATA EDITOR MODAL -->
+  <div id="metadata-modal" class="modal-dialog">
+    <h3 style="margin-top:0; font-weight:800;">Chỉnh sửa thông tin</h3>
+    <label style="font-size:12px; font-weight:700; color:var(--outline);">Tên bài hát</label>
+    <input type="text" id="edit-meta-title" class="form-input">
+    <label style="font-size:12px; font-weight:700; color:var(--outline);">Nghệ sĩ</label>
+    <input type="text" id="edit-meta-artist" class="form-input">
+    <label style="font-size:12px; font-weight:700; color:var(--outline);">Album</label>
+    <input type="text" id="edit-meta-album" class="form-input">
+    <label style="font-size:12px; font-weight:700; color:var(--outline);">Thể loại (Genre)</label>
+    <input type="text" id="edit-meta-genre" class="form-input" placeholder="Ví dụ: Pop, Ballad, Rock...">
+    <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:8px;">
+      <button type="button" class="btn-tool" onclick="closeAllOverlays()">Hủy</button>
+      <button type="button" class="btn-tool active" onclick="saveMetadataChanges()">Lưu</button>
+    </div>
+  </div>
+
+  <!-- FILE DETAILS MODAL -->
+  <div id="file-info-modal" class="modal-dialog">
+    <h3 style="margin-top:0; font-weight:800;">Chi tiết tệp</h3>
+    <div id="file-info-body" style="font-size:13px; line-height:1.7; color:var(--on-surface); word-break:break-word;"></div>
+    <div style="display:flex; justify-content:flex-end; margin-top:14px;">
+      <button type="button" class="btn-tool active" onclick="closeAllOverlays()">Đóng</button>
+    </div>
+  </div>
+
+  <!-- SETTINGS OPTION PICKER BOTTOM SHEET -->
+  <div id="yms-settings-sheet" class="bottom-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div id="yms-settings-sheet-title" style="font-size:16px; font-weight:800; margin-bottom:4px;">Chọn tùy chọn</div>
+    <div id="yms-settings-sheet-sub" style="font-size:12px; color:var(--outline); margin-bottom:10px;"></div>
+    <div id="yms-settings-sheet-body" style="max-height:54dvh; overflow-y:auto; display:flex; flex-direction:column; gap:2px;"></div>
+  </div>
+
+  <!-- SETTINGS CONFIRMATION DIALOG -->
+  <div id="yms-confirm-modal" class="modal-dialog" role="alertdialog" aria-modal="true" aria-labelledby="yms-confirm-title">
+    <h3 id="yms-confirm-title" style="margin:0; font-size:16.5px; font-weight:800;">Xác nhận thao tác</h3>
+    <p id="yms-confirm-msg" class="set-modal-msg">Bạn có chắc chắn muốn thực hiện thao tác này?</p>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" id="yms-confirm-cancel" class="btn-tool" style="min-height:44px; padding:8px 16px;" onclick="closeAllOverlays()">Hủy</button>
+      <button type="button" id="yms-confirm-ok" class="btn-tool danger-solid" style="min-height:44px; padding:8px 16px;">Xác nhận</button>
+    </div>
+  </div>
+
+  <!-- ADD TO YOUTUBE ACCOUNT PLAYLIST MODAL -->
+  <div id="yt-playlist-add-modal" class="modal-dialog">
+    <h3 style="margin-top:0; margin-bottom:6px; font-weight:800;">Thêm vào Playlist YouTube</h3>
+    <div id="yt-pl-add-track-label" style="font-size:12px; color:var(--primary); font-weight:700; margin-bottom:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+    <div style="display:flex; gap:6px; margin-bottom:8px;">
+      <input type="text" id="yt-new-playlist-title" class="form-input" style="margin:0; flex:1;" placeholder="Tên playlist YouTube mới...">
+      <select id="yt-new-playlist-privacy" class="form-input" style="margin:0; width:112px; padding:8px 6px; font-size:12px;">
+        <option value="private">Riêng tư</option>
+        <option value="unlisted">Không công khai</option>
+        <option value="public">Công khai</option>
+      </select>
+    </div>
+    <button type="button" class="btn-tool active" style="width:100%; margin-bottom:10px;" onclick="YouTubeLibraryModule.createAndInsertYouTubePlaylist()">+ Tạo Playlist YouTube &amp; Thêm bài</button>
+    <div id="yt-pl-picker-list" style="max-height:220px; overflow-y:auto;"></div>
+    <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+      <button type="button" class="btn-tool" onclick="closeAllOverlays()">Đóng</button>
+    </div>
+  </div>
+
+  <!-- ADD TO YMS PLAYLIST BOTTOM SHEET -->
+  <div id="playlist-picker-modal" class="bottom-sheet pa-pl-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+      <h3 style="margin:0; font-size:16px; font-weight:800;">Thêm vào Playlist YMS</h3>
+      <button type="button" class="btn-tool" style="min-height:36px; padding:6px 12px;" onclick="closeAllOverlays()">Xong</button>
+    </div>
+    <div id="playlist-target-track-label" style="font-size:12px; color:var(--primary); font-weight:700; margin-bottom:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
+      <input type="text" id="new-playlist-name-input" class="form-input" style="margin:0; flex:1; min-height:44px;" placeholder="Tên playlist mới..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); createPlaylistAndAddPending(); }">
+      <button type="button" class="btn-tool active" style="min-height:44px; padding:0 14px;" onclick="createPlaylistAndAddPending()">+ Tạo</button>
+    </div>
+    <div id="playlist-picker-list" class="pa-pl-sheet-scroll" style="max-height:42dvh;"></div>
+  </div>
+
+  <!-- UP NEXT / CURRENT QUEUE BOTTOM SHEET -->
+  <div id="queue-sheet" class="bottom-sheet queue-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+      <div style="min-width:0;">
+        <div style="font-size:16px; font-weight:800;">Danh sách chờ phát</div>
+        <div id="queue-sheet-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-top:2px;">0 bài hát</div>
+      </div>
+      <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button type="button" class="btn-tool" style="padding:6px 10px; font-size:11.5px;" onclick="toggleShuffle(); renderQueueDrawer();">Trộn bài</button>
+        <button type="button" class="btn-tool" style="padding:6px 10px; font-size:11.5px;" onclick="closeAllOverlays()">Đóng</button>
+      </div>
+    </div>
+    <div id="queue-list-container" class="queue-list-scroll"></div>
+  </div>
+
+  <!-- POWERAMP FLOATING MULTI-SELECT BAR (PLAYLISTS & LOCAL LIBRARY) -->
+  <div id="pa-multiselect-bar" class="pa-multiselect-bar">
+    <div class="pa-ms-top">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button type="button" id="pa-ms-select-all-btn" class="btn-tool" style="padding:5px 10px; font-size:11px;" onclick="toggleMultiSelectAll()">Chọn tất cả</button>
+        <span id="pa-ms-count-label" style="font-size:12px; font-weight:800; color:var(--primary);">Đã chọn 0</span>
+      </div>
+      <button type="button" class="btn-tool" style="padding:5px 10px; font-size:11px;" onclick="exitAnyMultiSelectMode()">✕ Xong</button>
+    </div>
+    <div class="pa-ms-actions" id="pa-ms-actions-grid">
+      <button type="button" class="pa-ms-btn" data-ms-action="play" onclick="handleMultiSelectAction('play')">
+        <span style="font-size:13px;">▶</span><span>Phát</span>
+      </button>
+      <button type="button" class="pa-ms-btn" data-ms-action="queue" onclick="handleMultiSelectAction('queue')">
+        <span style="font-size:13px;">➕</span><span>Hàng đợi</span>
+      </button>
+      <button type="button" class="pa-ms-btn" data-ms-action="playlist" onclick="handleMultiSelectAction('playlist')">
+        <span style="font-size:13px;">📁</span><span>Thêm PL</span>
+      </button>
+      <button type="button" class="pa-ms-btn" id="pa-ms-slot4-btn" data-ms-action="top" onclick="handleMultiSelectAction('slot4')">
+        <span style="font-size:13px;" id="pa-ms-slot4-icon">↑</span><span id="pa-ms-slot4-lbl">Lên đầu</span>
+      </button>
+      <button type="button" class="pa-ms-btn danger" data-ms-action="delete" onclick="handleMultiSelectAction('delete')">
+        <span style="font-size:13px;">🗑</span><span id="pa-ms-delete-lbl">Xóa</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- POWERAMP LIBRARY / PLAYLIST OPTIONS & SORT / FILTER SHEET -->
+  <div id="lib-options-sheet" class="bottom-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div id="lib-opt-title" style="font-size:16px; font-weight:800; margin-bottom:2px;">Tùy chọn hiển thị &amp; Sắp xếp</div>
+    <div id="lib-opt-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:10px;">Thư viện Poweramp</div>
+    <div id="lib-options-body" style="max-height:58dvh; overflow-y:auto;"></div>
+  </div>
+
+  <!-- POWERAMP PLAYLIST TRACK CONTEXT BOTTOM SHEET -->
+  <div id="pl-track-context-sheet" class="bottom-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div id="pl-trk-ctx-title" style="font-size:16px; font-weight:800; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Tên bài hát</div>
+    <div id="pl-trk-ctx-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Nghệ sĩ</div>
+    <div class="sheet-item" onclick="plTrackCtxAction('play')">▶ Phát ngay</div>
+    <div class="sheet-item" onclick="plTrackCtxAction('play_next')">⏭ Phát tiếp theo</div>
+    <div class="sheet-item" onclick="plTrackCtxAction('queue')">➕ Thêm vào hàng đợi</div>
+    <div class="sheet-item" onclick="plTrackCtxAction('copy_to_pl')">📁 Thêm vào Playlist khác</div>
+    <div class="sheet-item" onclick="plTrackCtxAction('move_top')">↑ Đưa lên đầu Playlist</div>
+    <div class="sheet-item danger" onclick="plTrackCtxAction('remove')">🗑 Xóa khỏi Playlist này</div>
+  </div>
+
+  <!-- POWERAMP PLAYLIST CONTEXT BOTTOM SHEET -->
+  <div id="playlist-context-sheet" class="bottom-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div id="pl-ctx-title" style="font-size:16px; font-weight:800; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Tên Playlist</div>
+    <div id="pl-ctx-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:10px;">0 bài hát</div>
+    <div class="sheet-item" onclick="plCtxAction('play')">▶ Phát playlist từ đầu</div>
+    <div class="sheet-item" onclick="plCtxAction('shuffle')">🔀 Phát ngẫu nhiên (Shuffle)</div>
+    <div class="sheet-item" onclick="plCtxAction('queue')">➕ Thêm vào hàng đợi phát</div>
+    <div class="sheet-item" onclick="plCtxAction('add_tracks')">+ Thêm nhiều bài hát</div>
+    <div class="sheet-item" onclick="plCtxAction('sort')">⇅ Sắp xếp &amp; tùy chọn danh sách</div>
+    <div class="sheet-item" onclick="plCtxAction('edit')">✎ Đổi tên &amp; ảnh bìa</div>
+    <div class="sheet-item" onclick="plCtxAction('duplicate')">⧉ Nhân bản playlist</div>
+    <div class="sheet-item danger" onclick="plCtxAction('delete')">🗑 Xóa playlist</div>
+  </div>
+
+  <!-- CREATE / EDIT / RENAME PLAYLIST BOTTOM SHEET -->
+  <div id="playlist-editor-modal" class="bottom-sheet pa-pl-sheet">
+    <div class="sheet-drag-handle"></div>
+    <h3 id="pl-editor-heading" style="margin:0 0 10px 0; font-size:17px; font-weight:800;">Tạo Playlist mới</h3>
+    <div class="pa-pl-sheet-scroll">
+      <label style="font-size:12px; font-weight:700; color:var(--outline);">Tên Playlist</label>
+      <input type="text" id="pl-edit-name" class="form-input" style="min-height:44px;" placeholder="Ví dụ: Nhạc Chill Đêm Khuya..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); savePlaylistEditorModal(); }">
+      <label style="font-size:12px; font-weight:700; color:var(--outline);">Mô tả (tùy chọn)</label>
+      <input type="text" id="pl-edit-desc" class="form-input" style="min-height:44px;" placeholder="Mô tả ngắn về playlist...">
+      <div id="pl-edit-cover-section" style="margin-bottom:10px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <label style="font-size:12px; font-weight:700; color:var(--outline);">Ảnh bìa Playlist</label>
+          <button type="button" class="btn-tool" style="min-height:36px; padding:5px 11px; font-size:11.5px;" onclick="document.getElementById('pl-cover-file-input').click()">Chọn ảnh từ máy</button>
+        </div>
+        <div id="pl-edit-cover-strip" class="pa-cover-strip"></div>
+        <input type="file" id="pl-cover-file-input" accept="image/*" style="display:none;" onchange="handleCustomPlaylistCoverUpload(this)">
+      </div>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--glass-border);">
+      <button type="button" class="btn-tool" style="min-height:44px; padding:0 16px;" onclick="closeAllOverlays()">Hủy</button>
+      <button type="button" class="btn-tool active" style="min-height:44px; padding:0 18px;" onclick="savePlaylistEditorModal()">Lưu Playlist</button>
+    </div>
+  </div>
+
+  <!-- BATCH MULTI-SELECT ADD TRACKS TO PLAYLIST BOTTOM SHEET -->
+  <div id="playlist-batch-add-modal" class="bottom-sheet pa-pl-sheet">
+    <div class="sheet-drag-handle"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+      <div style="min-width:0;">
+        <h3 style="margin:0; font-size:16.5px; font-weight:800;">Thêm nhiều bài hát</h3>
+        <div id="pl-batch-target-sub" style="font-size:12px; color:var(--primary); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Playlist</div>
+      </div>
+      <button type="button" class="btn-tool" style="min-width:40px; min-height:40px; padding:0 10px;" onclick="closeAllOverlays()">✕</button>
+    </div>
+
+    <input type="search" id="pl-batch-search" class="search-bar" style="min-height:44px; margin-bottom:8px;" placeholder="Tìm bài hát Local hoặc YouTube..." oninput="renderPlaylistBatchAddList()">
+
+    <div data-no-tab-swipe="1" style="display:flex; gap:6px; margin-bottom:8px; overflow-x:auto; overscroll-behavior-x:contain; touch-action:pan-x pan-y; -webkit-overflow-scrolling:touch; scrollbar-width:none;">
+      <button type="button" class="yt-chip active" data-bfilter="all" onclick="setBatchAddFilter('all', this)">Tất cả</button>
+      <button type="button" class="yt-chip" data-bfilter="local" onclick="setBatchAddFilter('local', this)">Nhạc Local</button>
+      <button type="button" class="yt-chip" data-bfilter="youtube" onclick="setBatchAddFilter('youtube', this)">YouTube</button>
+      <button type="button" class="yt-chip" data-bfilter="favs" onclick="setBatchAddFilter('favs', this)">Yêu thích ♥</button>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:12px;">
+      <button type="button" class="btn-tool" style="min-height:36px; padding:5px 12px; font-size:12px;" onclick="toggleSelectAllBatchCandidates()">Chọn tất cả</button>
+      <span id="pl-batch-selected-count" style="font-weight:700; color:var(--primary);">Đã chọn 0 bài</span>
+    </div>
+
+    <div id="pl-batch-candidates-list" class="pa-batch-list"></div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px; padding-top:8px; border-top:1px solid var(--glass-border);">
+      <button type="button" class="btn-tool" style="min-height:44px; padding:0 16px;" onclick="closeAllOverlays()">Hủy</button>
+      <button type="button" id="pl-batch-confirm-btn" class="btn-tool active" style="min-height:44px; padding:0 18px;" onclick="confirmBatchAddTracksToPlaylist()">+ Thêm vào Playlist</button>
+    </div>
+  </div>
+
+  <!-- WEBVIEW BRIDGE INTERFACE SPEC MODAL -->
+  <div id="webview-bridge-modal" class="modal-dialog" style="max-width:440px;">
+    <h3 style="margin-top:0; margin-bottom:6px; font-weight:800;">Giao diện WebView Bridge</h3>
+    <p style="font-size:11.5px; color:var(--outline); line-height:1.45; margin:0 0 8px 0;">
+      HTML đã tích hợp sẵn giao tiếp hai chiều với <code>window.AndroidMusicBridge</code> (hoặc <code>YMSNativeBridge</code> / <code>AndroidBridge</code>) cho OnePlus Ace 3V / ColorOS 15–16.
+    </p>
+    <div id="wv-bridge-spec-code" class="wv-code-box">// 1. Native -&gt; WebView (gọi qua evaluateJavascript):
+window.handleAndroidBack();       // trả về true nếu đã đóng popup/tab
+window.onAppResumed();            // khi user quay lại từ Settings -&gt; tự recheck quyền
+window.onNativeMediaCommand('toggle'); // play|pause|toggle|next|prev|stop
+window.onNativeAppBackgrounded(); // app xuống nền -&gt; kích hoạt Native PiP / Overlay
+window.onNativeAppForegrounded(); // app trở lại -&gt; đóng overlay, recheck &amp; restore state
+window.onNativePipAction('restore'); // play|pause|toggle|seek|restore|close
+window.onHeadsetDisconnected();   // tự tạm dừng khi rút tai nghe
+window.onSafFolderGranted();      // báo đã cấp quyền thư mục SAF
+window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
+
+// 2. WebView -&gt; Native (@JavascriptInterface AndroidMusicBridge):
+// - checkAllPermissions()        -&gt; JSON { pip, overlay, background, battery, deviceInfo }
+// - checkPipSupport()            -&gt; JSON { deviceSupported, manifestDeclared, canEnterPip, sdkInt }
+// - checkOverlayPermission()     -&gt; boolean (Settings.canDrawOverlays)
+// - requestOverlayPermission()   -&gt; mở Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+// - checkBackgroundPermission()  -&gt; JSON { status: 'granted'|'not_granted'|'unsupported', reason }
+// - openBackgroundSettings()     -&gt; mở ColorOS Background/AutoLaunch hoặc App Info fallback
+// - checkBatteryOptimization()   -&gt; JSON { ignored: boolean, status }
+// - openBatterySettings()        -&gt; mở Battery Optimization / App Info fallback
+// - openAppSettings()            -&gt; mở Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+// - showFloatingPip(jsonPayload) / updateFloatingPip(jsonPayload) / hideFloatingPip()
+// - enterPictureInPicture(jsonPayload) // cần android:supportsPictureInPicture="true"
+// - pickMusicFolder() / scanAllMusic() / scanMediaStore()
+// - getStreamUrl(uri) / getCoverUrl(id) / hasPersistedAccess()
+// - onPlaybackStateChanged(jsonState)
+// - saveBase64File(fileName, mimeType, base64Data)</div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+      <button type="button" class="btn-tool" onclick="copyWebViewBridgeSpec()">Sao chép</button>
+      <button type="button" class="btn-tool active" onclick="closeAllOverlays()">Đóng</button>
+    </div>
+  </div>
+
+  <!-- COLOROS / ONEPLUS ACE 3V PIP PERMISSION GUIDE MODAL -->
+  <div id="coloros-pip-guide-modal" class="modal-dialog" style="max-width:450px;">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+      <div>
+        <div class="fpip-perm-subpath">OnePlus Ace 3V · Android 15 / 16</div>
+        <h3 style="margin:2px 0 0 0; font-weight:800; font-size:17px;">Setup Guide for ColorOS / OxygenOS</h3>
+      </div>
+    </div>
+
+    <div class="coloros-guide-scroll">
+      <div class="coloros-note-box">
+        <strong>Phân biệt 2 chế độ PiP:</strong> Android <strong>System PiP</strong> (<code>enterPictureInPictureMode</code>) thu nhỏ toàn bộ cửa sổ YMS khi ẩn app và <strong>không cần</strong> quyền <em>Display over other apps</em>. Quyền <em>Display over other apps</em> chỉ bắt buộc khi dùng <strong>Custom Floating Overlay</strong> (bong bóng nổi kèm lyric trên app khác).
+      </div>
+
+      <div class="coloros-step-item">
+        <div class="coloros-step-num">1</div>
+        <div>
+          <div class="coloros-step-title">Mở App Info của YMS</div>
+          <div class="coloros-step-desc">Nhấn giữ biểu tượng <strong>YMS</strong> trên màn hình chính → chọn <strong>Thông tin ứng dụng (App info)</strong>, hoặc vào <strong>Cài đặt → Ứng dụng → Quản lý ứng dụng → YMS</strong>.</div>
+        </div>
+      </div>
+
+      <div class="coloros-step-item">
+        <div class="coloros-step-num">2</div>
+        <div>
+          <div class="coloros-step-title">Bật Display over other apps (Hiển thị trên ứng dụng khác)</div>
+          <div class="coloros-step-desc">Trong App Info → mở <strong>Quyền (Permissions)</strong> hoặc tìm <strong>Hiển thị trên ứng dụng khác (Display over other apps)</strong> → gạt Bật cho YMS. Trên một số bản ColorOS, hãy bật thêm <strong>Cửa sổ nổi (Floating windows)</strong> và <strong>Cửa sổ bật lên trong nền (Background pop-ups)</strong>.</div>
+        </div>
+      </div>
+
+      <div class="coloros-step-item">
+        <div class="coloros-step-num">3</div>
+        <div>
+          <div class="coloros-step-title">Cho phép Background Activity (Hoạt động nền)</div>
+          <div class="coloros-step-desc">Vào <strong>App Info → Mức sử dụng pin (Battery usage)</strong> → bật <strong>Cho phép hoạt động nền (Allow background activity)</strong>. Bước này giữ luồng nhạc Poweramp / YouTube không bị ColorOS đóng khi chuyển sang app khác.</div>
+        </div>
+      </div>
+
+      <div class="coloros-step-item">
+        <div class="coloros-step-num">4</div>
+        <div>
+          <div class="coloros-step-title">Bật Auto launch / Tự khởi chạy (nếu thiết bị có)</div>
+          <div class="coloros-step-desc">Mở <strong>Battery usage</strong> hoặc <strong>Cài đặt → Ứng dụng → Khởi chạy tự động (Auto launch)</strong> → bật cho YMS nếu mục này xuất hiện trên bản ROM của bạn.</div>
+        </div>
+      </div>
+
+      <div class="coloros-step-item">
+        <div class="coloros-step-num">5</div>
+        <div>
+          <div class="coloros-step-title">Đặt Battery Optimization thành Don't optimize</div>
+          <div class="coloros-step-desc">Vào <strong>Cài đặt → Pin → Tối ưu hóa pin (Battery optimization)</strong> → chọn YMS → chọn <strong>Không tối ưu hóa (Don't optimize / Unrestricted)</strong> để phát nhạc ổn định dài lâu.</div>
+        </div>
+      </div>
+
+      <div class="coloros-step-item">
+        <div class="coloros-step-num">6</div>
+        <div>
+          <div class="coloros-step-title">Quay lại YMS &amp; Recheck Permissions</div>
+          <div class="coloros-step-desc">Trở lại tab Cài đặt của YMS; hệ thống sẽ tự kiểm tra lại qua <code>onAppResumed()</code> hoặc bạn bấm <strong>Recheck Permissions</strong> để xác nhận trạng thái thực tế.</div>
+        </div>
+      </div>
+
+      <div id="coloros-freewebtoapk-note" class="coloros-note-box">
+        <strong>Giới hạn FreeWebToApk:</strong> Nếu APK được đóng gói bằng <em>FreeWebToApk</em> chuẩn, trình bao WebView mặc định không khai báo <code>android:supportsPictureInPicture="true"</code> trong <code>AndroidManifest.xml</code> và không có Kotlin <code>AndroidMusicBridge</code>. YMS sẽ hiển thị trung thực trạng thái <strong>Unsupported</strong> thay vì giả lập trạng thái <em>Granted</em>. Để bật đầy đủ Native PiP/Overlay trên ColorOS, hãy build APK bằng Android Studio kèm <code>AndroidMusicBridge</code>.
+      </div>
+    </div>
+
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+      <button type="button" class="btn-tool fpip-perm-action-btn" style="flex:1;" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.openAppSettings()">Mở App Info</button>
+      <button type="button" class="btn-tool fpip-perm-action-btn" style="flex:1;" onclick="if (window.YMSFloatingPiP) { window.YMSFloatingPiP.recheckPermissions('guide-modal'); }">Recheck</button>
+      <button type="button" class="btn-tool active fpip-perm-action-btn" style="flex:1;" onclick="closeAllOverlays()">Đóng</button>
+    </div>
+  </div>
+
+  <!-- FLOATING MODE OVERLAY PERMISSION PROMPT MODAL -->
+  <div id="fpip-overlay-permission-modal" class="modal-dialog" style="max-width:440px;">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+      <div style="min-width:0; flex:1;">
+        <div class="fpip-perm-subpath" id="fpip-modal-overlay-subpath">YMS · Floating Mode</div>
+        <h3 style="margin:2px 0 0 0; font-weight:800; font-size:17px;">Cần quyền Hiển thị trên ứng dụng khác</h3>
+      </div>
+      <span id="fpip-modal-overlay-badge" class="fpip-state-badge state-not-granted" role="status">! Chưa cấp</span>
+    </div>
+
+    <div class="coloros-guide-scroll" style="max-height:54vh;">
+      <div id="fpip-modal-overlay-desc" class="fpip-perm-summary is-warn">
+        Để bật Floating Mode, YMS cần quyền Hiển thị trên ứng dụng khác (<code>SYSTEM_ALERT_WINDOW</code>). Nếu bạn từ chối, Floating Mode vẫn ở trạng thái chưa kích hoạt và mọi tính năng nghe nhạc vẫn hoạt động bình thường.
+      </div>
+
+      <div id="fpip-modal-overlay-steps" style="display:flex; flex-direction:column; gap:8px;">
+        <div class="coloros-step-item">
+          <div class="coloros-step-num">1</div>
+          <div>
+            <div class="coloros-step-title">Nhấn "Mở Cài đặt Overlay" bên dưới</div>
+            <div class="coloros-step-desc">YMS chỉ mở trang cài đặt chính thức của Android khi bạn xác nhận nút này.</div>
+          </div>
+        </div>
+        <div class="coloros-step-item">
+          <div class="coloros-step-num">2</div>
+          <div>
+            <div class="coloros-step-title">Bật quyền cho YMS trên ColorOS / Android</div>
+            <div class="coloros-step-desc">Chọn <strong>YMS</strong> trong danh sách và gạt bật <strong>Cho phép hiển thị trên ứng dụng khác</strong> (nếu cần, mở <strong>App Info → Quyền</strong>).</div>
+          </div>
+        </div>
+        <div class="coloros-step-item">
+          <div class="coloros-step-num">3</div>
+          <div>
+            <div class="coloros-step-title">Quay lại YMS để tiếp tục</div>
+            <div class="coloros-step-desc">Khi quay lại ứng dụng, YMS tự kiểm tra lại <code>Settings.canDrawOverlays()</code> và tự động kích hoạt Floating Mode nếu đã được cấp quyền.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+      <button type="button" id="btn-fpip-modal-decline" class="btn-tool fpip-perm-action-btn" style="flex:1;" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.declineOverlayPermissionPrompt()">Để sau</button>
+      <button type="button" id="btn-fpip-modal-appinfo" class="btn-tool fpip-perm-action-btn" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.openAppSettings()">App Info</button>
+      <button type="button" id="btn-fpip-modal-open-settings" class="btn-tool active fpip-perm-action-btn" style="flex:1.4;" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.openOverlaySettingsFromPrompt()">Mở Cài đặt Overlay</button>
+    </div>
+  </div>
+
+  <script defer src="./config/app.config.js"></script>
+  <script defer src="./js/core-utils.js"></script>
+  <script defer src="./js/native-bridge.js"></script>
+  <script defer src="./js/storage.js"></script>
+  <script defer src="./js/metadata-parser.js"></script>
+  <script defer src="./js/visualizer.js"></script>
+  <script defer src="./js/audio-engine.js"></script>
+  <script defer src="./js/lyrics-engine.js"></script>
+  <script defer src="./js/library-scanner.js"></script>
+  <script defer src="./js/playlist-manager.js"></script>
+  <script defer src="./js/youtube-engine.js"></script>
+  <script defer src="./js/floating-pip.js"></script>
+  <script defer src="./js/settings.js"></script>
+  <script defer src="./js/ui-navigation.js"></script>
+  <script defer src="./js/app-init.js"></script>
+</body>
+</html>

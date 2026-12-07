@@ -1,0 +1,50 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Sync Capacitor and patch Gradle property
+        run: |
+          bun install
+          bunx cap update android
+          sed -i '1i ext.cdvPluginPostBuildExtras = []' android/capacitor-cordova-android-plugins/build.gradle
+
+      - name: Copy clean Web Assets to Android
+        run: |
+          mkdir -p android/app/src/main/assets/public
+          cp -f index.html yms-auth-sw.js android/app/src/main/assets/public/
+          cp -rf css js config assets android/app/src/main/assets/public/
+
+      - name: Build Debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YMS-Music-Player-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          
