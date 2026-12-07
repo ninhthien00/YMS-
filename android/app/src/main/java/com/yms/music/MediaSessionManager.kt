@@ -67,11 +67,6 @@ object MediaSessionManager {
 
     @Volatile
     private var observerRegistered: Boolean = false
-    
-    private var mediaSession: MediaSession? = null
-
-    @Volatile
-    private var observerRegistered: Boolean = false
 
     @Volatile
     private var lastLoadedArtworkKey: String = ""
