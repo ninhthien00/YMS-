@@ -360,14 +360,17 @@
 
     var scale = (1 + (clamped / 90) * 0.36).toFixed(3);
     var glowBlur = Math.round(clamped * 0.35);
+    var uiGlassBlur = clamped === 0 ? 0 : Math.max(8, Math.min(20, Math.round(clamped * 0.28)));
 
     var docRoot = document.documentElement;
     docRoot.style.setProperty('--backdrop-blur', clamped + 'px');
     docRoot.style.setProperty('--backdrop-scale', scale);
     docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
+    docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
 
     var bgBlurEl = document.getElementById('bg-blur');
     if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', clamped === 0);
+    if (document.body) document.body.classList.toggle('no-ui-blur', clamped === 0);
     root.setSegmentedActive('seg-blur-presets', clamped);
   };
 

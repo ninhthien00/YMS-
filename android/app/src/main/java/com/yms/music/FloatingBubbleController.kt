@@ -21,9 +21,9 @@ class FloatingBubbleController(context: Context) {
         private const val KEY_STATE_JSON = "overlay_state_json"
 
         const val BUBBLE_SIZE_DP = 56
-        const val EXPANDED_WIDTH_DP = 274
+        const val EXPANDED_WIDTH_DP = 292
         const val EXPANDED_MIN_HEIGHT_DP = 104
-        const val EXPANDED_LYRICS_HEIGHT_DP = 152
+        const val EXPANDED_LYRICS_HEIGHT_DP = 166
         const val EDGE_MARGIN_DP = 8
         const val VERTICAL_SAFE_MARGIN_DP = 12
         const val LONG_PRESS_RESTORE_MS = 1500L
@@ -78,6 +78,25 @@ class FloatingBubbleController(context: Context) {
     ) {
         fun withUnifiedPlayback(unified: PlaybackStateStore.UnifiedPlaybackState): FloatingState {
             val switchedTrack = unified.trackId.isNotBlank() && trackId.isNotBlank() && unified.trackId != trackId
+            val unifiedHasLyric = unified.lyricCurrent.isNotBlank() || unified.lyricStatus in listOf("loading", "ready", "empty")
+            val nextLyricCurrent = when {
+                !showLyrics -> ""
+                unified.lyricCurrent.isNotBlank() -> unified.lyricCurrent
+                unified.lyricStatus == "loading" || switchedTrack -> ""
+                else -> lyricCurrent
+            }
+            val nextLyricNext = when {
+                !showLyrics -> ""
+                unified.lyricCurrent.isNotBlank() -> unified.lyricNext
+                unified.lyricStatus == "loading" || switchedTrack -> ""
+                else -> lyricNext
+            }
+            val nextLyricStatus = when {
+                !showLyrics -> "hidden"
+                unifiedHasLyric -> unified.lyricStatus
+                switchedTrack -> "loading"
+                else -> lyricStatus
+            }
             return copy(
                 trackId = unified.trackId,
                 title = unified.title.ifBlank { "YMS Music" },
@@ -88,9 +107,9 @@ class FloatingBubbleController(context: Context) {
                 isPlaying = unified.isPlaying,
                 positionSec = unified.positionSec,
                 durationSec = unified.durationSec,
-                lyricCurrent = if (switchedTrack) "" else lyricCurrent,
-                lyricNext = if (switchedTrack) "" else lyricNext,
-                lyricStatus = if (!showLyrics) "hidden" else if (switchedTrack) "loading" else lyricStatus,
+                lyricCurrent = nextLyricCurrent,
+                lyricNext = nextLyricNext,
+                lyricStatus = nextLyricStatus,
                 updatedAt = unified.updatedAt
             )
         }

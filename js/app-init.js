@@ -46,6 +46,7 @@
     safeCall('setSegmentedActive', ['seg-player-layout', root.playerLayout]);
     safeCall('setSegmentedActive', ['seg-viz-style', root.visualizerStyle]);
     safeCall('setBlurIntensity', [root.blurIntensity]);
+    safeCall('setPlayerCoverSize', [root.playerCoverSize]);
     safeCall('applyLanguage', [root.currentLang]);
     if (typeof root.setThemeMode === 'function') {
       var savedTheme = typeof root.safeGetStorage === 'function' ? root.safeGetStorage('yms_theme_mode', 'dark') : 'dark';

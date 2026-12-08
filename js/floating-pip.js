@@ -1005,8 +1005,8 @@
         styleEl.textContent = `
           :root {
             --fpip-accent: ${accentHex};
-            --fpip-bg: rgba(18, 16, 26, 0.90);
-            --fpip-border: rgba(255, 255, 255, 0.16);
+            --fpip-bg: rgba(20, 17, 29, 0.94);
+            --fpip-border: rgba(208, 188, 255, 0.24);
             --fpip-text: #f5f2fa;
             --fpip-muted: #aba4bd;
           }
@@ -1017,7 +1017,7 @@
             width: 100%;
             height: 100%;
             overflow: hidden;
-            background: radial-gradient(circle at 20% 20%, rgba(208, 188, 255, 0.14), rgba(11, 10, 16, 0.98));
+            background: radial-gradient(circle at 20% 20%, rgba(208, 188, 255, 0.16), rgba(14, 12, 21, 0.98));
             color: var(--fpip-text);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             user-select: none;
@@ -1035,7 +1035,7 @@
             top: 0;
             transform: translate3d(10px, 12px, 0);
             will-change: transform, width, height;
-            transition: transform 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+            transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
             touch-action: none;
           }
           .pip-card.is-dragging {
@@ -1051,13 +1051,17 @@
             backdrop-filter: blur(22px) saturate(160%);
             -webkit-backdrop-filter: blur(22px) saturate(160%);
             border: 1px solid var(--fpip-border);
-            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.12);
             transition:
-              width 0.32s cubic-bezier(0.16, 1, 0.3, 1),
-              height 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+              width 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+              height 0.34s cubic-bezier(0.16, 1, 0.3, 1),
               border-radius 0.28s ease,
               padding 0.26s ease,
+              border-color 0.24s ease,
               box-shadow 0.24s ease;
+          }
+          .pip-card.is-playing .pip-shell {
+            border-color: rgba(208, 188, 255, 0.44);
           }
           .pip-card[data-state="bubble"] .pip-shell {
             width: 60px;
@@ -1069,19 +1073,22 @@
           }
           .pip-card[data-state="expanded"] .pip-shell {
             width: min(352px, calc(100vw - 16px));
-            height: 92px;
-            padding: 8px 12px 10px 8px;
+            height: auto;
+            min-height: 98px;
+            padding: 10px 12px 10px 10px;
             gap: 10px;
             border-radius: 24px;
+            align-items: flex-start;
           }
           .pip-card[data-state="expanded"][data-has-lyrics="false"] .pip-shell {
-            height: 68px;
-            padding: 6px 12px 8px 6px;
-            border-radius: 999px;
+            min-height: 70px;
+            padding: 8px 12px;
+            align-items: center;
+            border-radius: 24px;
           }
           .pip-card[data-state="expanded"][data-side="right"] .pip-shell {
             flex-direction: row-reverse;
-            padding: 8px 8px 10px 12px;
+            padding: 10px 10px 10px 12px;
           }
           .pip-card.is-dragging .pip-shell {
             width: 60px !important;
@@ -1260,62 +1267,69 @@
           .pip-lyrics-box {
             display: flex;
             flex-direction: column;
-            gap: 1px;
-            min-height: 27px;
+            gap: 3px;
+            padding: 6px 9px;
+            border-radius: 12px;
+            background: rgba(208, 188, 255, 0.10);
+            border: 1px solid rgba(208, 188, 255, 0.20);
             justify-content: center;
-            overflow: hidden;
           }
           .pip-card[data-has-lyrics="false"] .pip-lyrics-box {
             display: none;
           }
           .pip-lyric-curr {
-            font-size: 11px;
+            font-size: 11.8px;
             font-weight: 800;
-            line-height: 1.24;
-            color: #ffffff;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            line-height: 1.32;
+            color: #f4eeff;
+            white-space: normal;
+            word-break: break-word;
+            overflow-wrap: anywhere;
           }
           .pip-lyric-next {
-            font-size: 9.8px;
+            font-size: 10.2px;
             font-weight: 600;
-            line-height: 1.2;
-            color: rgba(255, 255, 255, 0.56);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            line-height: 1.28;
+            color: rgba(214, 206, 234, 0.70);
+            white-space: normal;
+            word-break: break-word;
+            overflow-wrap: anywhere;
           }
 
-          /* Lyric Cue Animations (GPU-only transform + opacity + light color accent) */
-          .pip-lyrics-box.anim-fade.cue-enter .pip-lyric-curr,
+          /* Lyric Cue Animations (slower, natural glide + subtle follow-along lag on next line) */
+          .pip-lyrics-box.anim-fade.cue-enter .pip-lyric-curr {
+            animation: cueFade 0.42s ease-out both;
+          }
           .pip-lyrics-box.anim-fade.cue-enter .pip-lyric-next {
-            animation: cueFade 0.24s ease-out both;
+            animation: cueFade 0.44s ease-out 0.06s both;
           }
           .pip-lyrics-box.anim-slide.cue-enter .pip-lyric-curr {
-            animation: cueSlideUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+            animation: cueSlideUp 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
           }
           .pip-lyrics-box.anim-slide.cue-enter .pip-lyric-next {
-            animation: cueFade 0.24s ease-out both;
+            animation: cueFade 0.42s ease-out 0.07s both;
           }
           .pip-lyrics-box.anim-highlight .pip-lyric-curr {
             color: var(--fpip-accent);
-            text-shadow: 0 0 10px rgba(208, 188, 255, 0.35);
+            text-shadow: 0 0 12px rgba(208, 188, 255, 0.38);
           }
           .pip-lyrics-box.anim-highlight.cue-enter .pip-lyric-curr {
-            animation: cueHighlightPulse 0.34s ease-out both;
+            animation: cueHighlightPulse 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+          }
+          .pip-lyrics-box.anim-highlight.cue-enter .pip-lyric-next {
+            animation: cueFade 0.44s ease-out 0.07s both;
           }
           @keyframes cueFade {
-            from { opacity: 0.2; }
+            from { opacity: 0.25; }
             to { opacity: 1; }
           }
           @keyframes cueSlideUp {
-            from { opacity: 0; transform: translate3d(0, 6px, 0); }
+            from { opacity: 0; transform: translate3d(0, 7px, 0); }
             to { opacity: 1; transform: translate3d(0, 0, 0); }
           }
           @keyframes cueHighlightPulse {
-            0% { opacity: 0.65; transform: translate3d(0, 0, 0) scale(0.985); }
-            55% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.015); }
+            0% { opacity: 0.65; transform: translate3d(0, 3px, 0) scale(0.985); }
+            55% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.012); }
             100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
           }
 
@@ -1454,9 +1468,10 @@
 
         function computeSnapPosition(sideOverride, yOverride) {
           const vw = Math.max(120, pipWin.innerWidth || 368);
-          const vh = Math.max(96, pipWin.innerHeight || 168);
+          const vh = Math.max(96, pipWin.innerHeight || 196);
           const cardW = isExpanded ? Math.min(352, vw - 16) : 60;
-          const cardH = isExpanded ? (cardEl.getAttribute('data-has-lyrics') === 'true' ? 92 : 68) : 60;
+          const measuredH = cardEl.offsetHeight || 0;
+          const cardH = isExpanded ? (measuredH > 40 ? measuredH : (cardEl.getAttribute('data-has-lyrics') === 'true' ? 116 : 70)) : 60;
           const side = sideOverride || settings.side || 'left';
           const maxX = Math.max(8, vw - cardW - 8);
           const maxY = Math.max(8, vh - cardH - 12);
@@ -1498,8 +1513,9 @@
           if (typeof pipWin.resizeTo !== 'function') return;
           try {
             const hasLyr = cardEl.getAttribute('data-has-lyrics') === 'true';
+            const measuredH = isExpanded ? Math.max(104, (cardEl.offsetHeight || 116) + 52) : 136;
             const targetW = isExpanded ? 368 : 112;
-            const targetH = isExpanded ? (hasLyr ? 168 : 144) : 136;
+            const targetH = isExpanded ? (hasLyr ? Math.max(182, Math.min(280, measuredH)) : 148) : 136;
             if (Math.abs((pipWin.outerWidth || 0) - targetW) > 12 || Math.abs((pipWin.outerHeight || 0) - targetH) > 12) {
               pipWin.resizeTo(targetW, targetH);
             }
@@ -1509,8 +1525,8 @@
         function setCardExpanded(nextExpanded, resizeWin = true) {
           isExpanded = !!nextExpanded;
           cardEl.setAttribute('data-state', isExpanded ? 'expanded' : 'bubble');
-          if (resizeWin) syncLayoutSizeToWindow();
           render(true);
+          if (resizeWin) syncLayoutSizeToWindow();
           if (pipWin.requestAnimationFrame) {
             pipWin.requestAnimationFrame(() => snapCard());
           } else {
@@ -1539,24 +1555,37 @@
             cardEl.classList.toggle('is-playing', playing);
           }
 
-          const hasLyrStr = lyricWin.hasLyrics ? 'true' : 'false';
+          const hasLyrStr = (lyricWin.hasLyrics || lyricWin.status === 'loading') ? 'true' : 'false';
           if (cardEl.getAttribute('data-has-lyrics') !== hasLyrStr) {
             cardEl.setAttribute('data-has-lyrics', hasLyrStr);
           }
 
-          const cueSig = `${lyricWin.hasLyrics}|${lyricWin.activeIndex}|${lyricWin.current}|${lyricWin.next.join('\n')}`;
+          const cueSig = `${lyricWin.status}|${lyricWin.hasLyrics}|${lyricWin.activeIndex}|${lyricWin.current}|${lyricWin.next.join('\n')}`;
           if (force || cueSig !== lastUiCueSig) {
             const cueChanged = lastUiCueSig !== '' && cueSig !== lastUiCueSig;
             lastUiCueSig = cueSig;
-            if (lyricWin.hasLyrics) {
+            if (lyricWin.status === 'loading') {
+              lyricCurrEl.innerText = 'Đang tải lời bài hát...';
+              lyricNextEl.innerText = '';
+              lyricNextEl.style.display = 'none';
+            } else if (lyricWin.hasLyrics) {
               lyricCurrEl.innerText = lyricWin.current;
-              lyricNextEl.innerText = lyricWin.next.join(' • ');
-              lyricNextEl.style.display = lyricWin.next.length ? 'block' : 'none';
+              lyricNextEl.innerText = lyricWin.nextLine || '';
+              lyricNextEl.style.display = lyricWin.nextLine ? 'block' : 'none';
             } else {
               lyricCurrEl.innerText = '';
               lyricNextEl.innerText = '';
+              lyricNextEl.style.display = 'none';
             }
             applyAnimationClass(cueChanged);
+            if (isExpanded) {
+              if (pipWin.requestAnimationFrame) {
+                pipWin.requestAnimationFrame(() => {
+                  syncLayoutSizeToWindow();
+                  snapCard();
+                });
+              }
+            }
           }
 
           const ratio = dur > 0 ? clamp(0, curr / dur, 1) : 0;
@@ -1756,7 +1785,10 @@
           positionMs: Math.max(0, Math.round(curr * 1000)),
           duration: Math.max(0, Math.round(dur * 10) / 10),
           durationMs: Math.max(0, Math.round(dur * 1000)),
+          lyricCue: lyricWin,
           lyricCurrent: lyricWin.current || '',
+          lyricNext: lyricWin.nextLine || '',
+          lyricStatus: lyricWin.status || 'empty',
           hasTrack,
           autoEnter,
           aspectRatio
@@ -1769,7 +1801,7 @@
           return Promise.resolve(false);
         }
         const payload = buildPipPayload();
-        const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.source}|${payload.isPlaying}|${payload.lyricCurrent}|${payload.autoEnter}|${payload.hasTrack}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
+        const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.source}|${payload.isPlaying}|${payload.lyricStatus}|${payload.lyricCurrent}|${payload.lyricNext}|${payload.autoEnter}|${payload.hasTrack}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
         const now = Date.now();
         if (!force && sig === lastSystemPipSig && (now - lastSystemPipSyncAt) < 1200) {
           return Promise.resolve(true);
@@ -1861,7 +1893,7 @@
 
         if (typeof capPlugin.syncUnifiedPlaybackState === 'function') {
           const payload = buildUnifiedPlaybackPayload(opts);
-          const lyricKey = payload.lyricCue ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}` : '';
+          const lyricKey = payload.lyricCue ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}:${payload.lyricCue.nextLine || ''}` : '';
           const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.artworkSig || payload.artworkUrl}|${payload.source}|${payload.isPlaying}|${payload.hasTrack}|${Math.round(payload.duration)}|${lyricKey}|${payload.autoEnter}|${payload.state}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
           const now = Date.now();
           if (!force && sig === lastUnifiedSig && (now - lastUnifiedSyncAt) < 2500) {
@@ -1999,6 +2031,9 @@
             if (typeof document !== 'undefined' && document.body) {
               document.body.classList.add('yms-in-pip');
             }
+            if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+            if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
+            startSyncLoop();
             return true;
           }
           if (res && res.code === 'PIP_PERMISSION_DENIED' && typeof showToast === 'function') {
@@ -2066,7 +2101,12 @@
           }
           activeBackend = 'native-system-pip';
           isActive = true;
+          try {
+            if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+            if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
+          } catch (e) {}
           syncSystemPipParams(true);
+          startSyncLoop();
           return;
         }
 
@@ -2348,6 +2388,11 @@
             pushNativeIncrementalUpdate(false);
           } else if (activeBackend === 'document-pip' && docPipApi) {
             docPipApi.render(false);
+          } else if (activeBackend === 'native-system-pip') {
+            try {
+              if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(false);
+            } catch (e) {}
+            syncSystemPipParams(false);
           }
         }, SYNC_INTERVAL_MS);
       }

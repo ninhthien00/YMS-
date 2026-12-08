@@ -83,6 +83,9 @@ object PlaybackStateStore {
         val positionMs: Long = 0L,
         val durationMs: Long = 0L,
         val hasTrack: Boolean = false,
+        val lyricStatus: String = "empty",
+        val lyricCurrent: String = "",
+        val lyricNext: String = "",
         val playbackRate: Float = 1.0f,
         val stateVersion: Long = 0L,
         val lastAction: String = "",
@@ -120,6 +123,9 @@ object PlaybackStateStore {
                 put("durationMs", durationMs)
                 put("duration", durationMs / 1000.0)
                 put("hasTrack", hasTrack)
+                put("lyricStatus", lyricStatus)
+                put("lyricCurrent", lyricCurrent)
+                put("lyricNext", lyricNext)
                 put("playbackRate", playbackRate.toDouble())
                 put("stateVersion", stateVersion)
                 put("lastAction", lastAction)
@@ -133,6 +139,7 @@ object PlaybackStateStore {
                 if (data == null) return base
 
                 val trackObj = data.getJSObject("track")
+                val lyricObj = data.getJSObject("lyricCue")
                 val rawTrackId = trackObj?.optString("key", "")?.takeIf { it.isNotBlank() }
                     ?: trackObj?.optString("id", "")?.takeIf { it.isNotBlank() }
                     ?: data.optString("trackId", "").takeIf { it.isNotBlank() }
@@ -198,6 +205,41 @@ object PlaybackStateStore {
                     else -> base.hasTrack
                 }
 
+                val trackSwitched = rawTrackId != null && base.trackId.isNotBlank() && rawTrackId != base.trackId
+                val hasExplicitLyricUpdate = lyricObj != null || data.has("lyricCurrent") || data.has("lyricStatus")
+                val rawLyricStatus = when {
+                    lyricObj != null && lyricObj.has("status") -> lyricObj.optString("status", "")
+                    data.has("lyricStatus") -> data.optString("lyricStatus", "")
+                    else -> ""
+                }.lowercase()
+                val lyricCurrent = when {
+                    hasExplicitNoTrack && rawTrackId == null -> ""
+                    lyricObj != null && lyricObj.has("current") -> lyricObj.optString("current", "")
+                    data.has("lyricCurrent") -> data.optString("lyricCurrent", "")
+                    trackSwitched -> ""
+                    else -> base.lyricCurrent
+                }
+                val lyricNext = when {
+                    hasExplicitNoTrack && rawTrackId == null -> ""
+                    lyricObj != null && lyricObj.has("nextLine") -> lyricObj.optString("nextLine", "")
+                    lyricObj != null && lyricObj.has("next") -> {
+                        val arr = lyricObj.optJSONArray("next")
+                        if (arr != null && arr.length() > 0) arr.optString(0, "") else ""
+                    }
+                    data.has("lyricNext") -> data.optString("lyricNext", "")
+                    lyricObj != null -> ""
+                    trackSwitched -> ""
+                    else -> base.lyricNext
+                }
+                val lyricStatus = when {
+                    hasExplicitNoTrack && rawTrackId == null -> "empty"
+                    rawLyricStatus in listOf("loading", "empty", "ready", "hidden") -> rawLyricStatus
+                    lyricCurrent.isNotBlank() -> "ready"
+                    trackSwitched && !hasExplicitLyricUpdate -> "loading"
+                    hasExplicitLyricUpdate -> "empty"
+                    else -> base.lyricStatus
+                }
+
                 val rate = if (data.has("playbackRate")) {
                     data.optDouble("playbackRate", base.playbackRate.toDouble()).toFloat().coerceIn(0.25f, 3.0f)
                 } else {
@@ -220,6 +262,9 @@ object PlaybackStateStore {
                     positionMs = if (durMs > 0L) posMs.coerceAtMost(durMs) else posMs,
                     durationMs = durMs,
                     hasTrack = hasTrack,
+                    lyricStatus = lyricStatus,
+                    lyricCurrent = lyricCurrent,
+                    lyricNext = lyricNext,
                     playbackRate = rate,
                     stateVersion = nextVer,
                     lastAction = lastAction,

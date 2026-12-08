@@ -73,6 +73,9 @@ object OverlayManager {
     private var lastBoundShowLyrics: Boolean? = null
 
     @Volatile
+    private var lastBoundLyricSig: String = ""
+
+    @Volatile
     private var snapAnimator: ValueAnimator? = null
 
     @Volatile
@@ -410,16 +413,21 @@ object OverlayManager {
                     updatedAt = System.currentTimeMillis()
                 )
 
+                val prevLyricSig = lastBoundLyricSig
+                val nextLyricSig = "${incomingState.lyricStatus}|${incomingState.lyricCurrent}|${incomingState.lyricNext}"
+                val lyricChanged = prevLyricSig != nextLyricSig
+
                 ctrl.savePersistedState(mergedState)
                 existingView.bindState(mergedState)
                 lastBoundExpanded = mergedState.expanded
                 lastBoundShowLyrics = mergedState.showLyrics
+                lastBoundLyricSig = nextLyricSig
 
                 val coordsChanged = existingParams.x != prevX || existingParams.y != prevY
                 if (modeChanged || screenChanged || coordsChanged) {
                     updateViewLayoutSafe(wm, existingView, existingParams)
                 }
-                if (modeChanged && mergedState.expanded) {
+                if ((modeChanged || lyricChanged) && mergedState.expanded) {
                     schedulePostMeasureClamp(appCtx, wm, ctrl, existingView, existingParams, mergedState)
                 }
 

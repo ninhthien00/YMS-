@@ -820,6 +820,7 @@
             lang: root.currentLang,
             themeMode: root.safeGetStorage('yms_theme_mode', 'dark'),
             playerLayout: root.playerLayout,
+            coverSize: root.playerCoverSize,
             visualizerStyle: root.visualizerStyle,
             blurIntensity: root.blurIntensity,
             fontSize: root.currentFontSize,
@@ -887,6 +888,7 @@
         if (s.lang) root.setLanguage(s.lang);
         if (s.themeMode && typeof root.setThemeMode === 'function') root.setThemeMode(s.themeMode);
         if (s.playerLayout) root.setPlayerLayout(s.playerLayout, true);
+        if (typeof s.coverSize === 'number' && typeof root.setPlayerCoverSize === 'function') root.setPlayerCoverSize(s.coverSize);
         if (s.visualizerStyle && typeof root.setVisualizerStyle === 'function') root.setVisualizerStyle(s.visualizerStyle);
         if (typeof s.blurIntensity === 'number') root.setBlurIntensity(s.blurIntensity);
         if (typeof s.fontSize === 'number' && !isNaN(s.fontSize)) {

@@ -57,7 +57,9 @@ object PipManager {
         val isPlaying: Boolean = false,
         val positionSec: Double = 0.0,
         val durationSec: Double = 0.0,
+        val lyricStatus: String = "empty",
         val lyricCurrent: String = "",
+        val lyricNext: String = "",
         val autoEnter: Boolean = false,
         val hasTrack: Boolean = false,
         val aspectWidth: Int = 0,
@@ -79,6 +81,9 @@ object PipManager {
                 isPlaying = unified.isPlaying,
                 positionSec = unified.positionSec,
                 durationSec = unified.durationSec,
+                lyricStatus = if (unified.lyricStatus.isNotBlank()) unified.lyricStatus else lyricStatus,
+                lyricCurrent = if (unified.lyricCurrent.isNotBlank() || unified.lyricStatus in listOf("loading", "empty", "hidden")) unified.lyricCurrent else lyricCurrent,
+                lyricNext = if (unified.lyricCurrent.isNotBlank() || unified.lyricStatus in listOf("loading", "empty", "hidden")) unified.lyricNext else lyricNext,
                 hasTrack = unified.hasTrack,
                 updatedAt = unified.updatedAt
             )
@@ -96,7 +101,9 @@ object PipManager {
                 put("isPlaying", isPlaying)
                 put("position", positionSec)
                 put("duration", durationSec)
+                put("lyricStatus", lyricStatus)
                 put("lyricCurrent", lyricCurrent)
+                put("lyricNext", lyricNext)
                 put("autoEnter", autoEnter)
                 put("hasTrack", hasTrack)
                 put("aspectWidth", ratio.numerator)
@@ -144,6 +151,26 @@ object PipManager {
                     data.has("lyricCurrent") -> data.optString("lyricCurrent", "")
                     else -> base.lyricCurrent
                 }
+                val lyricNext = when {
+                    lyricObj != null && lyricObj.has("nextLine") -> lyricObj.optString("nextLine", "")
+                    lyricObj != null && lyricObj.has("next") -> {
+                        val arr = lyricObj.optJSONArray("next")
+                        if (arr != null && arr.length() > 0) arr.optString(0, "") else ""
+                    }
+                    data.has("lyricNext") -> data.optString("lyricNext", "")
+                    lyricObj != null -> ""
+                    else -> base.lyricNext
+                }
+                val rawLyricStatus = when {
+                    lyricObj != null && lyricObj.has("status") -> lyricObj.optString("status", "")
+                    data.has("lyricStatus") -> data.optString("lyricStatus", "")
+                    else -> ""
+                }.lowercase()
+                val lyricStatus = when {
+                    rawLyricStatus in listOf("loading", "empty", "ready", "hidden") -> rawLyricStatus
+                    lyricCurrent.isNotBlank() -> "ready"
+                    else -> base.lyricStatus
+                }
 
                 val hasTrack = when {
                     data.has("hasTrack") -> data.optBoolean("hasTrack", base.hasTrack)
@@ -178,7 +205,9 @@ object PipManager {
                     isPlaying = isPlaying,
                     positionSec = pos.coerceAtLeast(0.0),
                     durationSec = dur.coerceAtLeast(0.0),
+                    lyricStatus = lyricStatus,
                     lyricCurrent = lyricCurrent,
+                    lyricNext = lyricNext,
                     autoEnter = autoEnter,
                     hasTrack = hasTrack,
                     aspectWidth = aspectW,

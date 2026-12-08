@@ -10,7 +10,7 @@ const LYRICS_MISS_CACHE_MAX = 60;
 const LYRICS_MISS_TTL_MS = 10 * 60 * 1000;
 const lyricsMissCache = new Map();
 let inFlightTranslationGuard = null;
-let peekAnimRafId = null;
+let peekGhostTimer = null;
 
 let cachedLrcCards = [];
 let cachedActiveWordSpans = [];
@@ -35,6 +35,7 @@ const lrcScroll = {
 };
 
 let lastActiveLrcIdx = -1;
+let lastActiveLrcSwitchMs = 0;
 let lastStyledActiveIdx = -1;
 let lastRenderedWordIdx = -1;
 let lastRenderedWordPct = -1;
@@ -167,27 +168,59 @@ function createTimedAbortSignal(parentCtrl, timeoutMs = 9000) {
   };
 }
 
-function setPeekLyricText(txt) {
+function setPeekLyricState(txt, nextTxt = '') {
   const el = document.getElementById('hv-lyric-peek-text');
-  const box = document.getElementById('hv-lyric-peek');
-  if (!el || el.textContent === txt) return;
-  el.textContent = txt;
+  const nextEl = document.getElementById('hv-lyric-peek-next');
+  const ghostEl = document.getElementById('hv-lyric-peek-ghost');
+  const curStr = String(txt || '');
+  const nxtStr = String(nextTxt || '');
 
+  if (nextEl && nextEl.textContent !== nxtStr) {
+    nextEl.textContent = nxtStr;
+    nextEl.style.display = nxtStr ? '' : 'none';
+  }
+  if (!el) return;
+  const prevStr = el.textContent || '';
+  if (prevStr === curStr) return;
+  el.textContent = curStr;
+
+  const inSystemPip = document.body.classList.contains('yms-in-pip');
   const tabPlayer = document.getElementById('tab-player');
-  const isHalfVinylVisible = !document.hidden && tabPlayer && tabPlayer.classList.contains('active') && tabPlayer.classList.contains('layout-half-vinyl');
-  if (!isHalfVinylVisible) return;
+  const isHalfVinylVisible = !inSystemPip && !document.hidden && tabPlayer && tabPlayer.classList.contains('active') && tabPlayer.classList.contains('layout-half-vinyl');
+  if (!inSystemPip && !isHalfVinylVisible) return;
+
+  if (peekGhostTimer !== null) {
+    clearTimeout(peekGhostTimer);
+    peekGhostTimer = null;
+  }
 
   el.classList.remove('lyric-enter');
-  if (box) box.classList.remove('line-pulse');
-  if (peekAnimRafId !== null) {
-    cancelAnimationFrame(peekAnimRafId);
-    peekAnimRafId = null;
+  if (nextEl) nextEl.classList.remove('lyric-enter');
+  if (ghostEl) {
+    ghostEl.classList.remove('lyric-leave');
+    if (isHalfVinylVisible && prevStr && prevStr !== curStr) {
+      ghostEl.textContent = prevStr;
+    } else {
+      ghostEl.textContent = '';
+    }
   }
-  peekAnimRafId = requestAnimationFrame(() => {
-    peekAnimRafId = null;
-    el.classList.add('lyric-enter');
-    if (box) box.classList.add('line-pulse');
-  });
+
+  void el.offsetWidth;
+
+  el.classList.add('lyric-enter');
+  if (nextEl && nxtStr) nextEl.classList.add('lyric-enter');
+  if (ghostEl && isHalfVinylVisible && ghostEl.textContent) {
+    ghostEl.classList.add('lyric-leave');
+    peekGhostTimer = setTimeout(() => {
+      peekGhostTimer = null;
+      ghostEl.classList.remove('lyric-leave');
+      ghostEl.textContent = '';
+    }, 540);
+  }
+}
+
+function setPeekLyricText(txt) {
+  setPeekLyricState(txt, '');
 }
 
 async function fetchLyrics(song, targetToken = playbackToken) {
@@ -207,7 +240,7 @@ async function fetchLyrics(song, targetToken = playbackToken) {
   if (trackMain) {
     trackMain.innerHTML = '<div class="lrc-line-card active"><div class="lrc-line">Đang tải lời bài hát...</div></div>';
   }
-  setPeekLyricText('Đang tải lời bài hát...');
+  setPeekLyricState('Đang tải lời bài hát...', '');
   window.lrcData = [];
   window.ymsLyricsLoadState = 'loading';
   window.ymsLyricsOwnerToken = activeToken;
@@ -215,6 +248,7 @@ async function fetchLyrics(song, targetToken = playbackToken) {
   cachedActiveWordSpans = [];
   cachedActiveLineSweepEl = null;
   lastActiveLrcIdx = -1;
+  lastActiveLrcSwitchMs = 0;
   lastStyledActiveIdx = -1;
   lyricsViewSyncDirty = false;
   resetLyricScrollController();
@@ -479,17 +513,18 @@ function renderLyricsView(data, activeToken = playbackToken) {
   cachedActiveWordSpans = [];
   cachedActiveLineSweepEl = null;
   lastActiveLrcIdx = -1;
+  lastActiveLrcSwitchMs = 0;
   lastStyledActiveIdx = -1;
   lyricsViewSyncDirty = false;
 
   if (!data || !data.length) {
     const msg = navigator.onLine ? 'Không tìm thấy lời cho bài hát này' : 'Ngoại tuyến — Chưa có lời được lưu sẵn';
     trackMain.innerHTML = `<div class="lrc-line-card active"><div class="lrc-line">${msg}</div></div>`;
-    setPeekLyricText(msg);
+    setPeekLyricState(msg, '');
     return;
   }
 
-  setPeekLyricText(data[0].text);
+  setPeekLyricState(data[0].text, data[1]?.text || '');
 
   const vFrag = document.createDocumentFragment();
   data.forEach((item, i) => {
@@ -747,15 +782,44 @@ function syncLyricsRealTime(instantScroll = false) {
   if (!lrcData.length) return;
   const nowTime = getActivePlaybackCurrentTime();
   const adj = nowTime - lrcOffset;
-  const aIdx = findActiveLyricIndex(adj);
+  const rawIdx = findActiveLyricIndex(adj);
+  let aIdx = rawIdx;
+
+  // Guard against overly rapid / jittery consecutive line snapping
+  const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (
+    !instantScroll &&
+    !window.isSeekScrubbing &&
+    lastActiveLrcIdx >= 0 &&
+    rawIdx === lastActiveLrcIdx + 1 &&
+    lastActiveLrcSwitchMs > 0
+  ) {
+    const dwellMs = perfNow - lastActiveLrcSwitchMs;
+    const lineElapsed = adj - (lrcData[rawIdx]?.time || 0);
+    if (dwellMs < 220 && lineElapsed < 0.28) {
+      aIdx = lastActiveLrcIdx;
+    }
+  }
+
+  const inSystemPip = document.body.classList.contains('yms-in-pip');
   const lyricsTabActive = !!document.getElementById('tab-lyrics')?.classList.contains('active');
   const allowFullDomUpdate = lyricsTabActive || !!instantScroll;
 
   if (aIdx !== lastActiveLrcIdx && aIdx >= 0) {
     lastActiveLrcIdx = aIdx;
-    setPeekLyricText(lrcData[aIdx]?.text || '');
+    lastActiveLrcSwitchMs = perfNow;
+    let nextPeekTxt = '';
+    for (let k = aIdx + 1; k < lrcData.length; k++) {
+      const candidate = String(lrcData[k]?.text || '').trim();
+      if (candidate) { nextPeekTxt = candidate; break; }
+    }
+    setPeekLyricState(lrcData[aIdx]?.text || '', nextPeekTxt);
+    if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
+      window.YMSFloatingPiP.notifyLyricsStateChanged('line');
+    }
     if (!allowFullDomUpdate) {
       lyricsViewSyncDirty = true;
+      if (inSystemPip) ensurePlaybackSyncLoop();
       return;
     }
     lyricsViewSyncDirty = false;
@@ -838,12 +902,13 @@ function syncLyricsRealTime(instantScroll = false) {
 }
 
 function shouldRunPlaybackSyncLoop() {
-  if (document.hidden) return false;
+  const inSystemPip = document.body.classList.contains('yms-in-pip');
+  if (document.hidden && !inSystemPip) return false;
   const isYtActivePlaying = typeof isYouTubePlaybackActiveSafe === 'function' ? isYouTubePlaybackActiveSafe() : false;
   const isPlaying = !!(audio && !audio.paused) || isYtActivePlaying;
   const onPlayer = document.body.classList.contains('on-player-tab');
   const onLyrics = !!document.getElementById('tab-lyrics')?.classList.contains('active');
-  if (isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics)) return true;
+  if (isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip)) return true;
   if (onLyrics && lrcScroll.track && !lrcScroll.isDragging && lrcScroll.vpHeight > 0 && Math.abs(lrcScroll.targetY - lrcScroll.currentY) > 0.05) {
     return true;
   }
@@ -869,7 +934,8 @@ function ensurePlaybackSyncLoop() {
 
 function update120fpsLoop(now) {
   playbackSyncRafId = null;
-  if (document.hidden) return;
+  const inSystemPip = document.body.classList.contains('yms-in-pip');
+  if (document.hidden && !inSystemPip) return;
   const frameNow = now || performance.now();
   const dt = Math.min(0.05, Math.max(0.001, (frameNow - lastFrameTs) / 1000));
   lastFrameTs = frameNow;
@@ -880,14 +946,14 @@ function update120fpsLoop(now) {
   const onLyrics = !!document.getElementById('tab-lyrics')?.classList.contains('active');
 
   if (!window.isSeekScrubbing && isPlaying) {
-    if (onPlayer) {
+    if (onPlayer && !inSystemPip) {
       const activeDur = getActivePlaybackDuration();
       const activeCurr = getActivePlaybackCurrentTime();
       if (activeDur > 0 && typeof updateWaveformProgress === 'function') {
         updateWaveformProgress(activeCurr / activeDur);
       }
     }
-    if (lrcData.length > 0 && (onLyrics || (onPlayer && document.getElementById('tab-player')?.classList.contains('layout-half-vinyl')))) {
+    if (lrcData.length > 0 && (onLyrics || inSystemPip || (onPlayer && document.getElementById('tab-player')?.classList.contains('layout-half-vinyl')))) {
       syncLyricsRealTime(false);
     }
   }
@@ -897,7 +963,8 @@ function update120fpsLoop(now) {
     const diff = lrcScroll.targetY - lrcScroll.currentY;
     const absDiff = Math.abs(diff);
     if (absDiff > 0.05) {
-      const easeRate = lrcScroll.userInteracting ? 14.0 : 8.0;
+      // Slower, natural auto-scroll glide (3.6) vs responsive manual interaction (14.0)
+      const easeRate = lrcScroll.userInteracting ? 14.0 : 3.6;
       const easeFactor = 1 - Math.exp(-dt * easeRate);
       lrcScroll.currentY += diff * easeFactor;
       lrcScroll.track.style.transform = `translate3d(0, ${-lrcScroll.currentY.toFixed(2)}px, 0)`;
@@ -908,7 +975,7 @@ function update120fpsLoop(now) {
     }
   }
 
-  if ((isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics)) || scrollAnimating) {
+  if ((isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip)) || scrollAnimating) {
     playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
   }
 }
@@ -962,7 +1029,11 @@ function adjustOffset(val) {
   safeSetStorage('yms_lrc_offset', lrcOffset);
   const el = document.getElementById('offset-val');
   if (el) el.innerText = (lrcOffset >= 0 ? '+' : '') + lrcOffset.toFixed(1) + 's';
+  lastActiveLrcSwitchMs = 0;
   syncLyricsRealTime(false);
+  if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
+    window.YMSFloatingPiP.notifyLyricsStateChanged('offset');
+  }
   vibrate();
 }
 
@@ -971,7 +1042,11 @@ function resetOffset() {
   safeSetStorage('yms_lrc_offset', 0);
   const el = document.getElementById('offset-val');
   if (el) el.innerText = '0.0s';
+  lastActiveLrcSwitchMs = 0;
   syncLyricsRealTime(false);
+  if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
+    window.YMSFloatingPiP.notifyLyricsStateChanged('offset');
+  }
   vibrate();
 }
 

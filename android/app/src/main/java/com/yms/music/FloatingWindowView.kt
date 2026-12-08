@@ -226,16 +226,16 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
         // ------------------------------------------------------------------
         expandedBgDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(22).toFloat()
-            setColor(Color.parseColor("#EE15121E"))
-            setStroke(dp(1), Color.parseColor("#2EFFFFFF"))
+            cornerRadius = dp(24).toFloat()
+            setColor(Color.parseColor("#F214111D"))
+            setStroke(dp(1), Color.parseColor("#38D0BCFF"))
         }
         expandedContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LayoutParams(dp(FloatingBubbleController.EXPANDED_WIDTH_DP), LayoutParams.WRAP_CONTENT)
-            setPadding(dp(11), dp(4), dp(10), dp(9))
+            setPadding(dp(12), dp(5), dp(12), dp(10))
             background = expandedBgDrawable
-            elevation = dp(8).toFloat()
+            elevation = dp(10).toFloat()
             visibility = View.GONE
         }
 
@@ -384,42 +384,44 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
         topRow.addView(utilRow)
         expandedContainer.addView(topRow)
 
-        // Lyrics Area (compact subtle tint box, GONE when no lyrics or showLyrics == false)
+        // Lyrics Area (compact lavender-tinted glass box, wraps full lyric text cleanly)
         lyricsBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
             }
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(11), dp(7), dp(11), dp(7))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#14FFFFFF"))
-                setStroke(dp(1), Color.parseColor("#18FFFFFF"))
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#18D0BCFF"))
+                setStroke(dp(1), Color.parseColor("#2AD0BCFF"))
             }
             visibility = View.GONE
         }
 
         lyricCurrentView = TextView(context).apply {
-            setTextColor(Color.parseColor("#EDE2FF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(Color.parseColor("#F3ECFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             minLines = 1
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            maxLines = 4
+            ellipsize = null
+            setLineSpacing(dp(2).toFloat(), 1.08f)
         }
         lyricsBox.addView(lyricCurrentView)
 
         lyricNextView = TextView(context).apply {
-            setTextColor(Color.parseColor("#8F89A0"))
+            setTextColor(Color.parseColor("#ABA3BF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             minLines = 1
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            maxLines = 3
+            ellipsize = null
+            setLineSpacing(dp(1).toFloat(), 1.05f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(2)
+                topMargin = dp(3)
             }
-            visibility = View.INVISIBLE
+            visibility = View.GONE
         }
         lyricsBox.addView(lyricNextView)
         expandedContainer.addView(lyricsBox)
@@ -641,13 +643,13 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
                         lyricCurrentView.translationY = 0f
                         lyricCurrentView.setTextColor(Color.parseColor("#A39EB0"))
                         lyricCurrentView.text = "Đang tải lời bài hát..."
-                        if (lyricNextView.visibility != View.INVISIBLE) {
-                            lyricNextView.visibility = View.INVISIBLE
+                        if (lyricNextView.visibility != View.GONE) {
+                            lyricNextView.visibility = View.GONE
                         }
                     }
 
                     "ready" -> {
-                        lyricCurrentView.setTextColor(Color.parseColor("#EDE2FF"))
+                        lyricCurrentView.setTextColor(Color.parseColor("#F3ECFF"))
                         if (lyricCurrentView.text.toString() != state.lyricCurrent) {
                             lyricCurrentView.text = state.lyricCurrent
                         }
@@ -658,9 +660,8 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
                             if (lyricNextView.visibility != View.VISIBLE) {
                                 lyricNextView.visibility = View.VISIBLE
                             }
-                        } else if (lyricNextView.visibility != View.INVISIBLE) {
-                            // Keep View.INVISIBLE instead of GONE to avoid layout reflow & height jump
-                            lyricNextView.visibility = View.INVISIBLE
+                        } else if (lyricNextView.visibility != View.GONE) {
+                            lyricNextView.visibility = View.GONE
                         }
 
                         if (hadPrevCue && wasReady && state.lyricsAnimation && state.expanded) {
@@ -682,8 +683,8 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
                         lyricCurrentView.translationY = 0f
                         lyricCurrentView.setTextColor(Color.parseColor("#8A839C"))
                         lyricCurrentView.text = "♪ Chưa có lời bài hát"
-                        if (lyricNextView.visibility != View.INVISIBLE) {
-                            lyricNextView.visibility = View.INVISIBLE
+                        if (lyricNextView.visibility != View.GONE) {
+                            lyricNextView.visibility = View.GONE
                         }
                     }
                 }
@@ -707,41 +708,44 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
 
         when (style) {
             "slide" -> {
-                startOffsetDp = 6f
-                startAlpha = 0.30f
-                durationMs = 170L
+                startOffsetDp = 6.5f
+                startAlpha = 0.28f
+                durationMs = 340L
             }
             "highlight" -> {
-                startOffsetDp = 1f
-                startAlpha = 0.55f
-                durationMs = 130L
+                startOffsetDp = 2.0f
+                startAlpha = 0.50f
+                durationMs = 280L
             }
             else -> {
-                startOffsetDp = 2.5f
-                startAlpha = 0.35f
-                durationMs = 150L
+                startOffsetDp = 3.5f
+                startAlpha = 0.30f
+                durationMs = 310L
             }
         }
 
+        val interp = DecelerateInterpolator(1.6f)
         lyricCurrentView.animate().cancel()
         lyricCurrentView.alpha = startAlpha
-        lyricCurrentView.translationY = dp(startOffsetDp.toInt()).toFloat().coerceAtLeast(startOffsetDp * resources.displayMetrics.density)
+        lyricCurrentView.translationY = startOffsetDp * resources.displayMetrics.density
         lyricCurrentView.animate()
             .alpha(1f)
             .translationY(0f)
             .setDuration(durationMs)
-            .setInterpolator(DecelerateInterpolator())
+            .setStartDelay(0L)
+            .setInterpolator(interp)
             .start()
 
         if (hasNextLine && lyricNextView.visibility == View.VISIBLE) {
             lyricNextView.animate().cancel()
-            lyricNextView.alpha = 0.45f
-            lyricNextView.translationY = dp(3).toFloat()
+            lyricNextView.alpha = 0.35f
+            lyricNextView.translationY = 4f * resources.displayMetrics.density
             lyricNextView.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setDuration(durationMs)
-                .setInterpolator(DecelerateInterpolator())
+                .setDuration(durationMs + 40L)
+                .setStartDelay(45L)
+                .setInterpolator(interp)
                 .start()
         }
     }
