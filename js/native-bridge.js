@@ -385,7 +385,7 @@
       var browser = resolveCapPlugin('Browser');
       if (browser && typeof browser.open === 'function') {
         return Promise.resolve(browser.open({ url: urlStr })).then(function () {
-          return { available: true, success: true, backend: 'capacitor_browser' };
+          return { available: true, success: true, launched: true, backend: 'capacitor_browser' };
         }).catch(function (err) {
           return normalizeNativeError('Browser.open', err);
         });

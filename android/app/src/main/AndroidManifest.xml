@@ -29,6 +29,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="com.yms.music" />
+                <data android:scheme="com.googleusercontent.apps.620446174502-20bq7jgu5rh1r1354o76kmgleugp7fqh" />
             </intent-filter>
 
         </activity>

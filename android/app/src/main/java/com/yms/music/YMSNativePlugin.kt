@@ -25,6 +25,9 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
 import androidx.activity.result.ActivityResult
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -70,6 +73,7 @@ class YMSNativePlugin : Plugin() {
         private const val EVENT_AUDIO_BECOMING_NOISY = "audioBecomingNoisy"
 
         private const val OAUTH_CALLBACK_SCHEME = "com.yms.music"
+        private const val OAUTH_REVERSE_CLIENT_SCHEME_PREFIX = "com.googleusercontent.apps."
         private const val OAUTH_CALLBACK_PATH = "/oauth2redirect"
         private const val MAX_LRC_BYTES = 512 * 1024
         private const val DEFAULT_SCAN_LIMIT = 200
@@ -92,7 +96,9 @@ class YMSNativePlugin : Plugin() {
             if (intent?.action != Intent.ACTION_VIEW) return
             val uri = intent.data ?: return
             val scheme = uri.scheme?.lowercase() ?: return
-            if (scheme != OAUTH_CALLBACK_SCHEME) return
+            val isAllowedScheme = scheme == OAUTH_CALLBACK_SCHEME ||
+                scheme.startsWith(OAUTH_REVERSE_CLIENT_SCHEME_PREFIX)
+            if (!isAllowedScheme) return
             val raw = uri.toString()
             if (raw.isEmpty() || raw.length > 4096) return
 
@@ -1582,6 +1588,7 @@ class YMSNativePlugin : Plugin() {
             call.resolve(JSObject().apply {
                 put("available", true)
                 put("success", false)
+                put("launched", false)
                 put("code", "INVALID_AUTH_URL")
                 put("message", "Empty or oversized OAuth URL.")
             })
@@ -1595,6 +1602,7 @@ class YMSNativePlugin : Plugin() {
             call.resolve(JSObject().apply {
                 put("available", true)
                 put("success", false)
+                put("launched", false)
                 put("code", "UNTRUSTED_AUTH_HOST")
                 put("message", "OAuth URL must use https and a trusted Google domain.")
             })
@@ -1606,48 +1614,70 @@ class YMSNativePlugin : Plugin() {
             call.resolve(JSObject().apply {
                 put("available", true)
                 put("success", false)
+                put("launched", false)
                 put("code", "ACTIVITY_UNAVAILABLE")
                 put("message", "MainActivity unavailable to launch external browser.")
             })
             return
         }
 
-        try {
-            val customTabPkg = findCustomTabsPackage(act)
-            val authIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                putExtras(Bundle().apply {
-                    putBinder("android.support.customtabs.extra.SESSION", null)
-                })
-                putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
-                putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true)
-                if (!customTabPkg.isNullOrBlank()) {
-                    setPackage(customTabPkg)
-                }
-            }
-
+        act.runOnUiThread {
             try {
-                act.startActivity(authIntent)
-            } catch (_: Throwable) {
-                val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                }
-                act.startActivity(fallback)
-            }
+                val customTabPkg = findCustomTabsPackage(act)
+                var launchedBackend = "external_browser"
+                var launchedPkg = ""
 
-            call.resolve(JSObject().apply {
-                put("available", true)
-                put("success", true)
-                put("backend", if (!customTabPkg.isNullOrBlank()) "custom_tabs" else "external_browser")
-                put("packageName", customTabPkg ?: "")
-            })
-        } catch (t: Throwable) {
-            call.resolve(JSObject().apply {
-                put("available", true)
-                put("success", false)
-                put("code", "OAUTH_LAUNCH_ERROR")
-                put("message", t.message ?: "Unable to open browser for OAuth.")
-            })
+                if (!customTabPkg.isNullOrBlank()) {
+                    try {
+                        val colorParams = CustomTabColorSchemeParams.Builder()
+                            .setToolbarColor(0xFF140C1F.toInt())
+                            .setNavigationBarColor(0xFF140C1F.toInt())
+                            .build()
+                        val customTabsIntent = CustomTabsIntent.Builder()
+                            .setShowTitle(true)
+                            .setUrlBarHidingEnabled(true)
+                            .setDefaultColorSchemeParams(colorParams)
+                            .build()
+                        customTabsIntent.intent.apply {
+                            setPackage(customTabPkg)
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                        }
+                        customTabsIntent.launchUrl(act, uri)
+                        launchedBackend = "custom_tabs"
+                        launchedPkg = customTabPkg
+                    } catch (ctErr: Throwable) {
+                        Logger.warn(TAG, "CustomTabs launch failed ($customTabPkg), falling back to external browser: ${ctErr.message}")
+                        val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                        }
+                        act.startActivity(fallback)
+                        launchedBackend = "external_browser"
+                        launchedPkg = ""
+                    }
+                } else {
+                    val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+                        addCategory(Intent.CATEGORY_BROWSABLE)
+                    }
+                    act.startActivity(fallback)
+                    launchedBackend = "external_browser"
+                }
+
+                call.resolve(JSObject().apply {
+                    put("available", true)
+                    put("success", true)
+                    put("launched", true)
+                    put("backend", launchedBackend)
+                    put("packageName", launchedPkg)
+                })
+            } catch (t: Throwable) {
+                call.resolve(JSObject().apply {
+                    put("available", true)
+                    put("success", false)
+                    put("launched", false)
+                    put("code", "OAUTH_LAUNCH_ERROR")
+                    put("message", t.message ?: "Unable to open Chrome Custom Tabs or external browser for OAuth.")
+                })
+            }
         }
     }
 
@@ -2438,8 +2468,31 @@ class YMSNativePlugin : Plugin() {
 
     private fun findCustomTabsPackage(ctx: Context): String? {
         return try {
+            val preferredPackages = listOf(
+                "com.android.chrome",
+                "com.chrome.beta",
+                "com.chrome.dev",
+                "com.sec.android.app.sbrowser",
+                "com.microsoft.emmx",
+                "com.brave.browser",
+                "com.opera.browser",
+                "org.mozilla.firefox",
+                "com.heytap.browser",
+                "com.coloros.browser"
+            )
+            val sdkResolved = try {
+                CustomTabsClient.getPackageName(ctx, preferredPackages, false)
+            } catch (_: Throwable) {
+                null
+            }
+            if (!sdkResolved.isNullOrBlank()) {
+                return sdkResolved
+            }
+
             val pm = ctx.packageManager
-            val activityIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.google.com"))
+            val activityIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.google.com")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
             val defaultHandler = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.resolveActivity(activityIntent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
             } else {

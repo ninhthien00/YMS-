@@ -20,7 +20,9 @@
     oauth: {
       // Public Web OAuth 2.0 Client ID (preserved from YMS configuration; no secret used)
       webClientId: '620446174502-ff8rf66n514sbf3fl4fqna17u3pouie8.apps.googleusercontent.com',
-      androidRedirectUri: 'com.yms.music:/oauth2redirect',
+      // Public Android OAuth 2.0 Client ID (Package: com.yms.music)
+      androidClientId: '620446174502-20bq7jgu5rh1r1354o76kmgleugp7fqh.apps.googleusercontent.com',
+      androidRedirectUri: 'com.googleusercontent.apps.620446174502-20bq7jgu5rh1r1354o76kmgleugp7fqh:/oauth2redirect',
       scopes: [
         'https://www.googleapis.com/auth/youtube',
         'https://www.googleapis.com/auth/userinfo.profile',

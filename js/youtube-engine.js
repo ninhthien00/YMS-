@@ -1974,7 +1974,33 @@ var YouTubeOAuthModule = (() => {
   };
 
   const ANDROID_CLIENT_ID_STORAGE_KEY = 'yms_yt_android_client_id';
-  const CAPACITOR_REDIRECT_URI = 'com.yms.music:/oauth2redirect';
+  const DEFAULT_ANDROID_CLIENT_ID = (
+    typeof window !== 'undefined' &&
+    window.YMS_CONFIG &&
+    window.YMS_CONFIG.oauth &&
+    window.YMS_CONFIG.oauth.androidClientId
+  )
+    ? String(window.YMS_CONFIG.oauth.androidClientId).trim()
+    : '620446174502-20bq7jgu5rh1r1354o76kmgleugp7fqh.apps.googleusercontent.com';
+
+  function buildCapacitorRedirectUri(clientId) {
+    const clean = String(clientId || '').trim();
+    const prefix = clean.replace(/\.apps\.googleusercontent\.com$/i, '');
+    if (prefix && prefix !== clean) {
+      return `com.googleusercontent.apps.${prefix}:/oauth2redirect`;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      window.YMS_CONFIG &&
+      window.YMS_CONFIG.oauth &&
+      window.YMS_CONFIG.oauth.androidRedirectUri
+    ) {
+      return String(window.YMS_CONFIG.oauth.androidRedirectUri).trim();
+    }
+    return 'com.yms.music:/oauth2redirect';
+  }
+
+  const CAPACITOR_REDIRECT_URI = buildCapacitorRedirectUri(DEFAULT_ANDROID_CLIENT_ID);
   let capacitorOAuthHookAttached = false;
   let inFlightCapacitorTokenExchange = null;
   let lastHandledOAuthCallbackUrl = '';
@@ -2016,7 +2042,7 @@ var YouTubeOAuthModule = (() => {
       return {
         valid: false,
         value: '',
-        reason: 'Đây là Web Client ID mặc định. Google chỉ cho phép redirect com.yms.music:/oauth2redirect với Android OAuth 2.0 Client ID (Package: com.yms.music).'
+        reason: 'Đây là Web Client ID mặc định. Google yêu cầu Android OAuth 2.0 Client ID (Package: com.yms.music).'
       };
     }
     if (!/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/i.test(clean) || clean.length > 200) {
@@ -2031,12 +2057,13 @@ var YouTubeOAuthModule = (() => {
 
   function getAndroidClientId() {
     try {
-      const raw = safeGetStorage(ANDROID_CLIENT_ID_STORAGE_KEY, '');
-      const check = validateAndroidClientId(raw);
-      return check.valid ? check.value : '';
-    } catch (e) {
-      return '';
-    }
+      // Clear any stale manual override so the built-in default Android Client ID is always used
+      if (safeGetStorage(ANDROID_CLIENT_ID_STORAGE_KEY, '')) {
+        safeSetStorage(ANDROID_CLIENT_ID_STORAGE_KEY, '');
+      }
+    } catch (e) {}
+    const check = validateAndroidClientId(DEFAULT_ANDROID_CLIENT_ID);
+    return check.valid ? check.value : '620446174502-20bq7jgu5rh1r1354o76kmgleugp7fqh.apps.googleusercontent.com';
   }
 
   function setAndroidClientId(rawVal) {
@@ -2044,7 +2071,7 @@ var YouTubeOAuthModule = (() => {
     if (!clean) {
       try { safeSetStorage(ANDROID_CLIENT_ID_STORAGE_KEY, ''); } catch (e) {}
       if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
-      return { valid: true, value: '' };
+      return { valid: true, value: DEFAULT_ANDROID_CLIENT_ID };
     }
     const check = validateAndroidClientId(clean);
     if (!check.valid) return check;
@@ -2617,7 +2644,8 @@ var YouTubeOAuthModule = (() => {
 
   function parseCapacitorOAuthCallbackUrl(rawUrl) {
     const raw = String(rawUrl || '').trim();
-    if (!raw || !/^com\.yms\.music:/i.test(raw)) return null;
+    const isCustomScheme = /^com\.yms\.music:/i.test(raw) || /^com\.googleusercontent\.apps\.[a-z0-9._-]+:/i.test(raw);
+    if (!raw || !isCustomScheme) return null;
     let pathPart = '';
     let queryStr = '';
     let hashStr = '';
@@ -2627,7 +2655,7 @@ var YouTubeOAuthModule = (() => {
       queryStr = u.search ? u.search.slice(1) : '';
       hashStr = u.hash ? u.hash.slice(1) : '';
     } catch (e) {
-      const noScheme = raw.replace(/^com\.yms\.music:\/*/i, '/');
+      const noScheme = raw.replace(/^[a-z0-9._-]+:\/*/i, '/');
       const hashIdx = noScheme.indexOf('#');
       const beforeHash = hashIdx >= 0 ? noScheme.slice(0, hashIdx) : noScheme;
       hashStr = hashIdx >= 0 ? noScheme.slice(hashIdx + 1) : '';
@@ -2658,6 +2686,21 @@ var YouTubeOAuthModule = (() => {
           const rawUrl = ev && ev.url ? String(ev.url) : '';
           if (rawUrl) {
             handleCapacitorOAuthCallbackUrl(rawUrl).catch(() => {});
+          }
+        });
+      }
+      if (typeof window.YMSNative.onAppUrlOpen === 'function') {
+        window.YMSNative.onAppUrlOpen((ev) => {
+          const rawUrl = ev && ev.url ? String(ev.url) : '';
+          if (rawUrl) {
+            handleCapacitorOAuthCallbackUrl(rawUrl).catch(() => {});
+          }
+        });
+      }
+      if (typeof window.YMSNative.onAppStateChange === 'function') {
+        window.YMSNative.onAppStateChange((ev) => {
+          if (ev && ev.isActive) {
+            onAppResume();
           }
         });
       }
@@ -2755,7 +2798,7 @@ var YouTubeOAuthModule = (() => {
         if (!tokRes.ok || !tokData || !tokData.access_token) {
           const rawErr = (tokData && (tokData.error_description || tokData.error)) || `HTTP ${tokRes.status}`;
           const cleanErr = String(rawErr).includes('redirect_uri_mismatch')
-            ? 'Lỗi redirect_uri_mismatch: Client ID phải là Android OAuth 2.0 Client ID (Package: com.yms.music) hỗ trợ Custom URI scheme com.yms.music:/oauth2redirect.'
+            ? 'Lỗi redirect_uri_mismatch: Vui lòng bật "Enable custom URI scheme" và kiểm tra Package com.yms.music + SHA-1 trên Google Cloud Console.'
             : sanitizeAuthError(rawErr);
           authStatus = hasPersistentSession ? 'reauth_required' : 'error';
           syncMessage = 'Đổi token OAuth thất bại';
@@ -2797,12 +2840,12 @@ var YouTubeOAuthModule = (() => {
   async function startCapacitorCustomTabsOAuth(promptMode = 'select_account consent') {
     attachCapacitorOAuthListenerOnce();
     const androidClientId = getAndroidClientId();
+    const redirectUri = buildCapacitorRedirectUri(androidClientId);
     if (!androidClientId) {
       authStatus = hasPersistentSession ? 'reauth_required' : 'error';
-      syncMessage = 'Cần Android OAuth Client ID';
-      lastAuthError = 'Đăng nhập Google trên Android WebView yêu cầu Chrome Custom Tabs + Android OAuth 2.0 Client ID (Package: com.yms.music). Vui lòng nhập Android Client ID bên dưới.';
+      syncMessage = 'Thiếu cấu hình Android Client ID';
+      lastAuthError = 'Không tìm thấy Android OAuth 2.0 Client ID cho ứng dụng.';
       if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
-      showToast('Vui lòng nhập Android OAuth Client ID');
       return false;
     }
     if (typeof crypto === 'undefined' || !crypto.subtle || typeof crypto.subtle.digest !== 'function') {
@@ -2824,7 +2867,7 @@ var YouTubeOAuthModule = (() => {
     memPendingPkceOAuth = {
       state,
       codeVerifier,
-      redirectUri: CAPACITOR_REDIRECT_URI,
+      redirectUri,
       clientId: androidClientId,
       flow: 'capacitor_pkce',
       createdAt: Date.now()
@@ -2832,7 +2875,7 @@ var YouTubeOAuthModule = (() => {
     await SwAuthClient.call('YMS_AUTH_SAVE_PENDING_OAUTH', {
       state,
       codeVerifier,
-      redirectUri: CAPACITOR_REDIRECT_URI,
+      redirectUri,
       clientId: androidClientId,
       flow: 'capacitor_pkce',
       loginHint: userEmail || ''
@@ -2840,7 +2883,7 @@ var YouTubeOAuthModule = (() => {
 
     const params = new URLSearchParams({
       client_id: androidClientId,
-      redirect_uri: CAPACITOR_REDIRECT_URI,
+      redirect_uri: redirectUri,
       response_type: 'code',
       scope: OAUTH_SCOPES,
       code_challenge: codeChallenge,
@@ -2857,7 +2900,8 @@ var YouTubeOAuthModule = (() => {
 
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
     const launchRes = await window.YMSNative.openExternalAuthUrl({ url: authUrl });
-    if (!launchRes || !launchRes.success || !launchRes.launched) {
+    const isLaunched = !!(launchRes && launchRes.success && launchRes.launched !== false);
+    if (!isLaunched) {
       memPendingPkceOAuth = null;
       await SwAuthClient.call('YMS_AUTH_CONSUME_PENDING_OAUTH', {}).catch(() => {});
       authStatus = hasPersistentSession ? 'reauth_required' : 'error';
@@ -2867,7 +2911,9 @@ var YouTubeOAuthModule = (() => {
       return false;
     }
 
-    syncMessage = 'Đang chờ xác thực từ Chrome Custom Tabs...';
+    syncMessage = launchRes.backend === 'external_browser'
+      ? 'Đang chờ xác thực từ trình duyệt ngoài...'
+      : 'Đang chờ xác thực từ Chrome Custom Tabs...';
     if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
     return true;
   }
@@ -3464,7 +3510,21 @@ var YouTubeOAuthModule = (() => {
 
   async function onAppResume() {
     if (!explicitlySignedOut) {
-      await checkPendingNativeOAuthCallback().catch(() => null);
+      const cbRes = await checkPendingNativeOAuthCallback().catch(() => null);
+      if (!cbRes && authStatus === 'connecting' && !inFlightCapacitorTokenExchange && memPendingPkceOAuth) {
+        setTimeout(async () => {
+          if (authStatus === 'connecting' && !inFlightCapacitorTokenExchange) {
+            const lateCb = await checkPendingNativeOAuthCallback().catch(() => null);
+            if (!lateCb && authStatus === 'connecting' && !inFlightCapacitorTokenExchange) {
+              memPendingPkceOAuth = null;
+              SwAuthClient.call('YMS_AUTH_CONSUME_PENDING_OAUTH', {}).catch(() => {});
+              authStatus = hasPersistentSession ? 'reauth_required' : 'disconnected';
+              syncMessage = 'Chưa hoàn tất đăng nhập Google';
+              if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
+            }
+          }
+        }, 500);
+      }
     }
     const now = Date.now();
     if ((now - lastResumeCheckAt) < 15000) return;
@@ -4237,18 +4297,8 @@ var YouTubeAccountModule = (() => {
     }
 
     const androidOAuthBox = document.getElementById('yt-android-oauth-box');
-    const androidClientInput = document.getElementById('yt-android-client-id-input');
     if (androidOAuthBox) {
-      const errStr = String(oauthState.lastAuthError || '');
-      const needsAndroidClientUi = !!oauthState.capacitorOAuthSupported && (
-        !oauthState.androidClientIdConfigured ||
-        errStr.includes('redirect_uri_mismatch') ||
-        errStr.includes('Client ID')
-      );
-      androidOAuthBox.style.display = needsAndroidClientUi ? 'flex' : 'none';
-      if (androidClientInput && oauthState.androidClientId && !androidClientInput.value) {
-        androidClientInput.value = oauthState.androidClientId;
-      }
+      androidOAuthBox.style.display = 'none';
     }
 
     if (btnConnect) btnConnect.style.display = isSessionActive ? 'none' : 'inline-flex';
