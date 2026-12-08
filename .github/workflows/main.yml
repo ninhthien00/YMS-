@@ -40,7 +40,7 @@ jobs:
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace --console=plain
 
       - name: Print APK Signing Certificate
         run: |

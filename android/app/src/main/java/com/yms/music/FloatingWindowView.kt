@@ -928,20 +928,20 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
                                     bmp = BitmapFactory.decodeStream(stream, null, opts)
                                 }
                             }
-                            } finally {
-                                conn.disconnect()
-                            }
+                        } finally {
+                            conn.disconnect()
                         }
-                    } else if (trimmed.startsWith("content://", ignoreCase = true)) {
-                        bmp = YmsArtworkExtractor.decodeArtworkBitmap(
-                            ctx = context,
-                            uriStr = trimmed,
-                            maxDim = 256
-                        )
                     }
-                } catch (_: Throwable) {
-                    bmp = null
+                } else if (trimmed.startsWith("content://", ignoreCase = true)) {
+                    bmp = YmsArtworkExtractor.decodeArtworkBitmap(
+                        ctx = context,
+                        uriStr = trimmed,
+                        maxDim = 256
+                    )
                 }
+            } catch (_: Throwable) {
+                bmp = null
+            }
 
             val resolved = bmp
             mainHandler.post {

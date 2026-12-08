@@ -442,7 +442,7 @@ object YmsArtworkExtractor {
             val size = readUint32LE(chunkHdr, 4)
             if (size < 0 || size > 1_000_000_000L) break
             val paddedSize = size + (size and 1L)
-            if ((id.equals("id3 ", ignoreCase = true) || id.equals("ID32", ignoreCase = true)) && size in 10..MAX_TAG_INSPECT_BYTES) {
+            if ((id.equals("id3 ", ignoreCase = true) || id.equals("ID32", ignoreCase = true)) && size in 10L..MAX_TAG_INSPECT_BYTES.toLong()) {
                 val tagBytes = ByteArray(size.toInt())
                 if (readExact(stream, tagBytes, tagBytes.size)) {
                     if (tagBytes.size >= 10 && tagBytes[0] == 0x49.toByte() && tagBytes[1] == 0x44.toByte() && tagBytes[2] == 0x33.toByte()) {
@@ -591,7 +591,7 @@ object YmsArtworkExtractor {
             }
             if (boxSize < headerSize) break
             val payloadSize = boxSize - headerSize
-            if (boxType == "moov" && payloadSize in 8..MAX_TAG_INSPECT_BYTES) {
+            if (boxType == "moov" && payloadSize in 8L..MAX_TAG_INSPECT_BYTES.toLong()) {
                 val moovBytes = ByteArray(payloadSize.toInt())
                 if (readExact(stream, moovBytes, moovBytes.size)) {
                     return walkMp4AtomsForCovr(moovBytes, 0, moovBytes.size)

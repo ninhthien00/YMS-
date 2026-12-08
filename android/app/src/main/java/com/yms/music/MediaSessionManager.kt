@@ -378,7 +378,11 @@ object MediaSessionManager {
                     .setPlaybackParameters(PlaybackParameters(1.0f))
                     .setPlaylist(listOf(emptyData))
                     .setCurrentMediaItemIndex(0)
-                    .setContentPositionMs(PositionSupplier { 0L })
+                    .setContentPositionMs(
+                        object : SimpleBasePlayer.PositionSupplier {
+                            override fun get(): Long = 0L
+                        }
+                    )
                     .build()
             }
 
@@ -426,9 +430,12 @@ object MediaSessionManager {
                 .setPlaybackParameters(PlaybackParameters(snap.playbackRate))
                 .setPlaylist(listOf(prevSlot, currentSlot, nextSlot))
                 .setCurrentMediaItemIndex(1)
-                .setContentPositionMs(PositionSupplier {
-                    PlaybackStateStore.getState(appContextRef).computeCurrentPositionMs()
-                })
+                .setContentPositionMs(
+                    object : SimpleBasePlayer.PositionSupplier {
+                        override fun get(): Long =
+                            PlaybackStateStore.getState(appContextRef).computeCurrentPositionMs()
+                    }
+                )
                 .build()
         }
 
