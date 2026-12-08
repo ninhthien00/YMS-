@@ -245,7 +245,7 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
             contentDescription = "Vùng thu gọn"
         }
         val handlePill = View(context).apply {
-            layoutParams = LayoutParams(dp(34), dp(3.5f.toInt().coerceAtLeast(1)).let { dp(3) }, Gravity.CENTER)
+            layoutParams = LayoutParams(dp(34), dp(3), Gravity.CENTER)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(2).toFloat()

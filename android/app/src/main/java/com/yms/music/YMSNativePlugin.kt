@@ -646,7 +646,8 @@ class YMSNativePlugin : Plugin() {
     }
 
     @ActivityCallback
-    fun overlaySettingsCallback(call: PluginCall, _result: ActivityResult) {
+    @Suppress("UNUSED_PARAMETER")
+    fun overlaySettingsCallback(call: PluginCall, result: ActivityResult) {
         awaitingOverlaySettingsResult = false
         val ctx = context.applicationContext
         val granted = OverlayManager.hasOverlayPermission(ctx)
@@ -1904,6 +1905,14 @@ class YMSNativePlugin : Plugin() {
         val folderPath: String
     )
 
+    private data class SafChildItem(
+        val docId: String,
+        val name: String,
+        val mime: String,
+        val size: Long,
+        val lastMod: Long
+    )
+
     private fun walkSafDirRecursive(
         ctx: Context,
         treeUri: Uri,
@@ -1927,15 +1936,7 @@ class YMSNativePlugin : Plugin() {
             DocumentsContract.Document.COLUMN_LAST_MODIFIED
         )
 
-        data class ChildItem(
-            val docId: String,
-            val name: String,
-            val mime: String,
-            val size: Long,
-            val lastMod: Long
-        )
-
-        val children = mutableListOf<ChildItem>()
+        val children = mutableListOf<SafChildItem>()
         var cursor: Cursor? = null
         try {
             cursor = ctx.contentResolver.query(childrenUri, projection, null, null, null)
@@ -1954,7 +1955,7 @@ class YMSNativePlugin : Plugin() {
                 val mime = if (idxMime >= 0) (cursor.getString(idxMime) ?: "") else ""
                 val size = if (idxSize >= 0) cursor.getLong(idxSize).coerceAtLeast(0L) else 0L
                 val lastMod = if (idxMod >= 0) cursor.getLong(idxMod).coerceAtLeast(0L) else 0L
-                children.add(ChildItem(docId, name, mime, size, lastMod))
+                children.add(SafChildItem(docId, name, mime, size, lastMod))
             }
         } catch (t: Throwable) {
             Logger.warn(TAG, "SAF directory query warning ($parentDocId): ${t.message}")
