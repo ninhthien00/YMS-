@@ -19,14 +19,10 @@ import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.media.MediaMetadataRetriever
-import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.util.Base64
-import android.util.Size
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -937,30 +933,11 @@ class FloatingWindowView(appContext: Context) : FrameLayout(appContext.applicati
                             }
                         }
                     } else if (trimmed.startsWith("content://", ignoreCase = true)) {
-                        val contentUri = Uri.parse(trimmed)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            bmp = try {
-                                context.contentResolver.loadThumbnail(contentUri, Size(240, 240), null)
-                            } catch (_: Throwable) {
-                                null
-                            }
-                        }
-                        if (bmp == null) {
-                            val mmr = MediaMetadataRetriever()
-                            try {
-                                mmr.setDataSource(context, contentUri)
-                                val embedded = mmr.embeddedPicture
-                                if (embedded != null && embedded.isNotEmpty()) {
-                                    val opts = BitmapFactory.Options().apply {
-                                        inSampleSize = 2
-                                        inPreferredConfig = Bitmap.Config.RGB_565
-                                    }
-                                    bmp = BitmapFactory.decodeByteArray(embedded, 0, embedded.size, opts)
-                                }
-                            } finally {
-                                try { mmr.release() } catch (_: Throwable) {}
-                            }
-                        }
+                        bmp = YmsArtworkExtractor.decodeArtworkBitmap(
+                            ctx = context,
+                            uriStr = trimmed,
+                            maxDim = 256
+                        )
                     }
                 } catch (_: Throwable) {
                     bmp = null

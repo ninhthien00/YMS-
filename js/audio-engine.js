@@ -556,9 +556,10 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
   if (td) td.innerText = song.duration > 0 ? fmtTime(song.duration) : '0:00';
   updateWaveformProgress((song.duration > 0 && initResumePos > 0) ? Math.min(1, initResumePos / song.duration) : 0);
 
-  if ((song.coverFp || (song.uri && String(song.uri).startsWith('content://') && typeof hasCapacitorLocalMusicBridge === 'function' && hasCapacitorLocalMusicBridge())) && (!song.coverUrl || isDefaultCover(song.coverUrl) || (song.coverUrl.startsWith('blob:') && !activeCoverUrls.has(song.coverUrl)))) {
+  const isNativeSongUri = !!(song.uri && (typeof isNativePlayableTrackUri === 'function' ? isNativePlayableTrackUri(song.uri) : String(song.uri).startsWith('content://')));
+  if ((song.coverFp || (isNativeSongUri && typeof hasCapacitorLocalMusicBridge === 'function' && hasCapacitorLocalMusicBridge())) && (!song.coverUrl || isDefaultCover(song.coverUrl) || (song.coverUrl.startsWith('blob:') && !activeCoverUrls.has(song.coverUrl)))) {
     if (typeof ensureSongCoverLoaded === 'function') {
-      ensureSongCoverLoaded(song).then(cachedCover => {
+      ensureSongCoverLoaded(song, { maxDim: 512 }).then(cachedCover => {
         if (playbackToken !== myToken || curIndex !== idx || !cachedCover || isDefaultCover(cachedCover) || activeHqCoverBlobUrl) return;
         if (artImg) artImg.src = cachedCover;
         if (bgBlur) bgBlur.src = cachedCover;
@@ -669,6 +670,20 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
         if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
       }
     });
+  } else if (isNativeSongUri && typeof ensureNativeHqCoverDataUrlForSong === 'function') {
+    ensureNativeHqCoverDataUrlForSong(song).then(hqDataUrl => {
+      if (playbackToken !== myToken || curIndex !== idx || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
+      if (activeHqCoverBlobUrl && activeHqCoverBlobUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(activeHqCoverBlobUrl);
+      }
+      activeHqCoverBlobUrl = hqDataUrl;
+      window.activeHqCoverBlobUrl = hqDataUrl;
+      if (artImg) artImg.src = hqDataUrl;
+      if (bgBlur) bgBlur.src = hqDataUrl;
+      if (lrcHeaderArt) lrcHeaderArt.src = hqDataUrl;
+      if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
+      if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
+    });
   }
 
   if (typeof initAudioNodes === 'function') initAudioNodes();
@@ -680,7 +695,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
     if (playbackToken === myToken) syncPlaybackUI(false);
   });
 
-  if (song.uri && String(song.uri).startsWith('content://') && !song._nativeMetaHydrated && typeof window.hydrateNativeTrackMetadataLazy === 'function') {
+  if (isNativeSongUri && !song._nativeMetaHydrated && typeof window.hydrateNativeTrackMetadataLazy === 'function') {
     window.hydrateNativeTrackMetadataLazy(song).then((res) => {
       if (!res || !res.updated || playbackToken !== myToken || curIndex !== idx) return;
       const hydrated = res.song;

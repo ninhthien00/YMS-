@@ -11,8 +11,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.database.Cursor
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.Network
@@ -26,7 +24,6 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
-import android.util.Size
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSArray
@@ -156,7 +153,9 @@ class YMSNativePlugin : Plugin() {
         val trackNo: Int,
         val year: String,
         val lrcUri: String?,
-        val hasLrc: Boolean
+        val hasLrc: Boolean,
+        val albumId: Long = -1L,
+        val coverUri: String? = null
     ) {
         fun toJSObject(): JSObject {
             return JSObject().apply {
@@ -183,12 +182,18 @@ class YMSNativePlugin : Plugin() {
                 if (year.isNotBlank()) put("year", year)
                 if (!lrcUri.isNullOrBlank()) put("lrcUri", lrcUri)
                 put("hasLrc", hasLrc)
+                if (albumId > 0L) put("albumId", albumId)
+                if (!coverUri.isNullOrBlank()) put("coverUri", coverUri)
             }
         }
     }
 
     private val scanExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "YmsNativeScanWorker").apply { isDaemon = true }
+    }
+
+    private val coverExecutor: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "YmsNativeCoverWorker").apply { isDaemon = true }
     }
 
     @Volatile
@@ -325,6 +330,9 @@ class YMSNativePlugin : Plugin() {
         }
         try {
             scanExecutor.shutdownNow()
+        } catch (_: Throwable) {}
+        try {
+            coverExecutor.shutdownNow()
         } catch (_: Throwable) {}
         super.handleOnDestroy()
     }
@@ -1385,7 +1393,14 @@ class YMSNativePlugin : Plugin() {
     @PluginMethod
     fun getTrackCover(call: PluginCall) {
         val uriStr = call.getString("uri")?.trim() ?: ""
-        if (!uriStr.startsWith("content://", ignoreCase = true)) {
+        val coverUriStr = call.getString("coverUri")?.trim() ?: ""
+        val sourceType = call.getString("sourceType")?.trim() ?: ""
+        val albumId = call.data?.optLong("albumId", -1L) ?: -1L
+        val maxDim = (call.getInt("maxDim") ?: 512).coerceIn(64, 1024)
+
+        val hasTrackUri = uriStr.startsWith("content://", ignoreCase = true) || uriStr.startsWith("file://", ignoreCase = true)
+        val hasCoverUri = coverUriStr.startsWith("content://", ignoreCase = true) || coverUriStr.startsWith("file://", ignoreCase = true)
+        if (!hasTrackUri && !hasCoverUri && albumId <= 0L) {
             call.resolve(JSObject().apply {
                 put("available", true)
                 put("success", false)
@@ -1395,44 +1410,19 @@ class YMSNativePlugin : Plugin() {
             })
             return
         }
+
         val ctx = context.applicationContext
-        scanExecutor.execute {
-            val uri = try { Uri.parse(uriStr) } catch (_: Throwable) { null }
-            if (uri == null) {
-                call.resolve(JSObject().apply {
-                    put("available", true)
-                    put("success", false)
-                    put("hasCover", false)
-                    put("dataUrl", "")
-                })
-                return@execute
-            }
-
-            var bmp: Bitmap? = null
+        coverExecutor.execute {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    bmp = try {
-                        ctx.contentResolver.loadThumbnail(uri, Size(512, 512), null)
-                    } catch (_: Throwable) {
-                        null
-                    }
-                }
-                if (bmp == null) {
-                    val mmr = MediaMetadataRetriever()
-                    try {
-                        mmr.setDataSource(ctx, uri)
-                        val embedded = mmr.embeddedPicture
-                        if (embedded != null && embedded.isNotEmpty()) {
-                            bmp = decodeScaledBitmap(embedded, 512)
-                        }
-                    } catch (_: Throwable) {
-                        bmp = null
-                    } finally {
-                        try { mmr.release() } catch (_: Throwable) {}
-                    }
-                }
-
-                if (bmp == null) {
+                val res = YmsArtworkExtractor.extractCoverResult(
+                    ctx = ctx,
+                    trackUriStr = uriStr,
+                    coverUriStr = coverUriStr.ifBlank { null },
+                    albumId = albumId,
+                    sourceType = sourceType,
+                    maxDim = maxDim
+                )
+                if (res == null || res.jpegBytes.isEmpty()) {
                     call.resolve(JSObject().apply {
                         put("available", true)
                         put("success", true)
@@ -1441,23 +1431,18 @@ class YMSNativePlugin : Plugin() {
                     })
                     return@execute
                 }
-
-                val resized = scaleBitmapDownIfNeeded(bmp, 512)
-                if (resized !== bmp) bmp.recycle()
-                val out = ByteArrayOutputStream()
-                resized.compress(Bitmap.CompressFormat.JPEG, 84, out)
-                resized.recycle()
-                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                val b64 = Base64.encodeToString(res.jpegBytes, Base64.NO_WRAP)
                 val dataUrl = "data:image/jpeg;base64,$b64"
                 call.resolve(JSObject().apply {
                     put("available", true)
                     put("success", true)
                     put("hasCover", true)
+                    put("coverSource", res.coverSource)
+                    put("coverHash", res.coverHash)
                     put("mimeType", "image/jpeg")
                     put("dataUrl", dataUrl)
                 })
             } catch (t: Throwable) {
-                try { bmp?.recycle() } catch (_: Throwable) {}
                 call.resolve(JSObject().apply {
                     put("available", true)
                     put("success", false)
@@ -1731,6 +1716,7 @@ class YMSNativePlugin : Plugin() {
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_MODIFIED,
@@ -1763,6 +1749,7 @@ class YMSNativePlugin : Plugin() {
             val idxTitle = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
             val idxArtist = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
             val idxAlbum = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+            val idxAlbumId = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
             val idxDur = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
             val idxSize = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
             val idxMod = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
@@ -1785,6 +1772,7 @@ class YMSNativePlugin : Plugin() {
                 val artist = if (artistRaw.equals("<unknown>", ignoreCase = true)) "" else artistRaw
                 val albumRaw = if (idxAlbum >= 0) (cursor.getString(idxAlbum) ?: "").trim() else ""
                 val album = if (albumRaw.equals("<unknown>", ignoreCase = true)) "" else albumRaw
+                val albumId = if (idxAlbumId >= 0) cursor.getLong(idxAlbumId).coerceAtLeast(-1L) else -1L
                 val durationMs = if (idxDur >= 0) cursor.getLong(idxDur).coerceAtLeast(0L) else 0L
                 val size = if (idxSize >= 0) cursor.getLong(idxSize).coerceAtLeast(0L) else 0L
                 val modSec = if (idxMod >= 0) cursor.getLong(idxMod).coerceAtLeast(0L) else 0L
@@ -1821,7 +1809,9 @@ class YMSNativePlugin : Plugin() {
                         trackNo = trackNo,
                         year = year,
                         lrcUri = null,
-                        hasLrc = false
+                        hasLrc = false,
+                        albumId = albumId,
+                        coverUri = null
                     )
                 )
             }
@@ -1851,6 +1841,7 @@ class YMSNativePlugin : Plugin() {
         val rootFolderName = resolveTreeDisplayName(ctx, treeUri, rootDocId)
         val audioDocs = mutableListOf<PendingSafAudioEntry>()
         val lrcMap = HashMap<String, String>()
+        val folderCoverMap = HashMap<String, Pair<Int, String>>()
         val visitedDirs = HashSet<String>()
 
         walkSafDirRecursive(
@@ -1862,13 +1853,15 @@ class YMSNativePlugin : Plugin() {
             depth = 0,
             visitedDirs = visitedDirs,
             audioOut = audioDocs,
-            lrcMap = lrcMap
+            lrcMap = lrcMap,
+            folderCoverMap = folderCoverMap
         )
 
         val descriptors = ArrayList<RawTrackDescriptor>(audioDocs.size)
         for (entry in audioDocs) {
             val lrcKey = "${entry.dirDocId}|${entry.baseNameLower}"
             val matchedLrc = lrcMap[lrcKey]
+            val matchedFolderCover = folderCoverMap[entry.dirDocId]?.second
             val ext = entry.fileName.substringAfterLast('.', "AUDIO").uppercase()
             descriptors.add(
                 RawTrackDescriptor(
@@ -1890,7 +1883,9 @@ class YMSNativePlugin : Plugin() {
                     trackNo = 0,
                     year = "",
                     lrcUri = matchedLrc,
-                    hasLrc = !matchedLrc.isNullOrBlank()
+                    hasLrc = !matchedLrc.isNullOrBlank(),
+                    albumId = -1L,
+                    coverUri = matchedFolderCover
                 )
             )
         }
@@ -1918,7 +1913,8 @@ class YMSNativePlugin : Plugin() {
         depth: Int,
         visitedDirs: MutableSet<String>,
         audioOut: MutableList<PendingSafAudioEntry>,
-        lrcMap: MutableMap<String, String>
+        lrcMap: MutableMap<String, String>,
+        folderCoverMap: MutableMap<String, Pair<Int, String>>
     ) {
         if (depth > MAX_SAF_DEPTH || !visitedDirs.add(parentDocId)) return
 
@@ -1980,7 +1976,8 @@ class YMSNativePlugin : Plugin() {
                     depth = depth + 1,
                     visitedDirs = visitedDirs,
                     audioOut = audioOut,
-                    lrcMap = lrcMap
+                    lrcMap = lrcMap,
+                    folderCoverMap = folderCoverMap
                 )
                 continue
             }
@@ -1992,20 +1989,28 @@ class YMSNativePlugin : Plugin() {
                 if (base.isNotEmpty()) {
                     lrcMap["$parentDocId|$base"] = docUri
                 }
-            } else if (isSupportedAudioFile(child.name, child.mime)) {
-                val base = child.name.substringBeforeLast('.', child.name).trim().lowercase()
-                audioOut.add(
-                    PendingSafAudioEntry(
-                        docUri = docUri,
-                        dirDocId = parentDocId,
-                        fileName = child.name,
-                        baseNameLower = base,
-                        size = child.size,
-                        lastModified = child.lastMod,
-                        folderName = folderName,
-                        folderPath = folderPath
+            } else {
+                val coverPriority = YmsArtworkExtractor.getFolderCoverPriority(child.name)
+                if (coverPriority >= 0 && child.size > 0L) {
+                    val prevBest = folderCoverMap[parentDocId]
+                    if (prevBest == null || coverPriority < prevBest.first) {
+                        folderCoverMap[parentDocId] = coverPriority to docUri
+                    }
+                } else if (isSupportedAudioFile(child.name, child.mime)) {
+                    val base = child.name.substringBeforeLast('.', child.name).trim().lowercase()
+                    audioOut.add(
+                        PendingSafAudioEntry(
+                            docUri = docUri,
+                            dirDocId = parentDocId,
+                            fileName = child.name,
+                            baseNameLower = base,
+                            size = child.size,
+                            lastModified = child.lastMod,
+                            folderName = folderName,
+                            folderPath = folderPath
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -2122,34 +2127,8 @@ class YMSNativePlugin : Plugin() {
     }
 
     // -------------------------------------------------------------------------
-    // Internal Helpers: Bitmap & Text Decoding
+    // Internal Helpers: Text Decoding
     // -------------------------------------------------------------------------
-
-    private fun decodeScaledBitmap(rawBytes: ByteArray, maxDim: Int): Bitmap? {
-        if (rawBytes.isEmpty()) return null
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
-        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
-
-        var sampleSize = 1
-        var w = boundsOpts.outWidth
-        var h = boundsOpts.outHeight
-        while (w / 2 >= maxDim || h / 2 >= maxDim) {
-            sampleSize *= 2
-            w /= 2
-            h /= 2
-        }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        return BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
-    }
-
-    private fun scaleBitmapDownIfNeeded(bmp: Bitmap, maxDim: Int): Bitmap {
-        if (bmp.width <= maxDim && bmp.height <= maxDim) return bmp
-        val scale = minOf(maxDim.toFloat() / bmp.width.toFloat(), maxDim.toFloat() / bmp.height.toFloat())
-        val targetW = (bmp.width * scale).toInt().coerceAtLeast(1)
-        val targetH = (bmp.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
-    }
 
     private fun readSmallTextFromContentUri(ctx: Context, uri: Uri, maxBytes: Int): String? {
         val stream = ctx.contentResolver.openInputStream(uri) ?: return null

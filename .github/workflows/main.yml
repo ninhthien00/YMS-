@@ -42,6 +42,10 @@ jobs:
           cd android
           ./gradlew assembleDebug
 
+      - name: Print APK Signing Certificate
+        run: |
+          keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:

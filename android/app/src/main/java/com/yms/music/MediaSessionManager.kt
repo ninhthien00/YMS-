@@ -5,13 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.util.Size
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -262,30 +259,14 @@ object MediaSessionManager {
 
     private fun decodeContentUriArtwork(uriStr: String): Bitmap? {
         val ctx = appContextRef ?: return null
-        val uri = try { Uri.parse(uriStr) } catch (_: Throwable) { return null }
-        var bmp: Bitmap? = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            bmp = try {
-                ctx.contentResolver.loadThumbnail(uri, Size(ARTWORK_MAX_DIM, ARTWORK_MAX_DIM), null)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        if (bmp == null) {
-            val mmr = MediaMetadataRetriever()
-            try {
-                mmr.setDataSource(ctx, uri)
-                val embedded = mmr.embeddedPicture
-                if (embedded != null && embedded.isNotEmpty()) {
-                    bmp = decodeScaledBitmap(embedded)
-                }
-            } catch (_: Throwable) {
-                bmp = null
-            } finally {
-                try { mmr.release() } catch (_: Throwable) {}
-            }
-        }
-        return bmp
+        return YmsArtworkExtractor.decodeArtworkBitmap(
+            ctx = ctx,
+            uriStr = uriStr,
+            coverUriStr = null,
+            albumId = -1L,
+            sourceType = "",
+            maxDim = ARTWORK_MAX_DIM
+        )
     }
 
     private fun decodeScaledBitmap(rawBytes: ByteArray): Bitmap? {
@@ -397,7 +378,7 @@ object MediaSessionManager {
                     .setPlaybackParameters(PlaybackParameters(1.0f))
                     .setPlaylist(listOf(emptyData))
                     .setCurrentMediaItemIndex(0)
-                    .setContentPositionMs(PositionSupplier.getConstant(0L))
+                    .setContentPositionMs(PositionSupplier { 0L })
                     .build()
             }
 

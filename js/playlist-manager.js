@@ -175,15 +175,7 @@ function formatRelativePlaylistDate(ts) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 }
 
-function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup = null) {
-  if (pl.customCover) {
-    return `
-      <div class="pa-pl-mosaic ${extraClass}">
-        <img src="${escapeHtml(pl.customCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
-        ${overlayHtml}
-      </div>
-    `;
-  }
+function getPlaylistMosaicImages(pl, lookup = null) {
   const uniqueCovers = [];
   const seen = new Set();
   for (const it of (pl.items || [])) {
@@ -194,6 +186,102 @@ function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup =
       if (uniqueCovers.length >= 4) break;
     }
   }
+  return uniqueCovers;
+}
+
+function refreshPlaylistMosaicElement(mosaicEl, pl, lookup = null) {
+  if (!mosaicEl || !mosaicEl.isConnected || !pl || pl.customCover) return;
+  const covers = getPlaylistMosaicImages(pl, lookup || buildPlaylistSongLookup());
+  if (!covers.length) return;
+  const overlayEl = mosaicEl.querySelector('.pa-pl-grid-check');
+  const overlayClone = overlayEl ? overlayEl.cloneNode(true) : null;
+  mosaicEl.innerHTML = '';
+  if (covers.length >= 4) {
+    mosaicEl.classList.add('is-collage');
+    covers.slice(0, 4).forEach(src => {
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.onerror = function() { this.onerror = null; this.src = defaultSvgCover; };
+      mosaicEl.appendChild(img);
+    });
+  } else {
+    mosaicEl.classList.remove('is-collage');
+    const img = document.createElement('img');
+    img.src = covers[0];
+    img.alt = '';
+    img.loading = 'lazy';
+    img.onerror = function() { this.onerror = null; this.src = defaultSvgCover; };
+    mosaicEl.appendChild(img);
+  }
+  if (overlayClone) mosaicEl.appendChild(overlayClone);
+}
+
+function observePlaylistMosaicHydration(hostEl, pl, lookup = null) {
+  if (!hostEl || !pl || pl.customCover || !Array.isArray(pl.items) || !pl.items.length) return;
+  const mosaicEl = hostEl.classList.contains('pa-pl-mosaic') ? hostEl : hostEl.querySelector('.pa-pl-mosaic');
+  if (!mosaicEl) return;
+
+  const existingCovers = getPlaylistMosaicImages(pl, lookup);
+  if (existingCovers.length >= 4) return;
+
+  const candidates = [];
+  const seenSongs = new Set();
+  const bridgeReady = typeof hasCapacitorLocalMusicBridge === 'function' && hasCapacitorLocalMusicBridge();
+  for (const it of pl.items) {
+    if (!it || it.source === 'youtube') continue;
+    const localMatch = resolvePlaylistLocalMatch(it, lookup);
+    if (!localMatch || seenSongs.has(localMatch)) continue;
+    if (!isDefaultCover(localMatch.coverUrl) && (!String(localMatch.coverUrl).startsWith('blob:') || activeCoverUrls.has(localMatch.coverUrl))) continue;
+    const hasIdbFp = !!localMatch.coverFp;
+    const canNativeFetch = bridgeReady && typeof isNativePlayableTrackUri === 'function' && isNativePlayableTrackUri(localMatch.uri) && !localMatch._nativeCoverChecked;
+    if (hasIdbFp || canNativeFetch) {
+      seenSongs.add(localMatch);
+      candidates.push(localMatch);
+      if (existingCovers.length + candidates.length >= 4) break;
+    }
+  }
+  if (!candidates.length) return;
+
+  const triggerHydration = () => {
+    candidates.forEach(song => {
+      if (song.coverFp && typeof ensureSongCoverLoaded === 'function') {
+        ensureSongCoverLoaded(song).then(url => {
+          if (url && !isDefaultCover(url)) refreshPlaylistMosaicElement(mosaicEl, pl);
+        });
+      } else if (typeof scheduleNativeCoverHydration === 'function') {
+        const hookTarget = {
+          dataset: {},
+          isConnected: false,
+          _onHydratedCallback: (url) => {
+            if (url && !isDefaultCover(url)) refreshPlaylistMosaicElement(mosaicEl, pl);
+          }
+        };
+        scheduleNativeCoverHydration(song, hookTarget, false);
+      }
+    });
+  };
+
+  const obs = typeof getCoverIntersectionObserver === 'function' ? getCoverIntersectionObserver() : null;
+  if (obs) {
+    mosaicEl._onVisibleCoverCallback = triggerHydration;
+    obs.observe(mosaicEl);
+  } else {
+    triggerHydration();
+  }
+}
+
+function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup = null) {
+  if (pl.customCover) {
+    return `
+      <div class="pa-pl-mosaic ${extraClass}">
+        <img src="${escapeHtml(pl.customCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        ${overlayHtml}
+      </div>
+    `;
+  }
+  const uniqueCovers = getPlaylistMosaicImages(pl, lookup);
 
   if (uniqueCovers.length >= 4) {
     return `
@@ -2002,6 +2090,7 @@ renderLibraryView = function(expandAll = false) {
         </div>
       `;
       wrap.appendChild(hero);
+      observePlaylistMosaicHydration(hero, pl, lookup);
 
       if (!pl.items.length) {
         const emptyBox = document.createElement('div');
@@ -2224,6 +2313,7 @@ renderLibraryView = function(expandAll = false) {
         openPlaylistDetailView(pl.id);
       };
       listContainer.appendChild(card);
+      observePlaylistMosaicHydration(card, pl, lookup);
     });
 
     hubWrap.appendChild(listContainer);

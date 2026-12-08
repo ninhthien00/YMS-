@@ -112,7 +112,7 @@ async function runPaginatedNativeImport(fetchPageFn, options = {}) {
   const silent = !!options.silent;
   const scanScope = options.scanScope || 'all';
   const pageSize = Math.max(50, Math.min(500, Number(options.limit || 200)));
-  const state = createNativeIngestSession(scanScope);
+  const state = createNativeIngestSession(scanScope, { silent });
   let offset = 0;
   let pageNum = 0;
   let abortedOrDenied = false;
@@ -161,7 +161,7 @@ function requestNativeSafFolder() {
     Promise.resolve(window.YMSNative.pickMusicFolder({ limit: 200 }))
       .then(async (firstPage) => {
         if (!firstPage || firstPage.cancelled || !firstPage.success) return;
-        const state = createNativeIngestSession('saf');
+        const state = createNativeIngestSession('saf', { silent: false });
         ingestNativePageIntoSession(firstPage, state);
         if (firstPage.hasMore && typeof window.YMSNative.scanSafLibraries === 'function') {
           let offset = Number(firstPage.nextOffset || 200);
@@ -304,6 +304,9 @@ function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUn
   const incomingLrc = raw.lrcText || raw.lyrics || null;
   const lrcUri = raw.lrcUri ? String(raw.lrcUri) : null;
   const hasNativeMeta = !!(durationSec > 0 && raw.title && raw.artist && raw.album);
+  const albumId = Number(raw.albumId || 0);
+  const coverUri = raw.coverUri ? String(raw.coverUri) : null;
+  const coverSource = raw.coverSource ? String(raw.coverSource) : (coverUri ? 'folder' : null);
 
   return {
     id: idx,
@@ -329,6 +332,9 @@ function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUn
     folder: folderName,
     fileName: fileName,
     missing: false,
+    albumId: isFinite(albumId) && albumId > 0 ? albumId : 0,
+    coverUri: coverUri,
+    coverSource: coverSource,
     coverFp: raw.coverFp || null,
     coverUrl: resolveNativeCoverUrl(raw, trackId),
     lrcUri: lrcUri,
@@ -338,7 +344,7 @@ function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUn
   };
 }
 
-function createNativeIngestSession(scanScope = 'all') {
+function createNativeIngestSession(scanScope = 'all', options = {}) {
   const bridge = getAndroidBridge();
   const bridgeUnit = getBridgeDeclaredDurationUnit(bridge);
   const existingScopedNative = allSongs.filter(s => {
@@ -363,6 +369,8 @@ function createNativeIngestSession(scanScope = 'all') {
     scanScope,
     bridge,
     bridgeUnit,
+    forceRefreshFolderCovers: options && options.silent === false,
+    playingCoverChanged: false,
     existingScopedNative,
     keptOtherTracks,
     existingByKey,
@@ -406,6 +414,9 @@ function ingestNativePageIntoSession(rawPayload, state) {
       if (existingWinner) {
         if ((!existingWinner.duration || existingWinner.duration <= 0) && normalized.duration > 0) existingWinner.duration = normalized.duration;
         if (!existingWinner.bitrate && normalized.bitrate) existingWinner.bitrate = normalized.bitrate;
+        if ((!existingWinner.albumId || existingWinner.albumId <= 0) && normalized.albumId > 0) existingWinner.albumId = normalized.albumId;
+        if (!existingWinner.coverUri && normalized.coverUri) existingWinner.coverUri = normalized.coverUri;
+        if (!existingWinner.coverSource && normalized.coverSource) existingWinner.coverSource = normalized.coverSource;
         if (!existingWinner.coverFp && normalized.coverFp) existingWinner.coverFp = normalized.coverFp;
         if (isDefaultCover(existingWinner.coverUrl) && normalized.coverUrl && !isDefaultCover(normalized.coverUrl)) {
           existingWinner.coverUrl = normalized.coverUrl;
@@ -428,11 +439,46 @@ function ingestNativePageIntoSession(rawPayload, state) {
     const prev = state.existingByKey.get(normalized.key);
     if (prev) {
       const custom = customMetaDb[normalized.key] || customMetaDb[normalized.fileName] || customMetaDb[normalized.uri] || {};
-      normalized.addedAt = prev.addedAt || normalized.addedAt;
-      normalized.coverFp = normalized.coverFp || prev.coverFp || null;
-      if (isDefaultCover(normalized.coverUrl) && prev.coverUrl && !isDefaultCover(prev.coverUrl) && (!prev.coverUrl.startsWith('blob:') || activeCoverUrls.has(prev.coverUrl))) {
-        normalized.coverUrl = prev.coverUrl;
+      const prevAlbumId = Number(prev.albumId || 0);
+      const prevCoverUri = prev.coverUri || null;
+      if ((!normalized.albumId || normalized.albumId <= 0) && prevAlbumId > 0) {
+        normalized.albumId = prevAlbumId;
       }
+      if (!normalized.coverUri && prevCoverUri) {
+        normalized.coverUri = prevCoverUri;
+      }
+      const fileChanged = (
+        prev.size !== normalized.size ||
+        prev.lastModified !== normalized.lastModified ||
+        prev.uri !== normalized.uri
+      );
+      const coverRefChanged = (
+        prevCoverUri !== (normalized.coverUri || null) ||
+        (normalized.albumId > 0 && prevAlbumId > 0 && prevAlbumId !== normalized.albumId)
+      );
+      const prevWasFolderCover = (
+        prev.coverSource === 'folder' ||
+        (prev.coverFp && String(prev.coverFp).startsWith('native_fld_'))
+      );
+      const invalidateCover = fileChanged || coverRefChanged || (!!state.forceRefreshFolderCovers && prevWasFolderCover);
+
+      normalized.addedAt = prev.addedAt || normalized.addedAt;
+      if (invalidateCover) {
+        if (normalized.coverFp && normalized.coverFp === prev.coverFp) normalized.coverFp = null;
+        if (!normalized.coverFp) normalized.coverUrl = defaultSvgCover;
+        normalized._nativeCoverChecked = false;
+        if (state.playingSongKey && state.playingSongKey === normalized.key) {
+          state.playingCoverChanged = true;
+        }
+      } else {
+        normalized.coverFp = normalized.coverFp || prev.coverFp || null;
+        normalized.coverSource = normalized.coverSource || prev.coverSource || null;
+        normalized._nativeCoverChecked = !!prev._nativeCoverChecked;
+        if (isDefaultCover(normalized.coverUrl) && prev.coverUrl && !isDefaultCover(prev.coverUrl) && (!prev.coverUrl.startsWith('blob:') || activeCoverUrls.has(prev.coverUrl))) {
+          normalized.coverUrl = prev.coverUrl;
+        }
+      }
+
       // Preserve lazily hydrated tags when re-scanning directory index
       if (prev._nativeMetaHydrated && !normalized._nativeMetaHydrated) {
         normalized.title = custom.title || prev.title || normalized.title;
@@ -454,9 +500,9 @@ function ingestNativePageIntoSession(rawPayload, state) {
       if (wasMissing) state.stats.missingChanged++;
 
       const metaChanged = (
-        prev.size !== normalized.size ||
-        prev.lastModified !== normalized.lastModified ||
-        prev.uri !== normalized.uri ||
+        fileChanged ||
+        coverRefChanged ||
+        invalidateCover ||
         prev.lrcUri !== normalized.lrcUri ||
         wasMissing ||
         (normalized.duration > 0 && Math.abs((prev.duration || 0) - normalized.duration) > 1.5) ||
@@ -552,6 +598,21 @@ async function finalizeNativeIngestSession(state, silent = false) {
   if (typeof tryRestorePersistedPlaybackState === 'function') {
     tryRestorePersistedPlaybackState();
   }
+  if (state.playingCoverChanged && window.curIndex >= 0 && allSongs[window.curIndex] && typeof ensureSongCoverLoaded === 'function') {
+    const playingSong = allSongs[window.curIndex];
+    ensureSongCoverLoaded(playingSong, { forceRefresh: true, maxDim: 512 }).then((freshCover) => {
+      if (!freshCover || isDefaultCover(freshCover) || allSongs[window.curIndex] !== playingSong) return;
+      const artImg = document.getElementById('album-art-img');
+      const bgBlur = document.getElementById('player-bg-blur');
+      const miniArt = document.getElementById('mini-art');
+      const lrcHeaderArt = document.getElementById('lrc-header-art');
+      if (artImg) artImg.src = freshCover;
+      if (bgBlur) bgBlur.src = freshCover;
+      if (miniArt) miniArt.src = freshCover;
+      if (lrcHeaderArt) lrcHeaderArt.src = freshCover;
+      if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
+    });
+  }
 
   if (!silent) {
     showToast(`Đã đồng bộ ${state.nextSongs.length} bài hát từ URI gốc (+${state.stats.added} mới${removedKeys.length ? `, -${removedKeys.length} xóa` : ''}${state.stats.skippedDup ? `, lọc ${state.stats.skippedDup} trùng` : ''})`);
@@ -561,7 +622,7 @@ async function finalizeNativeIngestSession(state, silent = false) {
 async function ingestNativeTrackList(rawPayload, silent = false, options = {}) {
   if (!rawPayload) return;
   const scanScope = options.scanScope || 'all';
-  const state = createNativeIngestSession(scanScope);
+  const state = createNativeIngestSession(scanScope, { silent });
   ingestNativePageIntoSession(rawPayload, state);
   if (!Array.isArray(rawPayload) && typeof rawPayload === 'object' &&
     !Array.isArray(rawPayload.tracks) && !Array.isArray(rawPayload.items) && !Array.isArray(rawPayload.list)) {
@@ -896,6 +957,25 @@ async function runConcurrentPool(items, concurrency, workerFn, signal) {
   await Promise.all(workers);
 }
 
+function getFolderCoverPriority(fileName) {
+  const m = String(fileName || '').trim().match(/^(cover|folder|album|front|artwork)\.(jpg|jpeg|png|webp)$/i);
+  if (!m) return -1;
+  const stemRanks = { cover: 0, folder: 1, album: 2, front: 3, artwork: 4 };
+  const extRanks = { jpg: 0, jpeg: 1, png: 2, webp: 3 };
+  return (stemRanks[m[1].toLowerCase()] * 10) + (extRanks[m[2].toLowerCase()] ?? 9);
+}
+window.getFolderCoverPriority = getFolderCoverPriority;
+
+function setBestFolderCover(folderKey, fileName, entryOrFile) {
+  const prio = getFolderCoverPriority(fileName);
+  if (prio < 0) return;
+  const k = String(folderKey || '').toLowerCase();
+  const prev = folderCoverMap.get(k);
+  if (!prev || (typeof prev.priority === 'number' ? prio < prev.priority : true)) {
+    folderCoverMap.set(k, { entry: entryOrFile, priority: prio, name: fileName });
+  }
+}
+
 async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
   if (isImporting) return;
   window.isImporting = true;
@@ -926,8 +1006,8 @@ async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
             collected.push({ entry, path, name: entry.name });
           } else if (lower.endsWith('.lrc')) {
             auxFilesMap.set((path + entry.name).toLowerCase(), entry);
-          } else if (/^(cover|folder|front|album|artwork)\.(jpg|jpeg|png|webp)$/i.test(lower)) {
-            folderCoverMap.set(path.toLowerCase(), entry);
+          } else if (getFolderCoverPriority(entry.name) >= 0) {
+            setBestFolderCover(path, entry.name, entry);
           }
         } else if (entry.kind === 'directory') {
           if (!isIgnoredDirectory(entry.name)) {
@@ -964,7 +1044,10 @@ async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
 
       const sig = `${fileObj.name.toLowerCase()}::${fileObj.size}`;
       const existing = existingByKey.get(key);
-      if (existing && existing.size === fileObj.size && (!existing.lastModified || existing.lastModified === fileObj.lastModified)) {
+      const fCovKey = String(item.path || '').toLowerCase();
+      const folderCoverMissingRefresh = existing && !existing.coverFp && folderCoverMap.has(fCovKey);
+      const folderCoverRescanRefresh = existing && isIncremental && existing.coverSource === 'folder' && folderCoverMap.has(fCovKey);
+      if (existing && existing.size === fileObj.size && (!existing.lastModified || existing.lastModified === fileObj.lastModified) && !folderCoverMissingRefresh && !folderCoverRescanRefresh) {
         existing.handle = item.entry;
         seenSignatures.add(sig);
         if (existing.missing) {
@@ -1115,9 +1198,9 @@ async function handleFallbackLocalFiles(files) {
         audioFiles.push(f);
       } else if (lower.endsWith('.lrc')) {
         auxFilesMap.set(rel.toLowerCase(), f);
-      } else if (/^(cover|folder|front|album|artwork)\.(jpg|jpeg|png|webp)$/i.test(lower)) {
+      } else if (getFolderCoverPriority(f.name) >= 0) {
         const folderPath = parts.slice(0, -1).join('/').toLowerCase() + (parts.length > 1 ? '/' : '');
-        folderCoverMap.set(folderPath, f);
+        setBestFolderCover(folderPath, f.name, f);
       }
     }
 
@@ -1406,13 +1489,19 @@ function buildGroupBuckets(songs, category) {
       key = String(key);
     }
     if (!map.has(key)) {
-      map.set(key, { key, title, sub, songs: [], totalSec: 0, covers: [], coverFps: [], coverSet: new Set(), albums: new Set() });
+      map.set(key, { key, title, sub, songs: [], totalSec: 0, covers: [], coverFps: [], coverSet: new Set(), albums: new Set(), _repCandidates: [], repSong: null });
     }
     const g = map.get(key);
     g.songs.push(s);
     g.totalSec += (s.duration || 0);
     if (s.album) g.albums.add(s.album);
     const hasCoverRef = !isDefaultCover(s.coverUrl) || !!s.coverFp;
+    if (hasCoverRef && !g.repSong) {
+      g.repSong = s;
+    }
+    if (g._repCandidates.length < 4 && (s.uri || hasCoverRef)) {
+      g._repCandidates.push(s);
+    }
     const dedupKey = s.coverFp || s.coverUrl;
     if (hasCoverRef && dedupKey && !g.coverSet.has(dedupKey)) {
       g.coverSet.add(dedupKey);
@@ -1424,6 +1513,14 @@ function buildGroupBuckets(songs, category) {
   }
   const list = Array.from(map.values());
   list.forEach(g => {
+    if (!g.repSong && g.songs.length) {
+      g.repSong = g.songs.find(s => s && (s.coverUri || s.albumId > 0 || s.uri)) || g.songs[0];
+    }
+    if (g._repCandidates.length < 4) {
+      for (let i = 0; i < g.songs.length && g._repCandidates.length < 4; i++) {
+        if (!g._repCandidates.includes(g.songs[i])) g._repCandidates.push(g.songs[i]);
+      }
+    }
     if (category === 'artists') {
       g.sub = `${g.albums.size} album • ${g.songs.length} bài`;
     } else if (category === 'genres') {
@@ -1710,7 +1807,13 @@ function renderGroupCategoryCard(group, category, idx) {
 
   const catThumbImg = card.querySelector('.pa-cat-thumb img');
   if (catThumbImg) {
-    bindSongCoverImg(catThumbImg, { coverFp: (group.coverFps && group.coverFps[0]) || null, coverUrl: coverSrc });
+    const rep = group.repSong || (group.songs && group.songs[0]) || null;
+    const fp = (group.coverFps && group.coverFps[0]) || (rep && rep.coverFp) || null;
+    if (fp || !rep) {
+      bindSongCoverImg(catThumbImg, { coverFp: fp, coverUrl: coverSrc });
+    } else {
+      bindSongCoverImg(catThumbImg, { _repCandidates: group._repCandidates || [rep], coverFp: null, coverUrl: coverSrc });
+    }
   }
 
   const quickPlayBtn = card.querySelector('.pa-pl-quick-play');
@@ -1748,7 +1851,13 @@ function renderAlbumGridCard(group, idx) {
 
   const albumThumbImg = card.querySelector('.pa-pl-mosaic img');
   if (albumThumbImg) {
-    bindSongCoverImg(albumThumbImg, { coverFp: (group.coverFps && group.coverFps[0]) || null, coverUrl: coverSrc });
+    const rep = group.repSong || (group.songs && group.songs[0]) || null;
+    const fp = (group.coverFps && group.coverFps[0]) || (rep && rep.coverFp) || null;
+    if (fp || !rep) {
+      bindSongCoverImg(albumThumbImg, { coverFp: fp, coverUrl: coverSrc });
+    } else {
+      bindSongCoverImg(albumThumbImg, { _repCandidates: group._repCandidates || [rep], coverFp: null, coverUrl: coverSrc });
+    }
   }
 
   const playFab = card.querySelector('.pa-pl-grid-play-fab');
@@ -1807,7 +1916,10 @@ function renderLibraryViewBase(expandAll = false) {
     const mins = Math.floor(totalSec / 60);
     const hrs = Math.floor(mins / 60);
     const durStr = hrs > 0 ? `${hrs}g ${mins % 60}p` : `${mins} phút`;
-    const heroSong = groupSongs.find(s => !isDefaultCover(s.coverUrl) || s.coverFp) || null;
+    const heroSong = groupSongs.find(s => !isDefaultCover(s.coverUrl) || s.coverFp)
+      || groupSongs.find(s => s && s.uri && !s._nativeCoverChecked)
+      || groupSongs[0]
+      || null;
     const heroCover = (heroSong && heroSong.coverUrl) || defaultSvgCover;
 
     const hero = document.createElement('div');
@@ -1828,7 +1940,13 @@ function renderLibraryViewBase(expandAll = false) {
       </div>
     `;
     const heroImg = hero.querySelector('.pa-pl-hero-art img');
-    if (heroImg && heroSong) bindSongCoverImg(heroImg, heroSong);
+    if (heroImg && heroSong) {
+      if (heroSong.coverFp) {
+        bindSongCoverImg(heroImg, heroSong);
+      } else {
+        bindSongCoverImg(heroImg, { _repCandidates: groupSongs.slice(0, 4), coverFp: null, coverUrl: heroCover });
+      }
+    }
     wrap.appendChild(hero);
 
     if (!groupSongs.length) {

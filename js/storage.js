@@ -177,6 +177,9 @@
       folder: rec.folder,
       fileName: rec.fileName,
       missing: !!rec.missing,
+      albumId: (typeof rec.albumId === 'number' && rec.albumId > 0) ? rec.albumId : -1,
+      coverUri: rec.coverUri || null,
+      coverSource: rec.coverSource || null,
       coverFp: rec.coverFp || null,
       coverUrl: coverUrl,
       lrcUri: rec.lrcUri || null,
@@ -259,6 +262,9 @@
             folder: v.folder,
             fileName: v.fileName,
             missing: v.missing,
+            albumId: (typeof v.albumId === 'number' && v.albumId > 0) ? v.albumId : -1,
+            coverUri: v.coverUri || null,
+            coverSource: v.coverSource || null,
             coverFp: v.coverFp,
             coverUrl: v.coverUrl,
             thumbBlob: v.thumbBlob,
@@ -370,6 +376,9 @@
               folder: r.folder,
               fileName: r.fileName,
               missing: !!r.missing,
+              albumId: (typeof r.albumId === 'number' && r.albumId > 0) ? r.albumId : -1,
+              coverUri: r.coverUri || null,
+              coverSource: r.coverSource || null,
               coverFp: r.coverFp || null,
               coverUrl: (r.coverUrl && !String(r.coverUrl).startsWith('blob:')) ? r.coverUrl : null,
               lrcUri: r.lrcUri || null,
@@ -711,7 +720,8 @@
       if (root.artImg) root.artImg.src = thumbCover;
       if (root.bgBlur) root.bgBlur.src = thumbCover;
       if (root.miniArt) root.miniArt.src = thumbCover;
-      if (song.coverFp && root.isDefaultCover(thumbCover) && typeof root.ensureSongCoverLoaded === 'function') {
+      var canHydrateNativeCover = !!(song.uri && (String(song.uri).startsWith('content://') || String(song.uri).startsWith('file://')) && typeof root.hasCapacitorLocalMusicBridge === 'function' && root.hasCapacitorLocalMusicBridge());
+      if ((song.coverFp || canHydrateNativeCover) && root.isDefaultCover(thumbCover) && typeof root.ensureSongCoverLoaded === 'function') {
         var snapToken = root.playbackToken;
         root.ensureSongCoverLoaded(song).then(function (cachedCover) {
           if (root.playbackToken !== snapToken || root.curIndex !== songIdx || !cachedCover || root.isDefaultCover(cachedCover)) return;
