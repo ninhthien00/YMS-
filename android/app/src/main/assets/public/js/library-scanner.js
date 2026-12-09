@@ -927,8 +927,9 @@ async function requestDirectoryAccess() {
     }
     window.currentDirHandle = pickedHandle;
     if (!isSameDir) {
-      libRenderLimit = LIB_CHUNK_SIZE;
-      libGroupRenderLimit = LIB_CHUNK_SIZE;
+      const chunkSz = getLibChunkSize();
+      libRenderLimit = chunkSz;
+      libGroupRenderLimit = chunkSz;
       activeLibGroupDetail = null;
     }
     const permBanner = document.getElementById('perm-banner');
@@ -1315,8 +1316,44 @@ async function handleFallbackLocalFiles(files) {
 }
 
 const LIB_CHUNK_SIZE = 60;
-let libRenderLimit = LIB_CHUNK_SIZE;
-let libGroupRenderLimit = LIB_CHUNK_SIZE;
+function getLibChunkSize() {
+  if (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') {
+    const sz = Number(window.YMSPerf.getProfile().libraryChunkSize);
+    if (sz > 0) return sz;
+  }
+  return LIB_CHUNK_SIZE;
+}
+let libRenderLimit = getLibChunkSize();
+let libGroupRenderLimit = getLibChunkSize();
+let activeLibRenderedQueueSongs = null;
+let activeLibRenderedQueueTitle = '';
+let _cachedLibSongListEl = null;
+let _cachedLibSearchInputEl = null;
+let _cachedLibSearchWrapEl = null;
+function getLibDomRef(id) {
+  if (id === 'song-list') {
+    if (!_cachedLibSongListEl || !_cachedLibSongListEl.isConnected) _cachedLibSongListEl = document.getElementById('song-list');
+    return _cachedLibSongListEl;
+  }
+  if (id === 'search-input') {
+    if (!_cachedLibSearchInputEl || !_cachedLibSearchInputEl.isConnected) _cachedLibSearchInputEl = document.getElementById('search-input');
+    return _cachedLibSearchInputEl;
+  }
+  if (id === 'lib-search-wrap') {
+    if (!_cachedLibSearchWrapEl || !_cachedLibSearchWrapEl.isConnected) _cachedLibSearchWrapEl = document.getElementById('lib-search-wrap');
+    return _cachedLibSearchWrapEl;
+  }
+  return document.getElementById(id);
+}
+function songMatchesKeyword(song, kw) {
+  if (!kw) return true;
+  if (song.title && song.title.toLowerCase().includes(kw)) return true;
+  if (song.artist && song.artist.toLowerCase().includes(kw)) return true;
+  if (song.album && song.album.toLowerCase().includes(kw)) return true;
+  if (song.genre && song.genre.toLowerCase().includes(kw)) return true;
+  if (song.folder && song.folder.toLowerCase().includes(kw)) return true;
+  return false;
+}
 
 let activeLibGroupDetail = null;
 let libNavDirection = 'none';
@@ -1458,8 +1495,9 @@ function setLibCategoryBase(cat, btn) {
     btn = document.querySelector(`#lib-nav-pills .lib-pill[data-cat="${cat}"]`);
   }
   window.currentLibCategory = cat;
-  libRenderLimit = LIB_CHUNK_SIZE;
-  libGroupRenderLimit = LIB_CHUNK_SIZE;
+  const chunkSz = getLibChunkSize();
+  libRenderLimit = chunkSz;
+  libGroupRenderLimit = chunkSz;
   document.querySelectorAll('.lib-pill').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
   exitLocalMultiSelectMode(true);
@@ -1471,7 +1509,7 @@ var setLibCategory = setLibCategoryBase;
 function openLocalCategoryDetail(category, key, title, sub = '') {
   activeLibGroupDetail = { category, key, title, sub };
   libNavDirection = 'open';
-  libRenderLimit = LIB_CHUNK_SIZE;
+  libRenderLimit = getLibChunkSize();
   exitLocalMultiSelectMode(true);
   renderLibraryView();
   const libTab = document.getElementById('tab-folders');
@@ -1483,7 +1521,7 @@ function closeLocalCategoryDetail() {
   exitLocalMultiSelectMode(true);
   activeLibGroupDetail = null;
   libNavDirection = 'back';
-  libRenderLimit = LIB_CHUNK_SIZE;
+  libRenderLimit = getLibChunkSize();
   renderLibraryView();
   const libTab = document.getElementById('tab-folders');
   if (libTab) libTab.scrollTop = 0;
@@ -1555,7 +1593,7 @@ function buildGroupBuckets(songs, category) {
 }
 
 function filterSongsForCurrentScope(ignoreCategoryDetail = false) {
-  const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+  const kw = (getLibDomRef('search-input')?.value || '').toLowerCase().trim();
   return allSongs.filter(song => {
     if (!song) return false;
     if (!matchesLibFormatFilter(song)) return false;
@@ -1567,8 +1605,7 @@ function filterSongsForCurrentScope(ignoreCategoryDetail = false) {
       if (d.category === 'artists' && (song.artist || 'Nghệ sĩ chưa biết').toLowerCase() !== d.key) return false;
       if (d.category === 'genres' && (song.genre || 'Chưa phân loại').toLowerCase() !== d.key) return false;
     }
-    if (!kw) return true;
-    return (`${song.title} ${song.artist} ${song.album} ${song.genre || ''} ${song.folder}`).toLowerCase().includes(kw);
+    return songMatchesKeyword(song, kw);
   });
 }
 
@@ -1705,6 +1742,69 @@ function toggleLibAlbumViewMode() {
   vibrate();
 }
 
+function initLibraryDelegatedEvents() {
+  const box = getLibDomRef('song-list');
+  if (!box || box.dataset.libDelegated === '1') return;
+  box.dataset.libDelegated = '1';
+
+  let lpTimer = null;
+  let lpTriggered = false;
+
+  const cancelLp = () => {
+    if (lpTimer) {
+      clearTimeout(lpTimer);
+      lpTimer = null;
+    }
+  };
+
+  box.addEventListener('pointerdown', (ev) => {
+    if (ev.target && ev.target.closest('button')) return;
+    const card = ev.target && ev.target.closest ? ev.target.closest('.song-card[data-song-key]') : null;
+    if (!card) return;
+    cancelLp();
+    lpTriggered = false;
+    const songKey = card.dataset.songKey;
+    lpTimer = setTimeout(() => {
+      lpTriggered = true;
+      if (!isLocalMultiSelectMode) enterLocalMultiSelectMode(songKey);
+      else toggleLocalSongSelection(songKey);
+    }, 430);
+  }, { passive: true });
+
+  box.addEventListener('pointerup', cancelLp, { passive: true });
+  box.addEventListener('pointercancel', cancelLp, { passive: true });
+  box.addEventListener('pointermove', cancelLp, { passive: true });
+
+  box.addEventListener('click', (ev) => {
+    const menuBtn = ev.target && ev.target.closest ? ev.target.closest('.pa-song-menu-btn[data-song-id]') : null;
+    if (menuBtn) {
+      openBottomSheet(Number(menuBtn.dataset.songId), ev);
+      return;
+    }
+    if (ev.target && ev.target.closest('button')) return;
+    const card = ev.target && ev.target.closest ? ev.target.closest('.song-card[data-song-key]') : null;
+    if (!card) return;
+    if (lpTriggered) {
+      lpTriggered = false;
+      return;
+    }
+    const songKey = card.dataset.songKey;
+    if (isLocalMultiSelectMode) {
+      toggleLocalSongSelection(songKey);
+      return;
+    }
+    vibrate();
+    if (Array.isArray(activeLibRenderedQueueSongs) && activeLibRenderedQueueSongs.length > 0 && (activeLibGroupDetail || libTrackSortMode !== 'alpha' || libFormatFilter !== 'all')) {
+      const qIdx = activeLibRenderedQueueSongs.findIndex(x => x && x.key === songKey);
+      playLocalSongList(activeLibRenderedQueueSongs, qIdx >= 0 ? qIdx : 0, false, activeLibRenderedQueueTitle);
+    } else {
+      const songId = Number(card.dataset.songId);
+      playByIndex(songId);
+      if (typeof setTab === 'function') setTab('player', document.querySelector('.nav-item'));
+    }
+  });
+}
+
 function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
   const isCurrent = (song.id === curIndex);
   const isSelected = selectedLocalSongKeys.has(song.key);
@@ -1714,6 +1814,7 @@ function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
   card.className = `song-card${isSelected ? ' is-selected' : ''}${song.missing ? ' is-missing' : ''}`;
   card.setAttribute('data-firstchar', normChar);
   card.dataset.songKey = song.key;
+  card.dataset.songId = String(song.id);
   card.style.borderColor = isCurrent ? 'var(--primary)' : (isSelected ? 'var(--primary)' : 'var(--glass-border)');
 
   const checkbox = document.createElement('span');
@@ -1752,44 +1853,11 @@ function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
   right.style.cssText = 'display:flex; align-items:center; gap:4px; flex-shrink:0;';
   right.innerHTML = `
     <div class="eq-wave ${isCurrent && isLocalPlaying ? 'playing' : ''}" data-song-id="${song.id}"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
-    <button type="button" style="background:none; border:none; color:var(--outline); font-size:20px; padding:6px 8px; cursor:pointer;" onclick="openBottomSheet(${song.id}, event)" title="Tùy chọn">⋮</button>
+    <button type="button" class="pa-song-menu-btn" data-song-id="${song.id}" style="background:none; border:none; color:var(--outline); font-size:20px; padding:6px 8px; cursor:pointer;" title="Tùy chọn">⋮</button>
   `;
 
   card.appendChild(left);
   card.appendChild(right);
-
-  let lpTimer = null;
-  let lpTriggered = false;
-  card.addEventListener('pointerdown', (ev) => {
-    if (ev.target && ev.target.closest('button')) return;
-    lpTriggered = false;
-    lpTimer = setTimeout(() => {
-      lpTriggered = true;
-      if (!isLocalMultiSelectMode) enterLocalMultiSelectMode(song.key);
-      else toggleLocalSongSelection(song.key);
-    }, 430);
-  });
-  const cancelLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
-  card.addEventListener('pointerup', cancelLp);
-  card.addEventListener('pointercancel', cancelLp);
-  card.addEventListener('pointermove', cancelLp);
-
-  card.onclick = (ev) => {
-    if (lpTriggered) { lpTriggered = false; return; }
-    if (ev.target && ev.target.closest('button')) return;
-    if (isLocalMultiSelectMode) {
-      toggleLocalSongSelection(song.key);
-      return;
-    }
-    vibrate();
-    if (Array.isArray(queueSongs) && queueSongs.length > 0 && (activeLibGroupDetail || libTrackSortMode !== 'alpha' || libFormatFilter !== 'all')) {
-      const qIdx = queueSongs.findIndex(x => x.key === song.key);
-      playLocalSongList(queueSongs, qIdx >= 0 ? qIdx : 0, false, queueTitle);
-    } else {
-      playByIndex(song.id);
-      if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-    }
-  };
   return card;
 }
 
@@ -1895,22 +1963,26 @@ function renderAlbumGridCard(group, idx) {
 }
 
 function renderLibraryViewBase(expandAll = false) {
-  const box = document.getElementById('song-list');
+  initLibraryDelegatedEvents();
+  const box = getLibDomRef('song-list');
   updateAlphaIndexVisibility();
   renderLibToolbarFromState();
 
   if (!allSongs.length) {
+    activeLibRenderedQueueSongs = null;
+    activeLibRenderedQueueTitle = '';
     if (box) {
       box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Thêm nhạc</b> để chọn bài hoặc quét thư mục.</div>`;
     }
     return;
   }
+  const chunkSz = getLibChunkSize();
   if (expandAll === true) {
     libRenderLimit = allSongs.length;
     libGroupRenderLimit = allSongs.length;
   }
 
-  const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+  const kw = (getLibDomRef('search-input')?.value || '').toLowerCase().trim();
   const frag = document.createDocumentFragment();
   const sortLabelMap = { alpha: 'A-Z', artist: 'Ca sĩ', album: 'Album', duration: 'Thời lượng', format: 'Định dạng', recent: 'Mới thêm' };
 
@@ -1935,6 +2007,8 @@ function renderLibraryViewBase(expandAll = false) {
     wrap.appendChild(backBar);
 
     const groupSongs = sortSongsByMode(filterSongsForCurrentScope(false), d.category === 'albums' && libTrackSortMode === 'alpha' ? 'album' : libTrackSortMode);
+    activeLibRenderedQueueSongs = groupSongs;
+    activeLibRenderedQueueTitle = d.title;
     const totalSec = groupSongs.reduce((acc, s) => acc + (s.duration || 0), 0);
     const mins = Math.floor(totalSec / 60);
     const hrs = Math.floor(mins / 60);
@@ -1983,7 +2057,7 @@ function renderLibraryViewBase(expandAll = false) {
 
     const listEl = document.createElement('div');
     listEl.className = isLocalMultiSelectMode ? 'pa-local-multiselect-active' : '';
-    const slice = kw ? groupSongs.slice(0, Math.max(libRenderLimit, LIB_CHUNK_SIZE * 2)) : groupSongs.slice(0, libRenderLimit);
+    const slice = kw ? groupSongs.slice(0, Math.max(libRenderLimit, chunkSz * 2)) : groupSongs.slice(0, libRenderLimit);
     slice.forEach(song => listEl.appendChild(buildLocalSongCardEl(song, groupSongs, d.title)));
     wrap.appendChild(listEl);
 
@@ -1993,7 +2067,7 @@ function renderLibraryViewBase(expandAll = false) {
       moreBtn.className = 'btn-tool';
       moreBtn.style.cssText = 'width:100%; padding:12px; margin-top:6px;';
       moreBtn.innerText = `Hiển thị thêm (${groupSongs.length - slice.length} bài còn lại)`;
-      moreBtn.onclick = () => { libRenderLimit += LIB_CHUNK_SIZE; renderLibraryView(); };
+      moreBtn.onclick = () => { libRenderLimit += chunkSz; renderLibraryView(); };
       wrap.appendChild(moreBtn);
     }
 
@@ -2006,10 +2080,16 @@ function renderLibraryViewBase(expandAll = false) {
   }
 
   if (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists' || currentLibCategory === 'genres') {
+    activeLibRenderedQueueSongs = null;
+    activeLibRenderedQueueTitle = '';
     const baseSongs = allSongs.filter(s => s && matchesLibFormatFilter(s));
     let groups = buildGroupBuckets(baseSongs, currentLibCategory);
     if (kw) {
-      groups = groups.filter(g => g.title.toLowerCase().includes(kw) || (g.sub || '').toLowerCase().includes(kw) || g.songs.some(s => (`${s.title} ${s.artist}`).toLowerCase().includes(kw)));
+      groups = groups.filter(g =>
+        g.title.toLowerCase().includes(kw) ||
+        (g.sub && g.sub.toLowerCase().includes(kw)) ||
+        g.songs.some(s => (s.title && s.title.toLowerCase().includes(kw)) || (s.artist && s.artist.toLowerCase().includes(kw)))
+      );
     }
 
     const backAnimCls = libNavDirection === 'back' ? 'pa-view-enter-left' : '';
@@ -2032,7 +2112,7 @@ function renderLibraryViewBase(expandAll = false) {
       return;
     }
 
-    const groupSlice = kw ? groups.slice(0, Math.max(libGroupRenderLimit, LIB_CHUNK_SIZE * 2)) : groups.slice(0, libGroupRenderLimit);
+    const groupSlice = kw ? groups.slice(0, Math.max(libGroupRenderLimit, chunkSz * 2)) : groups.slice(0, libGroupRenderLimit);
     const listBox = document.createElement('div');
     if (currentLibCategory === 'albums' && libAlbumViewMode === 'grid') {
       listBox.className = 'pa-pl-grid';
@@ -2050,7 +2130,7 @@ function renderLibraryViewBase(expandAll = false) {
       moreGroupBtn.style.cssText = 'width:100%; padding:12px; margin-top:6px;';
       moreGroupBtn.innerText = `Hiển thị thêm (${groups.length - groupSlice.length} mục còn lại)`;
       moreGroupBtn.onclick = () => {
-        libGroupRenderLimit += LIB_CHUNK_SIZE;
+        libGroupRenderLimit += chunkSz;
         renderLibraryView();
       };
       wrap.appendChild(moreGroupBtn);
@@ -2065,11 +2145,13 @@ function renderLibraryViewBase(expandAll = false) {
 
   const filtered = sortSongsByMode(filterSongsForCurrentScope(true));
   if (!filtered.length) {
+    activeLibRenderedQueueSongs = null;
+    activeLibRenderedQueueTitle = '';
     if (box) box.innerHTML = '<p style="text-align:center; padding:24px; color:var(--outline);">Không tìm thấy bài hát phù hợp.</p>';
     return;
   }
 
-  const slice = kw ? filtered.slice(0, Math.max(libRenderLimit, LIB_CHUNK_SIZE * 2)) : filtered.slice(0, libRenderLimit);
+  const slice = kw ? filtered.slice(0, Math.max(libRenderLimit, chunkSz * 2)) : filtered.slice(0, libRenderLimit);
   const header = document.createElement('div');
   header.className = 'pa-pl-summary';
   header.innerHTML = `<span>${currentLibCategory === 'favs' ? 'Bài hát yêu thích' : 'Tất cả bài hát'} (${filtered.length})</span><span>⇅ ${sortLabelMap[libTrackSortMode] || 'A-Z'}</span>`;
@@ -2078,6 +2160,8 @@ function renderLibraryViewBase(expandAll = false) {
   const listContainer = document.createElement('div');
   listContainer.className = isLocalMultiSelectMode ? 'pa-local-multiselect-active' : '';
   const queueCtxTitle = currentLibCategory === 'favs' ? 'Bài hát yêu thích' : 'Tất cả bài hát';
+  activeLibRenderedQueueSongs = filtered;
+  activeLibRenderedQueueTitle = queueCtxTitle;
   slice.forEach(song => listContainer.appendChild(buildLocalSongCardEl(song, filtered, queueCtxTitle)));
   frag.appendChild(listContainer);
 
@@ -2088,7 +2172,7 @@ function renderLibraryViewBase(expandAll = false) {
     moreBtn.style.cssText = 'width:100%; padding:12px; margin-top:6px;';
     moreBtn.innerText = `Hiển thị thêm (${filtered.length - slice.length} bài còn lại)`;
     moreBtn.onclick = () => {
-      libRenderLimit += LIB_CHUNK_SIZE;
+      libRenderLimit += chunkSz;
       renderLibraryView();
     };
     frag.appendChild(moreBtn);
@@ -2143,6 +2227,7 @@ function initAlphabetScrubber() {
       lastChar = '';
     }, 700);
 
+    const chunkSz = getLibChunkSize();
     const isGroupView = !activeLibGroupDetail && (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists' || currentLibCategory === 'genres');
     if (isGroupView) {
       const baseSongs = allSongs.filter(s => s && matchesLibFormatFilter(s));
@@ -2151,7 +2236,7 @@ function initAlphabetScrubber() {
         let matchIdx = groups.findIndex(g => getFirstAlphaChar(g.title) >= ch);
         if (matchIdx === -1) matchIdx = groups.length - 1;
         if (matchIdx + 12 > libGroupRenderLimit) {
-          libGroupRenderLimit = Math.min(groups.length, matchIdx + LIB_CHUNK_SIZE);
+          libGroupRenderLimit = Math.min(groups.length, matchIdx + chunkSz);
           renderLibraryView(false);
         }
       }
@@ -2161,7 +2246,7 @@ function initAlphabetScrubber() {
         let matchIdx = list.findIndex(s => getFirstAlphaChar(s.title) >= ch);
         if (matchIdx === -1) matchIdx = list.length - 1;
         if (matchIdx + 12 > libRenderLimit) {
-          libRenderLimit = Math.min(list.length, matchIdx + LIB_CHUNK_SIZE);
+          libRenderLimit = Math.min(list.length, matchIdx + chunkSz);
           renderLibraryView(false);
         }
       }
@@ -2188,8 +2273,9 @@ let searchDebounceTimer = null;
 function debouncedFilterSongs() {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
-    libRenderLimit = LIB_CHUNK_SIZE;
-    libGroupRenderLimit = LIB_CHUNK_SIZE;
+    const chunkSz = getLibChunkSize();
+    libRenderLimit = chunkSz;
+    libGroupRenderLimit = chunkSz;
     renderLibraryView();
   }, 110);
 }
@@ -2250,6 +2336,7 @@ function saveMetadataChanges() {
 
 function initLibraryScanner() {
   configureLibraryPickerMode();
+  initLibraryDelegatedEvents();
   initAlphabetScrubber();
   updateAlphaIndexVisibility();
 }

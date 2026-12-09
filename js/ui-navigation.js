@@ -267,12 +267,53 @@ function checkTitleMarquee(titleText) {
 }
 
 const TAB_ORDER = ['player', 'lyrics', 'folders', 'youtube', 'settings'];
+let _cachedTabContents = null;
+let _cachedNavItems = null;
+let _cachedAppContainerEl = null;
+let lastDynamicThemeSrc = '';
+let lastDynamicThemePalette = null;
+
+function getUiTabContents() {
+  if (!_cachedTabContents || !_cachedTabContents.length || !_cachedTabContents[0].isConnected) {
+    _cachedTabContents = Array.from(document.querySelectorAll('.tab-content'));
+  }
+  return _cachedTabContents;
+}
+
+function getUiNavItems() {
+  if (!_cachedNavItems || !_cachedNavItems.length || !_cachedNavItems[0].isConnected) {
+    _cachedNavItems = Array.from(document.querySelectorAll('.nav-item'));
+  }
+  return _cachedNavItems;
+}
+
+function applyCachedDynamicPalette(pal) {
+  if (!pal) return;
+  const [r, g, b] = pal.primary;
+  const [secR, secG, secB] = pal.secondary;
+  if (window.artworkPalette) {
+    window.artworkPalette.primary = [r, g, b];
+    window.artworkPalette.secondary = [secR, secG, secB];
+  }
+  if (!isDynamicArtEnabled || document.body.classList.contains('theme-light')) return;
+  const root = document.documentElement;
+  root.style.setProperty('--primary', `rgb(${r}, ${g}, ${b})`);
+  root.style.setProperty('--primary-rgb', `${r}, ${g}, ${b}`);
+  if (!_cachedAppContainerEl || !_cachedAppContainerEl.isConnected) {
+    _cachedAppContainerEl = document.querySelector('.app-container');
+  }
+  if (_cachedAppContainerEl) {
+    _cachedAppContainerEl.style.background = `radial-gradient(circle at 50% 20%, rgba(${r}, ${g}, ${b}, 0.36) 0%, var(--bg) 90%)`;
+  }
+}
 
 function setTab(name, el) {
   const targetTab = document.getElementById('tab-' + name);
   if (targetTab && targetTab.classList.contains('active')) return;
 
-  const prevActive = document.querySelector('.tab-content.active');
+  const tabs = getUiTabContents();
+  const navItems = getUiNavItems();
+  const prevActive = tabs.find(t => t.classList.contains('active'));
   const prevName = prevActive ? prevActive.id.replace('tab-', '') : 'player';
   const prevIdx = TAB_ORDER.indexOf(prevName);
   const nextIdx = TAB_ORDER.indexOf(name);
@@ -282,13 +323,15 @@ function setTab(name, el) {
 
   if (!el) {
     el = document.querySelector(`.nav-item[data-tab="${name}"]`) ||
-         Array.from(document.querySelectorAll('.nav-item')).find(b => (b.getAttribute('onclick') || '').includes(`'${name}'`));
+         navItems.find(b => (b.getAttribute('onclick') || '').includes(`'${name}'`));
   }
 
-  document.querySelectorAll('.tab-content').forEach(e => {
-    e.classList.remove('active', 'slide-from-right', 'slide-from-left');
-  });
-  document.querySelectorAll('.nav-item').forEach(e => e.classList.remove('active'));
+  for (let i = 0; i < tabs.length; i++) {
+    tabs[i].classList.remove('active', 'slide-from-right', 'slide-from-left');
+  }
+  for (let i = 0; i < navItems.length; i++) {
+    navItems[i].classList.remove('active');
+  }
   if (targetTab) {
     if (slideDirClass) targetTab.classList.add(slideDirClass);
     targetTab.classList.add('active');
@@ -323,6 +366,7 @@ function setTab(name, el) {
       });
     });
   } else if (isPlayer) {
+    if (typeof syncActiveWaveformProgress === 'function') syncActiveWaveformProgress();
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
   } else if (name === 'settings' && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
@@ -334,13 +378,14 @@ function setTab(name, el) {
 function expandToFullPlayer(e) {
   if (e) e.stopPropagation();
   vibrate();
-  setTab('player', document.querySelectorAll('.nav-item')[0]);
+  const navItems = getUiNavItems();
+  setTab('player', navItems[0]);
 }
 
 function updateMiniPlayerVisibility() {
   const miniEl = typeof miniPlayer !== 'undefined' && miniPlayer ? miniPlayer : document.getElementById('mini-player');
   if (!miniEl) return;
-  const activeEl = document.querySelector('.tab-content.active');
+  const activeEl = getUiTabContents().find(t => t.classList.contains('active'));
   const activeId = activeEl ? activeEl.id : 'tab-player';
   const hasActiveTrack = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.hasActiveTrack()) || (typeof curIndex === 'number' && curIndex !== -1);
   const showMini = (hasActiveTrack && activeId !== 'tab-player');
@@ -350,12 +395,17 @@ function updateMiniPlayerVisibility() {
 
 function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   if (!imgEl || !imgEl.src) return;
+  const imgSrc = imgEl.src;
+  if (imgSrc === lastDynamicThemeSrc && lastDynamicThemePalette) {
+    applyCachedDynamicPalette(lastDynamicThemePalette);
+    return;
+  }
   const activeToken = targetToken;
   const img = new Image();
-  if (/^https?:\/\//i.test(imgEl.src)) {
+  if (/^https?:\/\//i.test(imgSrc)) {
     img.crossOrigin = 'anonymous';
   }
-  img.src = imgEl.src;
+  img.src = imgSrc;
   img.onload = () => {
     if (activeToken !== playbackToken) return;
     try {
@@ -415,19 +465,10 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
         secB = Math.min(255, Math.round(b * 1.15 + 35));
       }
 
-      if (window.artworkPalette) {
-        window.artworkPalette.primary = [r, g, b];
-        window.artworkPalette.secondary = [secR, secG, secB];
-      }
-
-      if (!isDynamicArtEnabled || document.body.classList.contains('theme-light')) return;
-      const root = document.documentElement;
-      root.style.setProperty('--primary', `rgb(${r}, ${g}, ${b})`);
-      root.style.setProperty('--primary-rgb', `${r}, ${g}, ${b}`);
-      const appCont = document.querySelector('.app-container');
-      if (appCont) {
-        appCont.style.background = `radial-gradient(circle at 50% 20%, rgba(${r}, ${g}, ${b}, 0.36) 0%, var(--bg) 90%)`;
-      }
+      const extracted = { primary: [r, g, b], secondary: [secR, secG, secB] };
+      lastDynamicThemeSrc = imgSrc;
+      lastDynamicThemePalette = extracted;
+      applyCachedDynamicPalette(extracted);
     } catch (e) {}
   };
 }

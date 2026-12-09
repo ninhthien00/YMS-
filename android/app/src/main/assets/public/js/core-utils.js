@@ -182,6 +182,7 @@
       eq_title: 'Tùy chỉnh 10 Band', grp_lyrics_sys: 'Lời nhạc & Hệ thống',
       auto_trans: 'Dịch lời sang tiếng Việt', lyric_anim: 'Chế độ Spotify Lyric',
       language: 'Ngôn ngữ', sleep_timer: 'Hẹn giờ tắt nhạc',
+      perf_mode: 'Hiệu năng thích ứng',
       grp_floating_pip: 'Lời nổi & Bong bóng (Floating)', fpip_enable: 'Floating Mode',
       fpip_default_state: 'Default State', fpip_show_lyrics: 'Show Lyrics',
       fpip_lyrics_anim: 'Lyrics Animation', fpip_anim_style: 'Animation Style',
@@ -206,6 +207,7 @@
       eq_title: '10-Band Faders', grp_lyrics_sys: 'Lyrics & System',
       auto_trans: 'Translate lyrics to Vietnamese', lyric_anim: 'Spotify Lyric Mode',
       language: 'Language', sleep_timer: 'Sleep Timer',
+      perf_mode: 'Adaptive Performance',
       grp_floating_pip: 'Floating Lyrics & Bubble', fpip_enable: 'Floating Mode',
       fpip_default_state: 'Default State', fpip_show_lyrics: 'Show Lyrics',
       fpip_lyrics_anim: 'Lyrics Animation', fpip_anim_style: 'Animation Style',
@@ -352,29 +354,38 @@
     });
   };
 
-  root.setBlurIntensity = function (val) {
+  root.setBlurIntensity = function (val, skipPersist) {
     var clamped = Math.max(0, Math.min(90, parseInt(val, 10) || 0));
     root.blurIntensity = clamped;
-    safeSetStorage('yms_blur_intensity', String(clamped));
+    if (!skipPersist) safeSetStorage('yms_blur_intensity', String(clamped));
+
+    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+    var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
+    var effectiveBlur = Math.min(clamped, capPx);
+    var uiBlurDisabled = effectiveBlur === 0 || (perfProf && perfProf.uiBackdropFilter === 'none');
 
     var slider = document.getElementById('blur-intensity-slider');
     var badge = document.getElementById('blur-val-badge');
     if (slider && parseInt(slider.value, 10) !== clamped) slider.value = clamped;
-    if (badge) badge.innerText = clamped === 0 ? '0px (Tắt)' : clamped + 'px';
+    if (badge) {
+      badge.innerText = clamped === 0
+        ? '0px (Tắt)'
+        : (effectiveBlur < clamped ? effectiveBlur + 'px (Tối ưu)' : clamped + 'px');
+    }
 
-    var scale = (1 + (clamped / 90) * 0.36).toFixed(3);
-    var glowBlur = Math.round(clamped * 0.35);
-    var uiGlassBlur = clamped === 0 ? 0 : Math.max(8, Math.min(20, Math.round(clamped * 0.28)));
+    var scale = (1 + (effectiveBlur / 90) * 0.36).toFixed(3);
+    var glowBlur = Math.round(effectiveBlur * 0.35);
+    var uiGlassBlur = uiBlurDisabled ? 0 : Math.max(8, Math.min(20, Math.round(effectiveBlur * 0.28)));
 
     var docRoot = document.documentElement;
-    docRoot.style.setProperty('--backdrop-blur', clamped + 'px');
+    docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
     docRoot.style.setProperty('--backdrop-scale', scale);
     docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
     docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
 
     var bgBlurEl = document.getElementById('bg-blur');
-    if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', clamped === 0);
-    if (document.body) document.body.classList.toggle('no-ui-blur', clamped === 0);
+    if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', effectiveBlur === 0);
+    if (document.body) document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
     root.setSegmentedActive('seg-blur-presets', clamped);
   };
 

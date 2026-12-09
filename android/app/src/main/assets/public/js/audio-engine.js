@@ -9,6 +9,24 @@
 let lastSecCurr = -1;
 let lastSecDur = -1;
 
+const WAVEFORM_PEAK_CACHE_MAX = 40;
+const waveformPeakCache = new Map();
+
+let cachedTimeCurrEl = null;
+let cachedTimeDurEl = null;
+let cachedWaveContainerEl = null;
+let cachedArtistEl = null;
+let cachedMiniArtistEl = null;
+let cachedHvTitleEl = null;
+let cachedHvArtistEl = null;
+let cachedCurvedLabelEl = null;
+let cachedSpecBadgeEl = null;
+
+function getCachedAudioEl(ref, id) {
+  if (ref && ref.isConnected) return ref;
+  return document.getElementById(id);
+}
+
 function getActivePlaybackDuration() {
   if (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.getActiveSource() === 'youtube') {
     return (typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getDuration() : 0) || 0;
@@ -37,8 +55,8 @@ function seekActivePlayback(targetSec) {
     if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.seekTo(clamped);
     if (dur > 0) {
       updateWaveformProgress(clamped / dur);
-      const tc = document.getElementById('time-curr');
-      if (tc) tc.innerText = fmtTime(clamped);
+      cachedTimeCurrEl = getCachedAudioEl(cachedTimeCurrEl, 'time-curr');
+      if (cachedTimeCurrEl) cachedTimeCurrEl.innerText = fmtTime(clamped);
     }
     if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyPositionSeek === 'function') {
@@ -54,8 +72,8 @@ function seekActivePlayback(targetSec) {
   }
   if (dur > 0) {
     updateWaveformProgress(clamped / dur);
-    const tc = document.getElementById('time-curr');
-    if (tc) tc.innerText = fmtTime(clamped);
+    cachedTimeCurrEl = getCachedAudioEl(cachedTimeCurrEl, 'time-curr');
+    if (cachedTimeCurrEl) cachedTimeCurrEl.innerText = fmtTime(clamped);
     lastSecCurr = Math.floor(clamped);
   }
   if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
@@ -89,7 +107,8 @@ function generateWaveHeights(seedStr) {
 }
 
 function renderWaveformBars(heights) {
-  const container = document.getElementById('wave-bars-container');
+  cachedWaveContainerEl = getCachedAudioEl(cachedWaveContainerEl, 'wave-bars-container');
+  const container = cachedWaveContainerEl;
   if (!container) return;
   const frag = document.createDocumentFragment();
   cachedWaveBars = [];
@@ -106,9 +125,36 @@ function renderWaveformBars(heights) {
   container.appendChild(frag);
 }
 
-async function extractRealAudioWaveform(fileObj, targetToken = playbackToken) {
+function rememberWaveformPeaks(key, heights) {
+  if (!key || !Array.isArray(heights) || !heights.length) return;
+  if (waveformPeakCache.has(key)) waveformPeakCache.delete(key);
+  waveformPeakCache.set(key, heights);
+  while (waveformPeakCache.size > WAVEFORM_PEAK_CACHE_MAX) {
+    const oldest = waveformPeakCache.keys().next().value;
+    if (oldest === undefined) break;
+    waveformPeakCache.delete(oldest);
+  }
+}
+
+async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, peakCacheKey = '') {
   if (!fileObj || !(fileObj instanceof Blob)) return;
   if (targetToken !== playbackToken) return;
+
+  const key = peakCacheKey || (fileObj.name ? `${fileObj.name}:${fileObj.size}` : '');
+  if (key && waveformPeakCache.has(key)) {
+    const cached = waveformPeakCache.get(key);
+    waveformPeakCache.delete(key);
+    waveformPeakCache.set(key, cached);
+    renderWaveformBars(cached);
+    syncActiveWaveformProgress();
+    return;
+  }
+
+  if (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') {
+    const prof = window.YMSPerf.getProfile();
+    if (prof && prof.waveformAudioDecode === false) return;
+  }
+
   let tempCtx = null;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -133,10 +179,10 @@ async function extractRealAudioWaveform(fileObj, targetToken = playbackToken) {
       peaks.push(avg);
     }
     if (targetToken !== playbackToken) return;
-    renderWaveformBars(peaks.map(p => Math.max(16, Math.round((p / maxPeak) * 96))));
-    const activeDur = getActivePlaybackDuration();
-    const activeCurr = getActivePlaybackCurrentTime();
-    if (activeDur > 0) updateWaveformProgress(activeCurr / activeDur);
+    const normalized = peaks.map(p => Math.max(16, Math.round((p / maxPeak) * 96)));
+    if (key) rememberWaveformPeaks(key, normalized);
+    renderWaveformBars(normalized);
+    syncActiveWaveformProgress();
   } catch (e) {
   } finally {
     if (tempCtx && tempCtx.state !== 'closed') {
@@ -178,6 +224,27 @@ function updateWaveformProgress(progressRatio) {
     bar.classList.toggle('near-head-2', dist === 2);
   }
 }
+
+function syncActiveWaveformProgress() {
+  const dur = getActivePlaybackDuration();
+  const curr = getActivePlaybackCurrentTime();
+  if (dur > 0) {
+    updateWaveformProgress(curr / dur);
+    const secC = Math.floor(curr);
+    const secD = Math.floor(dur);
+    if (secC !== lastSecCurr) {
+      lastSecCurr = secC;
+      cachedTimeCurrEl = getCachedAudioEl(cachedTimeCurrEl, 'time-curr');
+      if (cachedTimeCurrEl) cachedTimeCurrEl.innerText = fmtTime(curr);
+    }
+    if (secD !== lastSecDur) {
+      lastSecDur = secD;
+      cachedTimeDurEl = getCachedAudioEl(cachedTimeDurEl, 'time-dur');
+      if (cachedTimeDurEl) cachedTimeDurEl.innerText = fmtTime(dur);
+    }
+  }
+}
+window.syncActiveWaveformProgress = syncActiveWaveformProgress;
 
 function initWaveformScrubbing() {
   const wrapper = document.getElementById('wave-seek-wrapper');
@@ -535,10 +602,14 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
 
   if (typeof checkTitleMarquee === 'function') checkTitleMarquee(song.title);
   const artistAlbumStr = song.album && song.album !== song.folder ? `${song.artist} - ${song.album}` : song.artist;
-  const artistEl = document.getElementById('artist');
-  const miniArtistEl = document.getElementById('mini-artist');
-  const hvTitleEl = document.getElementById('hv-title');
-  const hvArtistEl = document.getElementById('hv-artist');
+  cachedArtistEl = getCachedAudioEl(cachedArtistEl, 'artist');
+  cachedMiniArtistEl = getCachedAudioEl(cachedMiniArtistEl, 'mini-artist');
+  cachedHvTitleEl = getCachedAudioEl(cachedHvTitleEl, 'hv-title');
+  cachedHvArtistEl = getCachedAudioEl(cachedHvArtistEl, 'hv-artist');
+  const artistEl = cachedArtistEl;
+  const miniArtistEl = cachedMiniArtistEl;
+  const hvTitleEl = cachedHvTitleEl;
+  const hvArtistEl = cachedHvArtistEl;
   if (artistEl) artistEl.innerText = artistAlbumStr;
   if (miniArtistEl) miniArtistEl.innerText = song.artist;
   if (hvTitleEl) hvTitleEl.innerText = song.title;
@@ -550,8 +621,10 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
   const initResumePos = (pendingRestoreSeek && pendingRestoreSeek.source === 'local' && pendingRestoreSeek.trackKey === songKey)
     ? Math.max(0, Number(pendingRestoreSeek.position || 0))
     : 0;
-  const tc = document.getElementById('time-curr');
-  const td = document.getElementById('time-dur');
+  cachedTimeCurrEl = getCachedAudioEl(cachedTimeCurrEl, 'time-curr');
+  cachedTimeDurEl = getCachedAudioEl(cachedTimeDurEl, 'time-dur');
+  const tc = cachedTimeCurrEl;
+  const td = cachedTimeDurEl;
   if (tc) tc.innerText = fmtTime(initResumePos);
   if (td) td.innerText = song.duration > 0 ? fmtTime(song.duration) : '0:00';
   updateWaveformProgress((song.duration > 0 && initResumePos > 0) ? Math.min(1, initResumePos / song.duration) : 0);
@@ -571,16 +644,17 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
     }
   }
 
-  const curvedLabel = document.getElementById('vinyl-curved-label');
-  if (curvedLabel) {
+  cachedCurvedLabelEl = getCachedAudioEl(cachedCurvedLabelEl, 'vinyl-curved-label');
+  if (cachedCurvedLabelEl) {
     const phrase = `${song.artist.toUpperCase()} • ${song.title.toUpperCase()} • `;
-    curvedLabel.textContent = (phrase.repeat(5)).slice(0, 88);
+    cachedCurvedLabelEl.textContent = (phrase.repeat(5)).slice(0, 88);
   }
 
   const ext = song.format || (song.fileName.split('.').pop() || 'AUDIO').toUpperCase();
   const khz = ((song.sampleRate || 44100) / 1000).toFixed(1).replace(/\.0$/, '');
   const detailSpec = song.bitDepth ? `${song.bitDepth}-BIT` : (song.bitrate ? `${song.bitrate} KBPS` : ext);
-  const specBadge = document.getElementById('audio-spec-badge');
+  cachedSpecBadgeEl = getCachedAudioEl(cachedSpecBadgeEl, 'audio-spec-badge');
+  const specBadge = cachedSpecBadgeEl;
   if (specBadge) specBadge.innerText = `${khz} KHZ • ${detailSpec} • ${ext}`;
 
   const nativeStreamUrl = typeof resolveNativeStreamUrl === 'function' ? resolveNativeStreamUrl(song) : null;
@@ -630,7 +704,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
 
   if (playbackToken !== myToken) return;
   renderWaveformBars(generateWaveHeights(song.uri || song.fileName));
-  if (fileObj) extractRealAudioWaveform(fileObj, myToken);
+  if (fileObj) extractRealAudioWaveform(fileObj, myToken, songKey);
 
   if (audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
 
@@ -650,6 +724,10 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
   if (artImg) artImg.src = thumbCover;
   if (bgBlur) bgBlur.src = thumbCover;
   if (miniArt) miniArt.src = thumbCover;
+
+  const hqMaxDim = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
+    ? (window.YMSPerf.getProfile().hqCoverMaxDim || 1024)
+    : 1024;
 
   if (fileObj && typeof extractFullResCoverUrl === 'function') {
     extractFullResCoverUrl(fileObj, song).then(hqUrl => {
@@ -672,7 +750,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       }
     });
   } else if (isNativeSongUri && typeof ensureNativeHqCoverDataUrlForSong === 'function') {
-    ensureNativeHqCoverDataUrlForSong(song, { maxDim: 1024 }).then(hqDataUrl => {
+    ensureNativeHqCoverDataUrlForSong(song, { maxDim: hqMaxDim }).then(hqDataUrl => {
       if (playbackToken !== myToken || curIndex !== idx || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
       if (activeHqCoverBlobUrl && activeHqCoverBlobUrl.startsWith('blob:')) {
         URL.revokeObjectURL(activeHqCoverBlobUrl);
@@ -1532,21 +1610,22 @@ function bindAudioElementEvents() {
   });
 
   audio.ontimeupdate = () => {
-    if (window.isSeekScrubbing) return;
+    if (window.isSeekScrubbing || document.hidden) return;
     if (UnifiedPlaybackController.getActiveSource() === 'youtube') return;
+    if (!document.body.classList.contains('on-player-tab')) return;
     if (!isFinite(audio.duration) || audio.duration <= 0) return;
     updateWaveformProgress(audio.currentTime / audio.duration);
     const secC = Math.floor(audio.currentTime);
     const secD = Math.floor(audio.duration);
     if (secC !== lastSecCurr) {
       lastSecCurr = secC;
-      const tc = document.getElementById('time-curr');
-      if (tc) tc.innerText = fmtTime(audio.currentTime);
+      cachedTimeCurrEl = getCachedAudioEl(cachedTimeCurrEl, 'time-curr');
+      if (cachedTimeCurrEl) cachedTimeCurrEl.innerText = fmtTime(audio.currentTime);
     }
     if (secD !== lastSecDur) {
       lastSecDur = secD;
-      const td = document.getElementById('time-dur');
-      if (td) td.innerText = fmtTime(audio.duration);
+      cachedTimeDurEl = getCachedAudioEl(cachedTimeDurEl, 'time-dur');
+      if (cachedTimeDurEl) cachedTimeDurEl.innerText = fmtTime(audio.duration);
     }
   };
 

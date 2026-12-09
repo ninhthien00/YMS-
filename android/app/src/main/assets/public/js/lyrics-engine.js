@@ -42,7 +42,10 @@ const lrcStack = {
   scrubRafId: null,
   resumeTimer: null,
   resizeObserver: null,
-  cleanupBound: false
+  cleanupBound: false,
+  windowStart: 0,
+  windowEnd: -1,
+  isWindowed: false
 };
 
 let lastActiveLrcIdx = -1;
@@ -51,6 +54,40 @@ let lastRenderedWordIdx = -1;
 let lastRenderedWordPct = -1;
 let lyricsViewSyncDirty = false;
 let playbackSyncRafId = null;
+let lastPlaybackSyncTickTs = 0;
+
+let cachedLyricsTabEl = null;
+let cachedPlayerTabEl = null;
+let cachedPeekTextEl = null;
+let cachedPeekNextEl = null;
+let cachedPeekGhostEl = null;
+
+function getLyricsDomEl(cacheRef, id) {
+  if (cacheRef && cacheRef.isConnected) return cacheRef;
+  return document.getElementById(id);
+}
+
+function getLyricsPerfConfig() {
+  const perf = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
+    ? window.YMSPerf.getProfile()
+    : null;
+  if (!perf) {
+    return {
+      blurEnabled: true,
+      blurWindow: 6,
+      syncFps: 60,
+      waveformFps: 60,
+      windowRadius: 28
+    };
+  }
+  return {
+    blurEnabled: perf.lyricsBlurEnabled !== false,
+    blurWindow: typeof perf.lyricsBlurWindow === 'number' ? perf.lyricsBlurWindow : 6,
+    syncFps: Number(perf.lyricsSyncFps) || 60,
+    waveformFps: Number(perf.waveformTargetFps) || 60,
+    windowRadius: Math.max(10, Number(perf.lyricsDomWindowRadius) || 28)
+  };
+}
 
 function parseTimeTag(minStr, secStr, hourStr = null) {
   const mins = parseInt(minStr, 10);
@@ -177,9 +214,12 @@ function createTimedAbortSignal(parentCtrl, timeoutMs = 9000) {
 }
 
 function setPeekLyricState(txt, nextTxt = '') {
-  const el = document.getElementById('hv-lyric-peek-text');
-  const nextEl = document.getElementById('hv-lyric-peek-next');
-  const ghostEl = document.getElementById('hv-lyric-peek-ghost');
+  cachedPeekTextEl = getLyricsDomEl(cachedPeekTextEl, 'hv-lyric-peek-text');
+  cachedPeekNextEl = getLyricsDomEl(cachedPeekNextEl, 'hv-lyric-peek-next');
+  cachedPeekGhostEl = getLyricsDomEl(cachedPeekGhostEl, 'hv-lyric-peek-ghost');
+  const el = cachedPeekTextEl;
+  const nextEl = cachedPeekNextEl;
+  const ghostEl = cachedPeekGhostEl;
   const curStr = String(txt || '');
   const nxtStr = String(nextTxt || '');
 
@@ -193,7 +233,8 @@ function setPeekLyricState(txt, nextTxt = '') {
   el.textContent = curStr;
 
   const inSystemPip = document.body.classList.contains('yms-in-pip');
-  const tabPlayer = document.getElementById('tab-player');
+  cachedPlayerTabEl = getLyricsDomEl(cachedPlayerTabEl, 'tab-player');
+  const tabPlayer = cachedPlayerTabEl;
   const isHalfVinylVisible = !inSystemPip && !document.hidden && tabPlayer && tabPlayer.classList.contains('active') && tabPlayer.classList.contains('layout-half-vinyl');
   if (!inSystemPip && !isHalfVinylVisible) return;
 
@@ -567,10 +608,15 @@ function renderLyricsView(data, activeToken = playbackToken) {
   setPeekLyricState(data[0].text, data[1]?.text || '');
 
   const allowWordMode = !!window.isWordSyncEnabled;
+  const perf = getLyricsPerfConfig();
+  const useWindowing = data.length > (perf.windowRadius * 2 + 8);
+  const initialEnd = useWindowing ? Math.min(data.length - 1, perf.windowRadius * 2) : (data.length - 1);
   const vFrag = document.createDocumentFragment();
-  data.forEach((item, i) => {
+  for (let i = 0; i < data.length; i++) {
+    const item = data[i];
     const card = document.createElement('div');
     card.className = i === 0 ? 'lrc-line-card lyric-line active' : 'lrc-line-card lyric-line';
+    card.dataset.lrcIdx = String(i);
 
     const hasWords = allowWordMode && Array.isArray(item.words) && item.words.length > 0;
     const isInterlude = !hasWords && isInstrumentalLyricText(item.text);
@@ -584,21 +630,15 @@ function renderLyricsView(data, activeToken = playbackToken) {
       <div class="lrc-line">${lineHtml}</div>
       <div class="lrc-sub-trans ${item.translatedText && isTranslationEnabled ? 'visible' : ''}">${escapeHtml(item.translatedText || '')}</div>
     `;
-    card.onclick = () => {
-      if (lrcStack.scrubMoved) return;
-      const dur = getActivePlaybackDuration();
-      if (dur > 0) {
-        const seekTarget = isFinite(item.time) ? item.time + lrcOffset : 0;
-        seekActivePlayback(Math.max(0, seekTarget));
-        resumeAutoScroll(false);
-        syncLyricsRealTime(false);
-        vibrate();
-      }
-    };
     cachedLrcCards.push(card);
-    vFrag.appendChild(card);
-  });
+    if (i <= initialEnd) {
+      vFrag.appendChild(card);
+    }
+  }
   trackMain.appendChild(vFrag);
+  lrcStack.isWindowed = useWindowing;
+  lrcStack.windowStart = 0;
+  lrcStack.windowEnd = initialEnd;
   lrcStack.metricsDirty = true;
 
   if (lrcStack.viewport && lrcStack.viewport.clientHeight > 0) {
@@ -623,6 +663,7 @@ function computeLineGap() {
 
 function measureLyricMetrics() {
   const vp = lrcStack.viewport || document.getElementById('lyrics-view');
+  const track = lrcStack.track || document.getElementById('lyrics-track');
   if (!vp) return false;
   const vpH = vp.clientHeight;
   const len = cachedLrcCards.length;
@@ -631,12 +672,38 @@ function measureLyricMetrics() {
   lrcStack.vpHeight = vpH;
   lrcStack.lineGap = computeLineGap();
 
+  // Temporarily attach unmounted cards in one fragment if needed so every line gets its exact height in 1 read pass
+  let tempAttached = null;
+  if (track && lrcStack.isWindowed) {
+    const missingFrag = document.createDocumentFragment();
+    for (let i = 0; i < len; i++) {
+      const card = cachedLrcCards[i];
+      if (card.parentNode !== track) {
+        if (!tempAttached) tempAttached = [];
+        card.style.visibility = 'hidden';
+        tempAttached.push(card);
+        missingFrag.appendChild(card);
+      }
+    }
+    if (tempAttached && tempAttached.length) {
+      track.appendChild(missingFrag);
+    }
+  }
+
   // Single batched DOM read pass (zero interleaved writes)
   const nextMetrics = new Array(len);
   for (let i = 0; i < len; i++) {
     const h = cachedLrcCards[i].offsetHeight;
     nextMetrics[i] = { height: h > 0 ? h : 44 };
   }
+
+  if (tempAttached && track) {
+    for (let i = 0; i < tempAttached.length; i++) {
+      const c = tempAttached[i];
+      if (c.parentNode === track) track.removeChild(c);
+    }
+  }
+
   lrcStack.metrics = nextMetrics;
   lrcStack.metricsDirty = false;
   return true;
@@ -712,6 +779,62 @@ function getCurrentAnalyticalY(idx, nowMs, fallbackY) {
   return st.startY + (st.targetY - st.startY) * p;
 }
 
+function syncMountedLyricWindow(centerIdx, winRadius) {
+  const track = lrcStack.track;
+  const len = cachedLrcCards.length;
+  if (!track || !len) return { start: 0, end: -1 };
+
+  if (len <= winRadius * 2 + 8) {
+    lrcStack.isWindowed = false;
+    lrcStack.windowStart = 0;
+    lrcStack.windowEnd = len - 1;
+    const frag = document.createDocumentFragment();
+    let needAppend = false;
+    for (let i = 0; i < len; i++) {
+      if (cachedLrcCards[i].parentNode !== track) {
+        frag.appendChild(cachedLrcCards[i]);
+        needAppend = true;
+      }
+    }
+    if (needAppend) track.appendChild(frag);
+    return { start: 0, end: len - 1 };
+  }
+
+  lrcStack.isWindowed = true;
+  const start = Math.max(0, centerIdx - winRadius);
+  const end = Math.min(len - 1, centerIdx + winRadius);
+
+  // Detach out-of-window cards without disturbing still-visible lines
+  for (let i = 0; i < len; i++) {
+    if (i >= start && i <= end) continue;
+    const card = cachedLrcCards[i];
+    if (card.parentNode === track) {
+      card.style.willChange = 'auto';
+      card.style.filter = 'none';
+      track.removeChild(card);
+    }
+  }
+
+  const frag = document.createDocumentFragment();
+  let needAppend = false;
+  const positions = lrcStack.positions;
+  for (let i = start; i <= end; i++) {
+    const card = cachedLrcCards[i];
+    if (card.parentNode !== track) {
+      const y = (positions && positions[i] !== undefined) ? positions[i] : 0;
+      card.style.transitionDelay = '0ms, 0ms, 0ms';
+      card.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
+      frag.appendChild(card);
+      needAppend = true;
+    }
+  }
+  if (needAppend) track.appendChild(frag);
+
+  lrcStack.windowStart = start;
+  lrcStack.windowEnd = end;
+  return { start, end };
+}
+
 function applyVirtualStackLayout(activeIdx, opts = {}) {
   const vp = lrcStack.viewport;
   const len = cachedLrcCards.length;
@@ -723,6 +846,9 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
 
   const safeActive = Math.max(0, Math.min(len - 1, activeIdx));
   if (!computePositionsForAnchor(safeActive)) return;
+
+  const perf = getLyricsPerfConfig();
+  const win = syncMountedLyricWindow(safeActive, perf.windowRadius);
 
   const instant = !!opts.instant;
   const prevIdx = typeof opts.prevIdx === 'number' ? opts.prevIdx : -1;
@@ -752,14 +878,15 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
   const STAGGER_STEP_MS = 54;
   const STAGGER_MAX_MS = 680;
 
-  for (let i = 0; i < len; i++) {
+  for (let i = win.start; i <= win.end; i++) {
     const card = cachedLrcCards[i];
     const y = positions[i];
     const h = metrics[i].height;
     const dist = i - safeActive;
     const absDist = Math.abs(dist);
     const inViewport = (y + h >= -160) && (y <= vpH + 160);
-    const withinBlurWindow = absDist <= 6;
+    const withinBlurWindow = perf.blurEnabled && absDist <= perf.blurWindow;
+    const withinFocusWindow = absDist <= 6;
 
     const prevAnim = lrcStack.animState[i];
     const currentY = getCurrentAnalyticalY(i, nowMs, y);
@@ -768,8 +895,6 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
     let moveDelay = 0;
     if (!instant && !isFastSeek) {
       if (stepDelta === 1) {
-        // Focus transition pair (prevIdx & activeIdx) plus lines above initiate immediately.
-        // Trailing lines cascade smoothly at ~54ms per step up to ~680ms total propagation.
         if (i !== safeActive && i !== prevIdx && dist >= 1) {
           const d = dist - 1;
           moveDelay = Math.min(STAGGER_MAX_MS, Math.max(0, (d + 1) * STAGGER_STEP_MS));
@@ -780,13 +905,11 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
           moveDelay = Math.min(STAGGER_MAX_MS, Math.max(0, (d + 1) * STAGGER_STEP_MS));
         }
       }
-      // Mid-animation continuity: avoid stalling a line already traveling on compositor
       if (isMovingInFlight && moveDelay > 0) {
         moveDelay = Math.min(moveDelay, Math.min(96, absDist * 18));
       }
     }
 
-    // Soft Focus Lead with gentle phase offset so active line blooms smoothly before landing
     let opDelay = 0;
     let blurDelay = 0;
     if (!instant) {
@@ -822,7 +945,7 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
       card.style.visibility = 'hidden';
       card.style.filter = 'none';
       card.style.willChange = 'auto';
-    } else if (!withinBlurWindow) {
+    } else if (!withinFocusWindow) {
       card.style.visibility = 'visible';
       card.style.opacity = '0.07';
       card.style.filter = 'none';
@@ -831,8 +954,13 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
       const prof = getFocusVisualProfile(absDist);
       card.style.visibility = 'visible';
       card.style.opacity = String(prof.opacity);
-      card.style.filter = prof.blur === 0 ? 'blur(0px)' : `blur(${prof.blur}px)`;
-      card.style.willChange = 'transform, opacity, filter';
+      if (withinBlurWindow) {
+        card.style.filter = prof.blur === 0 ? 'blur(0px)' : `blur(${prof.blur}px)`;
+        card.style.willChange = 'transform, opacity, filter';
+      } else {
+        card.style.filter = 'none';
+        card.style.willChange = perf.blurEnabled ? 'transform, opacity' : 'auto';
+      }
     }
   }
 
@@ -876,7 +1004,6 @@ function renderScrubFrame() {
   const anchorCenterY = Math.round(vpH * 0.37) + anchorHeight * 0.5;
   const offset = lrcStack.manualOffsetY;
 
-  // Determine nearest card to anchor so blur/will-change budget stays strictly <= 6 lines each side
   let focusApproxIdx = activeIdx;
   let bestDist = Infinity;
   for (let i = 0; i < len; i++) {
@@ -888,12 +1015,16 @@ function renderScrubFrame() {
     }
   }
 
-  for (let i = 0; i < len; i++) {
+  const perf = getLyricsPerfConfig();
+  const win = syncMountedLyricWindow(focusApproxIdx, perf.windowRadius);
+
+  for (let i = win.start; i <= win.end; i++) {
     const card = cachedLrcCards[i];
     const h = lrcStack.metrics[i].height;
     const y = lrcStack.positions[i] + offset;
     const inViewport = (y + h >= -48) && (y <= vpH + 48);
-    const withinBudget = Math.abs(i - focusApproxIdx) <= 6;
+    const absScrollDist = Math.abs(i - focusApproxIdx);
+    const withinBudget = absScrollDist <= 6;
 
     card.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
 
@@ -916,11 +1047,16 @@ function renderScrubFrame() {
       card.style.willChange = 'auto';
     } else {
       const op = Math.max(0.14, 1 - Math.pow(Math.min(1, distSteps / 4.2), 0.78) * 0.84);
-      const blur = distSteps < 0.35 ? 0 : Math.min(3.8, (distSteps - 0.35) * 0.72);
       card.style.visibility = 'visible';
       card.style.opacity = op.toFixed(3);
-      card.style.filter = blur === 0 ? 'blur(0px)' : `blur(${blur.toFixed(2)}px)`;
-      card.style.willChange = 'transform, opacity, filter';
+      if (perf.blurEnabled && absScrollDist <= perf.blurWindow) {
+        const blur = distSteps < 0.35 ? 0 : Math.min(3.8, (distSteps - 0.35) * 0.72);
+        card.style.filter = blur === 0 ? 'blur(0px)' : `blur(${blur.toFixed(2)}px)`;
+        card.style.willChange = 'transform, opacity, filter';
+      } else {
+        card.style.filter = 'none';
+        card.style.willChange = perf.blurEnabled ? 'transform, opacity' : 'auto';
+      }
     }
   }
 }
@@ -1033,11 +1169,33 @@ function onViewportWheel(e) {
   scheduleScrubAutoResume();
 }
 
+function onTrackCardClick(e) {
+  if (lrcStack.scrubMoved) return;
+  const card = e.target && typeof e.target.closest === 'function' ? e.target.closest('.lrc-line-card[data-lrc-idx]') : null;
+  if (!card) return;
+  const idx = Number(card.dataset.lrcIdx);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= lrcData.length) return;
+  const item = lrcData[idx];
+  const dur = getActivePlaybackDuration();
+  if (dur > 0 && item) {
+    const seekTarget = isFinite(item.time) ? item.time + lrcOffset : 0;
+    seekActivePlayback(Math.max(0, seekTarget));
+    resumeAutoScroll(false);
+    syncLyricsRealTime(false);
+    if (typeof vibrate === 'function') vibrate();
+  }
+}
+
 function initLyricScrollController() {
   lrcStack.viewport = document.getElementById('lyrics-view');
   lrcStack.track = document.getElementById('lyrics-track');
   lrcStack.pill = document.getElementById('btn-resync-lyrics');
   const vp = lrcStack.viewport;
+  const track = lrcStack.track;
+  if (track && track.dataset.lrcClickBound !== '1') {
+    track.dataset.lrcClickBound = '1';
+    track.addEventListener('click', onTrackCardClick);
+  }
   if (!vp || vp.dataset.lrcVirtualBound === '1') return;
   vp.dataset.lrcVirtualBound = '1';
 
@@ -1050,7 +1208,8 @@ function initLyricScrollController() {
   if (typeof window !== 'undefined' && window.ResizeObserver && !lrcStack.resizeObserver) {
     lrcStack.resizeObserver = new ResizeObserver(() => {
       lrcStack.metricsDirty = true;
-      if (document.getElementById('tab-lyrics')?.classList.contains('active') && cachedLrcCards.length > 0) {
+      cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
+      if (cachedLyricsTabEl?.classList.contains('active') && cachedLrcCards.length > 0) {
         reflowVirtualStack(true);
       }
     });
@@ -1071,6 +1230,10 @@ function cleanupLyricsEngine() {
   if (lrcStack.resizeObserver) {
     try { lrcStack.resizeObserver.disconnect(); } catch (e) {}
     lrcStack.resizeObserver = null;
+  }
+  if (lrcStack.track && lrcStack.track.dataset.lrcClickBound === '1') {
+    lrcStack.track.removeEventListener('click', onTrackCardClick);
+    delete lrcStack.track.dataset.lrcClickBound;
   }
   const vp = lrcStack.viewport;
   if (vp && vp.dataset.lrcVirtualBound === '1') {
@@ -1095,6 +1258,9 @@ function resetLyricScrollController() {
   lrcStack.metrics = [];
   lrcStack.positions = [];
   lrcStack.animState = [];
+  lrcStack.windowStart = 0;
+  lrcStack.windowEnd = -1;
+  lrcStack.isWindowed = false;
   lrcStack.metricsDirty = true;
   if (lrcStack.viewport) {
     lrcStack.viewport.classList.remove('is-scrubbing', 'is-user-scrolling', 'is-instant-snap');
@@ -1173,7 +1339,8 @@ function syncLyricsRealTime(instantScroll = false) {
   }
 
   const inSystemPip = document.body.classList.contains('yms-in-pip');
-  const lyricsTabActive = !!document.getElementById('tab-lyrics')?.classList.contains('active');
+  cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
+  const lyricsTabActive = !!cachedLyricsTabEl?.classList.contains('active');
   const allowFullDomUpdate = lyricsTabActive || !!instantScroll;
 
   if (aIdx !== lastActiveLrcIdx && aIdx >= 0) {
@@ -1203,7 +1370,9 @@ function syncLyricsRealTime(instantScroll = false) {
     if (!lrcStack.userInteracting && lrcStack.viewport && lrcStack.viewport.clientHeight > 0) {
       applyVirtualStackLayout(aIdx, { instant: !!instantScroll, prevIdx });
     } else if (lrcStack.userInteracting) {
-      for (let i = 0; i < cachedLrcCards.length; i++) {
+      const sStart = lrcStack.isWindowed ? Math.max(0, lrcStack.windowStart) : 0;
+      const sEnd = lrcStack.isWindowed ? Math.min(cachedLrcCards.length - 1, lrcStack.windowEnd) : (cachedLrcCards.length - 1);
+      for (let i = sStart; i <= sEnd; i++) {
         cachedLrcCards[i].classList.toggle('active', i === aIdx);
       }
     }
@@ -1263,9 +1432,10 @@ function shouldRunPlaybackSyncLoop() {
   const inSystemPip = document.body.classList.contains('yms-in-pip');
   if (document.hidden && !inSystemPip) return false;
   const isYtActivePlaying = typeof isYouTubePlaybackActiveSafe === 'function' ? isYouTubePlaybackActiveSafe() : false;
-  const isPlaying = !!(audio && !audio.paused) || isYtActivePlaying;
+  const isPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused) || isYtActivePlaying;
   const onPlayer = document.body.classList.contains('on-player-tab');
-  const onLyrics = !!document.getElementById('tab-lyrics')?.classList.contains('active');
+  cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
+  const onLyrics = !!cachedLyricsTabEl?.classList.contains('active');
   return !!(isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip));
 }
 
@@ -1274,6 +1444,7 @@ function stopPlaybackSyncLoop() {
     cancelAnimationFrame(playbackSyncRafId);
     playbackSyncRafId = null;
   }
+  lastPlaybackSyncTickTs = 0;
 }
 
 function ensurePlaybackSyncLoop() {
@@ -1282,35 +1453,46 @@ function ensurePlaybackSyncLoop() {
     return;
   }
   if (playbackSyncRafId !== null) return;
+  lastPlaybackSyncTickTs = 0;
   playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
 }
 
-function update120fpsLoop() {
+function update120fpsLoop(now) {
   playbackSyncRafId = null;
   const inSystemPip = document.body.classList.contains('yms-in-pip');
   if (document.hidden && !inSystemPip) return;
 
   const isYtActivePlaying = typeof isYouTubePlaybackActiveSafe === 'function' ? isYouTubePlaybackActiveSafe() : false;
-  const isPlaying = !!(audio && !audio.paused) || isYtActivePlaying;
+  const isPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused) || isYtActivePlaying;
   const onPlayer = document.body.classList.contains('on-player-tab');
-  const onLyrics = !!document.getElementById('tab-lyrics')?.classList.contains('active');
+  cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
+  cachedPlayerTabEl = getLyricsDomEl(cachedPlayerTabEl, 'tab-player');
+  const onLyrics = !!cachedLyricsTabEl?.classList.contains('active');
 
-  if (!window.isSeekScrubbing && isPlaying) {
-    if (onPlayer && !inSystemPip) {
-      const activeDur = getActivePlaybackDuration();
-      const activeCurr = getActivePlaybackCurrentTime();
-      if (activeDur > 0 && typeof updateWaveformProgress === 'function') {
-        updateWaveformProgress(activeCurr / activeDur);
-      }
-    }
-    if (lrcData.length > 0 && (onLyrics || inSystemPip || (onPlayer && document.getElementById('tab-player')?.classList.contains('layout-half-vinyl')))) {
-      syncLyricsRealTime(false);
-    }
-  }
+  if (!isPlaying || window.isSeekScrubbing || (!onPlayer && !onLyrics && !inSystemPip)) return;
 
-  if (isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip)) {
+  const perf = getLyricsPerfConfig();
+  const targetFps = onLyrics ? perf.syncFps : (inSystemPip ? Math.min(30, perf.syncFps) : perf.waveformFps);
+  const minFrameMs = targetFps >= 60 ? 0 : (1000 / targetFps) * 0.9;
+  const frameNow = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  if (minFrameMs > 0 && lastPlaybackSyncTickTs && (frameNow - lastPlaybackSyncTickTs) < minFrameMs) {
     playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
+    return;
   }
+  lastPlaybackSyncTickTs = frameNow;
+
+  if (onPlayer && !inSystemPip) {
+    const activeDur = getActivePlaybackDuration();
+    const activeCurr = getActivePlaybackCurrentTime();
+    if (activeDur > 0 && typeof updateWaveformProgress === 'function') {
+      updateWaveformProgress(activeCurr / activeDur);
+    }
+  }
+  if (lrcData.length > 0 && (onLyrics || inSystemPip || (onPlayer && cachedPlayerTabEl?.classList.contains('layout-half-vinyl')))) {
+    syncLyricsRealTime(false);
+  }
+
+  playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
 }
 
 function toggleLyricAnim(enabled) {

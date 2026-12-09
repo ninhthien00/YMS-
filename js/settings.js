@@ -189,6 +189,7 @@ var YMSSettings = (() => {
 
     { id: 'language', group: 'system', rowId: 'set-row-language', vi: 'Ngôn ngữ (Tiếng Việt / English)', en: 'Language', sub: 'Chung', keywords: 'ngon ngu language tieng viet english' },
     { id: 'sleep-timer', group: 'system', rowId: 'set-row-sleep-timer', vi: 'Hẹn giờ tắt nhạc', en: 'Sleep Timer', sub: 'Chung', keywords: 'hen gio sleep timer tat nhac' },
+    { id: 'perf-mode', group: 'system', rowId: 'set-row-perf-mode', vi: 'Hiệu năng thích ứng (Thấp / TB / Cao)', en: 'Adaptive Performance Mode', sub: 'Chung', keywords: 'hieu nang performance fps pin ram low medium high antutu giat lag' },
     { id: 'wv-mediasession', group: 'system', rowId: 'set-row-wv-mediasession', vi: 'Điều khiển màn hình khóa & Thông báo', en: 'Lock Screen & Media Notification', toggleId: 'toggle-wv-mediasession', keywords: 'mediasession thong bao notification man hinh khoa' },
     { id: 'wv-headset', group: 'system', rowId: 'set-row-wv-headset', vi: 'Tạm dừng khi rút tai nghe', en: 'Pause on Headset Disconnect', toggleId: 'toggle-wv-headset', keywords: 'tai nghe bluetooth tam dung pause disconnect' },
     { id: 'wv-wakelock', group: 'system', rowId: 'set-row-wv-wakelock', vi: 'Giữ sáng màn hình khi phát', en: 'Keep Screen On While Playing', toggleId: 'toggle-wv-wakelock', keywords: 'wake lock giu sang man hinh' },
@@ -451,6 +452,30 @@ var YMSSettings = (() => {
     });
   }
 
+  function openPerformanceModeSheet() {
+    const perf = window.YMSPerf;
+    const cur = perf ? perf.getMode() : 'auto';
+    const detected = perf ? perf.getDetectedTier().toUpperCase() : 'HIGH';
+    const hwInfo = perf && typeof perf.getHardwareSummary === 'function' ? perf.getHardwareSummary() : '';
+    const lang = getLang();
+    openOptionSheet({
+      title: lang === 'en' ? 'Adaptive Performance' : 'Hiệu năng thích ứng',
+      subtitle: hwInfo ? `${lang === 'en' ? 'Device' : 'Thiết bị'}: ${hwInfo} (${detected})` : '',
+      currentVal: cur,
+      options: [
+        { val: 'auto', label: lang === 'en' ? `Auto (Detected: ${detected})` : `Tự động (Nhận diện: ${detected})` },
+        { val: 'low', label: lang === 'en' ? 'Low — Battery & low-RAM optimization' : 'Thấp — Tối ưu tối đa cho máy yếu (< 300k)' },
+        { val: 'medium', label: lang === 'en' ? 'Medium — Balanced 30fps effects' : 'Trung bình — Cân bằng mượt mà (300k–600k)' },
+        { val: 'high', label: lang === 'en' ? 'High — Full 60fps animations & blur' : 'Cao — Đầy đủ hiệu ứng 60fps & blur' }
+      ],
+      onSelect: (val) => {
+        if (window.YMSPerf && typeof window.YMSPerf.setMode === 'function') {
+          window.YMSPerf.setMode(val);
+        }
+      }
+    });
+  }
+
   function openConfirmDialog({ title, message, confirmLabel = 'Xác nhận', cancelLabel = 'Hủy', destructive = true, onConfirm }) {
     const modal = document.getElementById('yms-confirm-modal');
     const backdrop = document.getElementById('sheet-backdrop');
@@ -585,6 +610,28 @@ var YMSSettings = (() => {
       lrcSizeEl.innerText = `${currentFontSize}px`;
     }
 
+    const perfValEl = document.getElementById('set-perf-mode-val');
+    const perfSubEl = document.getElementById('set-perf-mode-sub');
+    if (window.YMSPerf) {
+      const mode = window.YMSPerf.getMode();
+      const tier = window.YMSPerf.getTier();
+      const lang = getLang();
+      const tierNames = lang === 'en'
+        ? { low: 'Low', medium: 'Medium', high: 'High' }
+        : { low: 'Thấp', medium: 'Trung bình', high: 'Cao' };
+      if (perfValEl) {
+        perfValEl.innerText = mode === 'auto'
+          ? (lang === 'en' ? `Auto (${tierNames[tier] || tier})` : `Tự động (${tierNames[tier] || tier})`)
+          : (tierNames[mode] || mode);
+      }
+      if (perfSubEl) {
+        const hw = window.YMSPerf.getHardwareSummary();
+        perfSubEl.innerText = lang === 'en'
+          ? `${hw ? hw + ' · ' : ''}Active tier: ${tier.toUpperCase()}`
+          : `${hw ? hw + ' · ' : ''}Mức đang chạy: ${tierNames[tier] || tier}`;
+      }
+    }
+
     const coverSlider = document.getElementById('cover-size-slider');
     const coverBadge = document.getElementById('cover-size-val-badge');
     if (typeof playerCoverSize === 'number') {
@@ -682,7 +729,8 @@ var YMSSettings = (() => {
     const sysSum = document.getElementById('set-sum-system');
     if (sysSum) {
       const langLabel = lang === 'en' ? 'English' : 'Tiếng Việt';
-      sysSum.innerText = `${langLabel} · v1.0 · ${lang === 'en' ? 'Permissions & backup' : 'Quyền & sao lưu'}`;
+      const tierTxt = window.YMSPerf ? window.YMSPerf.getTier().toUpperCase() : 'HIGH';
+      sysSum.innerText = `${langLabel} · ${tierTxt} · v1.0`;
     }
   }
 
@@ -716,6 +764,7 @@ var YMSSettings = (() => {
     openEqPresetSheet,
     openSleepTimerSheet,
     openFontSizeSheet,
+    openPerformanceModeSheet,
     openConfirmDialog,
     handleYouTubePrimaryAction,
     confirmYouTubeSignOut,

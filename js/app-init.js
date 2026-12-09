@@ -23,8 +23,30 @@
     if (booted) return;
     booted = true;
 
-    // 1. Bind core DOM references & restore clean default artwork state
+    // 1. Bind core DOM references & initialize Adaptive Performance tier
     safeCall('initCoreDOMRefs');
+    if (root.YMSPerf && typeof root.YMSPerf.init === 'function') {
+      if (typeof root.YMSSafeRun === 'function') {
+        root.YMSSafeRun('YMSPerf', function () { root.YMSPerf.init(); });
+      } else {
+        root.YMSPerf.init();
+      }
+      if (!root.__ymsPerfBound && typeof root.YMSPerf.onChange === 'function') {
+        root.__ymsPerfBound = true;
+        root.YMSPerf.onChange(function () {
+          safeCall('resizeCanvas');
+          if (typeof root.shouldRunVisualizer === 'function' && root.shouldRunVisualizer()) {
+            safeCall('startVisualizerLoop');
+          } else {
+            safeCall('stopVisualizerLoop', [true]);
+          }
+          var lyricsTabEl = document.getElementById('tab-lyrics');
+          if (lyricsTabEl && lyricsTabEl.classList.contains('active') && typeof root.reflowVirtualStack === 'function') {
+            root.reflowVirtualStack(true);
+          }
+        });
+      }
+    }
     if (root.curIndex === -1) {
       try {
         if (root.bgBlur) root.bgBlur.removeAttribute('src');
@@ -45,7 +67,7 @@
     safeCall('applyPlayerLayoutUI', [root.playerLayout]);
     safeCall('setSegmentedActive', ['seg-player-layout', root.playerLayout]);
     safeCall('setSegmentedActive', ['seg-viz-style', root.visualizerStyle]);
-    safeCall('setBlurIntensity', [root.blurIntensity]);
+    safeCall('setBlurIntensity', [root.blurIntensity, true]);
     safeCall('setPlayerCoverSize', [root.playerCoverSize]);
     safeCall('applyLanguage', [root.currentLang]);
     if (typeof root.setThemeMode === 'function') {

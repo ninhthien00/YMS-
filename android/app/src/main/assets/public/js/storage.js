@@ -41,13 +41,14 @@
 
   root.rememberCoverThumb = function (fp, url, blob) {
     if (!fp || !url) return;
+    var maxCoverEntries = Number(root.COVER_THUMB_CACHE_MAX) || COVER_THUMB_CACHE_MAX;
     if (root.coverThumbCache.has(fp)) {
       var prev = root.coverThumbCache.get(fp);
       root.coverThumbCache.delete(fp);
       root.coverThumbCache.set(fp, { url: url, blob: blob || prev.blob });
       return;
     }
-    if (root.coverThumbCache.size >= COVER_THUMB_CACHE_MAX) {
+    if (root.coverThumbCache.size >= maxCoverEntries) {
       var oldestKey = root.coverThumbCache.keys().next().value;
       var oldestVal = root.coverThumbCache.get(oldestKey);
       root.coverThumbCache.delete(oldestKey);
@@ -499,10 +500,11 @@
       if (songMeta) entry.meta = songMeta;
       store.put(entry);
 
+      var maxLyricsEntries = Number(root.LYRICS_CACHE_MAX) || LYRICS_CACHE_MAX;
       var countReq = store.count();
       countReq.onsuccess = function () {
         var total = countReq.result || 0;
-        if (total <= LYRICS_CACHE_MAX) return;
+        if (total <= maxLyricsEntries) return;
         var entries = [];
         var cursorReq = store.openCursor();
         cursorReq.onsuccess = function (ev) {
@@ -510,9 +512,9 @@
           if (cursor) {
             entries.push({ key: cursor.key, ts: cursor.value ? (cursor.value.ts || 0) : 0 });
             cursor.continue();
-          } else if (entries.length > LYRICS_CACHE_MAX) {
+          } else if (entries.length > maxLyricsEntries) {
             entries.sort(function (a, b) { return a.ts - b.ts; });
-            var excess = entries.length - LYRICS_CACHE_MAX;
+            var excess = entries.length - maxLyricsEntries;
             for (var i = 0; i < excess; i++) store.delete(entries[i].key);
           }
         };
@@ -734,7 +736,10 @@
         });
       }
       if (canHydrateNativeCover && typeof root.ensureNativeHqCoverDataUrlForSong === 'function') {
-        root.ensureNativeHqCoverDataUrlForSong(song, { maxDim: 1024 }).then(function (hqDataUrl) {
+        var restoreHqMaxDim = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function')
+          ? (root.YMSPerf.getProfile().hqCoverMaxDim || 1024)
+          : 1024;
+        root.ensureNativeHqCoverDataUrlForSong(song, { maxDim: restoreHqMaxDim }).then(function (hqDataUrl) {
           if (root.playbackToken !== restoreToken || root.curIndex !== songIdx || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
           if (root.activeHqCoverBlobUrl && root.activeHqCoverBlobUrl.startsWith('blob:')) {
             try { URL.revokeObjectURL(root.activeHqCoverBlobUrl); } catch (e) {}

@@ -31,7 +31,7 @@
   <div class="alpha-float-bubble" id="alpha-bubble">A</div>
 
   <div class="app-container" id="app-container">
-        <canvas id="visualizer-canvas" class="visualizer-canvas" width="1062" height="372"></canvas>
+        <canvas id="visualizer-canvas" class="visualizer-canvas" width="360" height="124"></canvas>
 
     <!-- POLICY-COMPLIANT VISIBLE YOUTUBE EMBEDDED PLAYER DOCK -->
     <div id="yt-player-dock" class="yt-player-dock">
@@ -998,6 +998,17 @@
                 <button type="button" class="seg-btn" data-val="60" onclick="setSleepTimer('60')">60p</button>
                 <button type="button" class="seg-btn" data-val="eot" onclick="setSleepTimer('eot')">Hết bài</button>
               </div>
+
+              <button type="button" class="set-row tap" id="set-row-perf-mode" onclick="YMSSettings.openPerformanceModeSheet()">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="perf_mode">Hiệu năng thích ứng</div>
+                  <div id="set-perf-mode-sub" class="set-row-sub">Tự động tối ưu FPS, blur và RAM theo cấu hình máy</div>
+                </div>
+                <span class="set-row-value">
+                  <span id="set-perf-mode-val">Tự động</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
             </div>
 
             <div class="settings-section-label">Thông báo &amp; Phát nhạc</div>
@@ -1844,6 +1855,7 @@ window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
 
   <script defer src="./config/app.config.js"></script>
   <script defer src="./js/core-utils.js"></script>
+  <script defer src="./js/performance-adaptive.js"></script>
   <script defer src="./js/native-bridge.js"></script>
   <script defer src="./js/storage.js"></script>
   <script defer src="./js/metadata-parser.js"></script>

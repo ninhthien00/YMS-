@@ -277,7 +277,10 @@ async function fetchNativeCoverForSong(song, maxDim = 256) {
 }
 
 function pumpNativeCoverQueue() {
-  while (activeNativeCoverWorkers < MAX_NATIVE_COVER_WORKERS && nativeCoverTaskQueue.length > 0) {
+  const maxWorkers = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
+    ? (window.YMSPerf.getProfile().maxCoverWorkers || MAX_NATIVE_COVER_WORKERS)
+    : MAX_NATIVE_COVER_WORKERS;
+  while (activeNativeCoverWorkers < maxWorkers && nativeCoverTaskQueue.length > 0) {
     const job = nativeCoverTaskQueue.shift();
     if (!job || !job.song) continue;
     queuedNativeKeys.delete(job.trackKey);
@@ -355,7 +358,7 @@ function getCoverIntersectionObserver() {
         scheduleNativeCoverHydration(el._nativeSongRef, el, false);
       }
     });
-  }, { rootMargin: '260px 0px' });
+  }, { rootMargin: '200px 0px' });
   return window.coverObserver;
 }
 window.getCoverIntersectionObserver = getCoverIntersectionObserver;

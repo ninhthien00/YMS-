@@ -27,6 +27,46 @@ const vizFrontPts = Array.from({ length: VIZ_LIQUID_SEGMENTS + 1 }, () => ({ x: 
 const vizWavePts = Array.from({ length: 64 }, () => ({ x: 0, y: 0 }));
 const vizEchoPts = Array.from({ length: 64 }, () => ({ x: 0, y: 0 }));
 let lastVizIdleDrawTs = 0;
+let lastVizDrawTs = 0;
+let cachedSongListForEq = null;
+let cachedTabLyricsEl = null;
+
+const DEFAULT_VIZ_PERF = {
+  tier: 'high',
+  enabled: true,
+  allowComplex: true,
+  idleEnabled: true,
+  fps: 60,
+  dprCap: 2.25,
+  liquidSegments: VIZ_LIQUID_SEGMENTS,
+  barCount: 48,
+  wavePoints: 64
+};
+
+function getVizPerf() {
+  const perf = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
+    ? window.YMSPerf.getProfile()
+    : null;
+  if (!perf) return DEFAULT_VIZ_PERF;
+  return {
+    tier: perf.tier || 'high',
+    enabled: perf.visualizerEnabled !== false,
+    allowComplex: perf.visualizerAllowComplex !== false,
+    idleEnabled: perf.visualizerIdleEnabled !== false,
+    fps: Number(perf.visualizerFps) || 60,
+    dprCap: Number(perf.visualizerDprCap) || 2.25,
+    liquidSegments: Math.min(VIZ_LIQUID_SEGMENTS, Math.max(8, Number(perf.visualizerLiquidSegments) || VIZ_LIQUID_SEGMENTS)),
+    barCount: Math.min(48, Math.max(12, Number(perf.visualizerBarCount) || 48)),
+    wavePoints: Math.min(64, Math.max(16, Number(perf.visualizerWavePoints) || 64))
+  };
+}
+
+const vizToneCache = {
+  key: '',
+  p: [132, 126, 166],
+  s: [82, 102, 128],
+  hl: [152, 146, 186]
+};
 
 const vizGradCache = {
   liquidKey: '', grad1: null, grad2: null, grad3: null,
@@ -67,14 +107,17 @@ function isYouTubePlaybackActiveSafe() {
 
 function isVisualizerPlaybackActive() {
   const isYtPlaying = isYouTubePlaybackActiveSafe();
-  const isLocalPlaying = !!(audio && !audio.paused && analyser && dataArray);
+  const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
   return isLocalPlaying || isYtPlaying;
 }
 
 function shouldRunVisualizer() {
-  if (!canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab')) return false;
+  const vp = getVizPerf();
+  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab')) return false;
+  if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) return false;
   if (isVisualizerPlaybackActive()) return true;
-  return visualizerStyle === 'liquid' || fluidState.activityMix >= 0.01;
+  if (vp.idleEnabled && visualizerStyle === 'liquid') return true;
+  return fluidState.activityMix >= 0.01;
 }
 
 function stopVisualizerLoop(clearCanvas = false) {
@@ -83,6 +126,7 @@ function stopVisualizerLoop(clearCanvas = false) {
     vizRafId = null;
   }
   visualizerRunning = false;
+  lastVizDrawTs = 0;
   if (clearCanvas && canvasCtx) {
     canvasCtx.clearRect(0, 0, vizCssWidth, vizCssHeight);
   }
@@ -90,7 +134,8 @@ function stopVisualizerLoop(clearCanvas = false) {
 
 function resizeCanvas() {
   if (!canvas || !canvasCtx) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const vp = getVizPerf();
+  const dpr = Math.min(window.devicePixelRatio || 1, vp.dprCap);
   vizCssWidth = window.innerWidth;
   vizCssHeight = 124;
   const nextW = Math.floor(vizCssWidth * dpr);
@@ -105,10 +150,13 @@ function resizeCanvas() {
     vizGradCache.waveKey = '';
   }
   canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  canvasCtx.imageSmoothingEnabled = true;
-  canvasCtx.imageSmoothingQuality = 'high';
+  canvasCtx.imageSmoothingEnabled = vp.tier !== 'low';
+  if ('imageSmoothingQuality' in canvasCtx) {
+    canvasCtx.imageSmoothingQuality = vp.tier === 'high' ? 'high' : (vp.tier === 'medium' ? 'medium' : 'low');
+  }
 
-  if (document.getElementById('tab-lyrics')?.classList.contains('active') && typeof resumeAutoScroll === 'function') {
+  if (!cachedTabLyricsEl) cachedTabLyricsEl = document.getElementById('tab-lyrics');
+  if (cachedTabLyricsEl?.classList.contains('active') && typeof resumeAutoScroll === 'function') {
     resumeAutoScroll(true);
   }
   if (typeof updateYouTubeDockGeometry === 'function') updateYouTubeDockGeometry();
@@ -168,6 +216,7 @@ function startVisualizerLoop() {
   visualizerRunning = true;
   lastVizTs = performance.now();
   lastVizIdleDrawTs = 0;
+  lastVizDrawTs = 0;
   vizRafId = requestAnimationFrame(drawVisualizer);
 }
 
@@ -222,6 +271,20 @@ function toModernMutedTone(rgb, role = 'primary') {
   ];
 }
 
+function getCachedMutedTones() {
+  const isLight = document.body.classList.contains('theme-light') ? 1 : 0;
+  const cp = fluidState.curPrimary;
+  const cs = fluidState.curSecondary;
+  const key = `${isLight}:${Math.round(cp[0])},${Math.round(cp[1])},${Math.round(cp[2])}:${Math.round(cs[0])},${Math.round(cs[1])},${Math.round(cs[2])}`;
+  if (vizToneCache.key !== key) {
+    vizToneCache.key = key;
+    vizToneCache.p = toModernMutedTone(cp, 'primary');
+    vizToneCache.s = toModernMutedTone(cs, 'secondary');
+    vizToneCache.hl = toModernMutedTone(cp, 'crest');
+  }
+  return vizToneCache;
+}
+
 function drawSmoothLiquidCurve(ctx, points, bottomY, count = points.length) {
   if (count < 2) return;
   ctx.beginPath();
@@ -254,36 +317,48 @@ function strokeSmoothLiquidCrest(ctx, points, count = points.length) {
 
 function drawVisualizer(now) {
   vizRafId = null;
-  if (!canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab')) {
+  const vp = getVizPerf();
+  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab')) {
+    stopVisualizerLoop(true);
+    return;
+  }
+  if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) {
     stopVisualizerLoop(true);
     return;
   }
 
   const isYtPlaying = isYouTubePlaybackActiveSafe();
-  const isLocalPlaying = !!(audio && !audio.paused && analyser && dataArray);
+  const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
   const isPlaying = isLocalPlaying || isYtPlaying;
 
-  if (!isPlaying && visualizerStyle !== 'liquid' && fluidState.activityMix < 0.01) {
+  if (!isPlaying && !(vp.idleEnabled && visualizerStyle === 'liquid') && fluidState.activityMix < 0.01) {
     stopVisualizerLoop(true);
     return;
   }
 
   const frameNow = now || performance.now();
-  if (!isPlaying && visualizerStyle === 'liquid' && fluidState.activityMix < 0.02) {
-    if (lastVizIdleDrawTs && (frameNow - lastVizIdleDrawTs) < 32) {
+  const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.9;
+  if (!isPlaying && vp.idleEnabled && visualizerStyle === 'liquid' && fluidState.activityMix < 0.02) {
+    const idleGap = Math.max(32, minFrameMs);
+    if (lastVizIdleDrawTs && (frameNow - lastVizIdleDrawTs) < idleGap) {
       visualizerRunning = true;
       vizRafId = requestAnimationFrame(drawVisualizer);
       return;
     }
     lastVizIdleDrawTs = frameNow;
+  } else if (minFrameMs > 0 && lastVizDrawTs && (frameNow - lastVizDrawTs) < minFrameMs) {
+    visualizerRunning = true;
+    vizRafId = requestAnimationFrame(drawVisualizer);
+    return;
   } else {
     lastVizIdleDrawTs = frameNow;
   }
+  lastVizDrawTs = frameNow;
 
   visualizerRunning = true;
   vizRafId = requestAnimationFrame(drawVisualizer);
 
-  const dt = Math.min(0.05, Math.max(0.001, (frameNow - lastVizTs) / 1000));
+  const dt = Math.min(0.08, Math.max(0.001, (frameNow - lastVizTs) / 1000));
   lastVizTs = frameNow;
 
   const W = vizCssWidth;
@@ -320,7 +395,7 @@ function drawVisualizer(now) {
 
   const shapedBass = Math.pow(rawBass, 1.38);
   const targetActivity = isPlaying ? 1 : 0;
-  const actRate = isPlaying ? 7.5 : 3.2;
+  const actRate = isPlaying ? 7.5 : (vp.idleEnabled ? 3.2 : 5.5);
   fluidState.activityMix += (targetActivity - fluidState.activityMix) * (1 - Math.exp(-dt * actRate));
 
   const bassRate = shapedBass > fluidState.smoothBass ? 18.0 : 6.5;
@@ -342,9 +417,10 @@ function drawVisualizer(now) {
     fluidState.curPrimary[c] += (tp[c] - fluidState.curPrimary[c]) * cLerp;
     fluidState.curSecondary[c] += (ts[c] - fluidState.curSecondary[c]) * cLerp;
   }
-  const [pR, pG, pB] = toModernMutedTone(fluidState.curPrimary, 'primary');
-  const [sR, sG, sB] = toModernMutedTone(fluidState.curSecondary, 'secondary');
-  const [hlR, hlG, hlB] = toModernMutedTone(fluidState.curPrimary, 'crest');
+  const tones = getCachedMutedTones();
+  const [pR, pG, pB] = tones.p;
+  const [sR, sG, sB] = tones.s;
+  const [hlR, hlG, hlB] = tones.hl;
 
   if (visualizerStyle === 'liquid') {
     const act = fluidState.activityMix;
@@ -358,7 +434,7 @@ function drawVisualizer(now) {
     fluidState.phase2 -= dt * 1.65 * (0.3 + act * (0.7 + mid * 1.6));
     fluidState.phase3 += dt * 2.35 * (0.25 + act * (0.75 + treb * 2.2));
 
-    const segments = VIZ_LIQUID_SEGMENTS;
+    const segments = vp.liquidSegments;
     const stepX = W / segments;
     const baseElevation = H * (0.20 + (1 - act) * 0.02 + bass * 0.28 + kick * 0.08);
     const idleBreath = Math.sin(fluidState.phase1 * 0.85) * 3.5 * (1 - act * 0.65);
@@ -451,7 +527,7 @@ function drawVisualizer(now) {
     strokeSmoothLiquidCrest(canvasCtx, vizFrontPts, segments + 1);
 
   } else if (visualizerStyle === 'bars') {
-    const barCount = Math.min(48, vizLen);
+    const barCount = Math.min(vp.barCount, vizLen);
     if (barCount <= 0) return;
     const totalGap = (barCount - 1) * 3.5;
     const barWidth = Math.max(2.5, (W - totalGap - 18) / barCount);
@@ -469,23 +545,24 @@ function drawVisualizer(now) {
     }
     canvasCtx.fillStyle = vizGradCache.barGrad;
 
+    const r = Math.min(barWidth * 0.5, 4);
+    const useRoundRect = vp.tier !== 'low' && typeof canvasCtx.roundRect === 'function';
     for (let i = 0; i < barCount; i++) {
       const targetVal = isPlaying ? (vizData[i] / 255) : 0;
       fluidState.smoothBars[i] += (targetVal - fluidState.smoothBars[i]) * barEase;
       const barHeight = Math.max(3, fluidState.smoothBars[i] * H * 0.74 * fluidState.activityMix);
       const x = startX + i * (barWidth + 3.5);
       const y = H - barHeight;
-      const r = Math.min(barWidth * 0.5, 4);
-      canvasCtx.beginPath();
-      if (typeof canvasCtx.roundRect === 'function') {
+      if (useRoundRect) {
+        canvasCtx.beginPath();
         canvasCtx.roundRect(x, y, barWidth, barHeight, [r, r, 0, 0]);
+        canvasCtx.fill();
       } else {
-        canvasCtx.rect(x, y, barWidth, barHeight);
+        canvasCtx.fillRect(x, y, barWidth, barHeight);
       }
-      canvasCtx.fill();
     }
   } else if (visualizerStyle === 'waveform') {
-    const sliceCount = Math.min(64, vizLen);
+    const sliceCount = Math.min(vp.wavePoints, vizLen);
     if (sliceCount < 2) return;
     for (let i = 0; i < sliceCount; i++) {
       const x = (i / (sliceCount - 1)) * W;
@@ -522,10 +599,16 @@ function drawVisualizer(now) {
 }
 
 function updateEqState(isPlaying) {
-  document.querySelectorAll('.eq-wave').forEach((eq) => {
+  if (!cachedSongListForEq || !cachedSongListForEq.isConnected) {
+    cachedSongListForEq = document.getElementById('song-list');
+  }
+  const scope = cachedSongListForEq || document;
+  const eqs = scope.querySelectorAll('.eq-wave');
+  for (let i = 0; i < eqs.length; i++) {
+    const eq = eqs[i];
     const sid = Number(eq.dataset.songId);
     eq.classList.toggle('playing', sid === curIndex && isPlaying);
-  });
+  }
 }
 
 function initVisualizer() {
@@ -539,4 +622,8 @@ function initVisualizer() {
   if (shouldRunVisualizer()) startVisualizerLoop();
 }
 window.initVisualizer = initVisualizer;
+window.resizeCanvas = resizeCanvas;
+window.shouldRunVisualizer = shouldRunVisualizer;
+window.startVisualizerLoop = startVisualizerLoop;
+window.stopVisualizerLoop = stopVisualizerLoop;
 window.artworkPalette = artworkPalette;
