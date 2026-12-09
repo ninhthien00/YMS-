@@ -9,9 +9,16 @@
   "theme_color": "#0b090e",
   "icons": [
     {
-      "src": "./icons/yms-logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
+      "src": "./icons/yms-logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/yms-logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
