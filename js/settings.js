@@ -195,7 +195,6 @@ var YMSSettings = (() => {
     { id: 'sys-pip', group: 'system', rowId: 'set-row-syspip', vi: 'Android System PiP', en: 'Android System PiP', toggleId: 'toggle-fpip-system-pip', keywords: 'pip picture in picture thu nho android' },
     { id: 'sys-perms', group: 'system', rowId: 'fpip-permission-setup', vi: 'Quyền ứng dụng, Overlay & Pin (ColorOS)', en: 'App Permissions, Overlay & Battery', sub: 'Quyền', keywords: 'quyen permission overlay pin battery background coloros oneplus app info' },
     { id: 'backup', group: 'system', rowId: 'set-row-backup', vi: 'Sao lưu & Khôi phục dữ liệu JSON', en: 'Backup & Restore JSON', sub: 'Dữ liệu', keywords: 'sao luu backup restore json xuat nhap du lieu' },
-    { id: 'export-html', group: 'system', rowId: 'set-row-export-html', vi: 'Xuất tệp HTML YMS', en: 'Export YMS HTML', sub: 'Dữ liệu', keywords: 'xuat html export file' },
     { id: 'clear-all', group: 'system', rowId: 'set-row-clear-all', vi: 'Xóa dữ liệu & Đặt lại ứng dụng', en: 'Clear All Data & Reset', sub: 'Dữ liệu', keywords: 'xoa du lieu dat lai clear reset' },
     { id: 'wv-bridge', group: 'system', rowId: 'set-row-wv-bridge', vi: 'Trạng thái WebView Bridge & Phiên bản', en: 'WebView Bridge & App Version', sub: 'Hệ thống', keywords: 'webview bridge phien ban version api' }
   ];

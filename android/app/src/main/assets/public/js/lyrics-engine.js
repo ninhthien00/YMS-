@@ -1,8 +1,10 @@
 /* ==========================================================================
-   YMS LRC Parser, Multi-Source Lyrics Fetcher, Auto-Translate & 120Hz Engine
-   - Parses synced LRC, enhanced word-level timestamps, [offset], & plain text
-   - Dual-key IndexedDB cache + memory-safe AbortController & TTL miss cache
-   - Deferred DOM & touch scroll setup initialized explicitly via initLyricsEngine()
+   YMS Physics-Based Lyrics Engine (Virtual Transform Stack & 60FPS WebView)
+   - Zero native scrolling (no scrollTop / scrollIntoView / container translate)
+   - Per-line position:absolute + transform: translate3d(0, Y, 0)
+   - Staggered wave propagation, asymmetric focus lead & critically damped tail
+   - Dynamic Y-accumulation via ResizeObserver + metrics[] cache
+   - Optional Word-by-Word real-timestamp karaoke synchronization
    ========================================================================== */
 'use strict';
 
@@ -10,39 +12,45 @@ const LYRICS_MISS_CACHE_MAX = 60;
 const LYRICS_MISS_TTL_MS = 10 * 60 * 1000;
 const lyricsMissCache = new Map();
 let inFlightTranslationGuard = null;
-let peekAnimRafId = null;
+let peekGhostTimer = null;
 
 let cachedLrcCards = [];
 let cachedActiveWordSpans = [];
-let cachedActiveLineSweepEl = null;
 
-const lrcScroll = {
-  targetY: 0,
-  currentY: 0,
-  velocityY: 0,
-  vpHeight: 0,
-  maxScrollY: 0,
-  isDragging: false,
-  userInteracting: false,
-  startTouchY: 0,
-  startOffsetY: 0,
-  lastTouchY: 0,
-  lastTouchTime: 0,
-  resumeTimer: null,
+if (typeof window.isWordSyncEnabled !== 'boolean') {
+  const savedWordSync = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_word_sync', 'true') : 'true';
+  window.isWordSyncEnabled = savedWordSync !== 'false';
+}
+
+const lrcStack = {
   viewport: null,
   track: null,
-  pill: null
+  pill: null,
+  vpHeight: 0,
+  lineGap: 14,
+  metrics: [],
+  positions: [],
+  animState: [],
+  metricsDirty: true,
+  isScrubbing: false,
+  userInteracting: false,
+  manualOffsetY: 0,
+  startManualOffsetY: 0,
+  startClientY: 0,
+  activePointerId: null,
+  scrubMoved: false,
+  scrubRafId: null,
+  resumeTimer: null,
+  resizeObserver: null,
+  cleanupBound: false
 };
 
 let lastActiveLrcIdx = -1;
 let lastActiveLrcSwitchMs = 0;
-let lastStyledActiveIdx = -1;
 let lastRenderedWordIdx = -1;
 let lastRenderedWordPct = -1;
-let lastRenderedLineSweepPct = -1;
 let lyricsViewSyncDirty = false;
 let playbackSyncRafId = null;
-let lastFrameTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
 function parseTimeTag(minStr, secStr, hourStr = null) {
   const mins = parseInt(minStr, 10);
@@ -171,7 +179,7 @@ function createTimedAbortSignal(parentCtrl, timeoutMs = 9000) {
 function setPeekLyricState(txt, nextTxt = '') {
   const el = document.getElementById('hv-lyric-peek-text');
   const nextEl = document.getElementById('hv-lyric-peek-next');
-  const box = document.getElementById('hv-lyric-peek');
+  const ghostEl = document.getElementById('hv-lyric-peek-ghost');
   const curStr = String(txt || '');
   const nxtStr = String(nextTxt || '');
 
@@ -180,27 +188,43 @@ function setPeekLyricState(txt, nextTxt = '') {
     nextEl.style.display = nxtStr ? '' : 'none';
   }
   if (!el) return;
-  if (el.textContent === curStr) return;
+  const prevStr = el.textContent || '';
+  if (prevStr === curStr) return;
   el.textContent = curStr;
 
   const inSystemPip = document.body.classList.contains('yms-in-pip');
   const tabPlayer = document.getElementById('tab-player');
-  const isHalfVinylVisible = inSystemPip || (!document.hidden && tabPlayer && tabPlayer.classList.contains('active') && tabPlayer.classList.contains('layout-half-vinyl'));
-  if (!isHalfVinylVisible) return;
+  const isHalfVinylVisible = !inSystemPip && !document.hidden && tabPlayer && tabPlayer.classList.contains('active') && tabPlayer.classList.contains('layout-half-vinyl');
+  if (!inSystemPip && !isHalfVinylVisible) return;
+
+  if (peekGhostTimer !== null) {
+    clearTimeout(peekGhostTimer);
+    peekGhostTimer = null;
+  }
 
   el.classList.remove('lyric-enter');
   if (nextEl) nextEl.classList.remove('lyric-enter');
-  if (box) box.classList.remove('line-pulse');
-  if (peekAnimRafId !== null) {
-    cancelAnimationFrame(peekAnimRafId);
-    peekAnimRafId = null;
+  if (ghostEl) {
+    ghostEl.classList.remove('lyric-leave');
+    if (isHalfVinylVisible && prevStr && prevStr !== curStr) {
+      ghostEl.textContent = prevStr;
+    } else {
+      ghostEl.textContent = '';
+    }
   }
-  peekAnimRafId = requestAnimationFrame(() => {
-    peekAnimRafId = null;
-    el.classList.add('lyric-enter');
-    if (nextEl && nxtStr) nextEl.classList.add('lyric-enter');
-    if (box) box.classList.add('line-pulse');
-  });
+
+  void el.offsetWidth;
+
+  el.classList.add('lyric-enter');
+  if (nextEl && nxtStr) nextEl.classList.add('lyric-enter');
+  if (ghostEl && isHalfVinylVisible && ghostEl.textContent) {
+    ghostEl.classList.add('lyric-leave');
+    peekGhostTimer = setTimeout(() => {
+      peekGhostTimer = null;
+      ghostEl.classList.remove('lyric-leave');
+      ghostEl.textContent = '';
+    }, 540);
+  }
 }
 
 function setPeekLyricText(txt) {
@@ -220,9 +244,11 @@ async function fetchLyrics(song, targetToken = playbackToken) {
   }
   inFlightTranslationGuard = null;
 
+  resetLyricScrollController();
+
   const trackMain = document.getElementById('lyrics-track');
   if (trackMain) {
-    trackMain.innerHTML = '<div class="lrc-line-card active"><div class="lrc-line">Đang tải lời bài hát...</div></div>';
+    trackMain.innerHTML = '<div class="lrc-line-card lyric-line active" style="transform:translate3d(0,37%,0);top:37%;opacity:1;"><div class="lrc-line">Đang tải lời bài hát...</div></div>';
   }
   setPeekLyricState('Đang tải lời bài hát...', '');
   window.lrcData = [];
@@ -230,12 +256,9 @@ async function fetchLyrics(song, targetToken = playbackToken) {
   window.ymsLyricsOwnerToken = activeToken;
   cachedLrcCards = [];
   cachedActiveWordSpans = [];
-  cachedActiveLineSweepEl = null;
   lastActiveLrcIdx = -1;
   lastActiveLrcSwitchMs = 0;
-  lastStyledActiveIdx = -1;
   lyricsViewSyncDirty = false;
-  resetLyricScrollController();
   if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
     window.YMSFloatingPiP.notifyLyricsStateChanged('loading');
   }
@@ -365,7 +388,8 @@ function setAutoTranslate(enabled) {
       const sub = cachedLrcCards[i] ? cachedLrcCards[i].querySelector('.lrc-sub-trans') : null;
       if (sub) sub.classList.remove('visible');
     }
-    requestAnimationFrame(() => resumeAutoScroll(false));
+    lrcStack.metricsDirty = true;
+    requestAnimationFrame(() => reflowVirtualStack(true));
   }
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
   vibrate();
@@ -382,6 +406,7 @@ function applyTranslatedDom(idx, text) {
     if (sub) {
       if (sub.textContent !== text) sub.textContent = text;
       sub.classList.add('visible');
+      lrcStack.metricsDirty = true;
     }
   }
 }
@@ -454,8 +479,11 @@ async function translateLyricsToVietnamese(targetToken = playbackToken) {
     if (updatedAny && songKey && activeToken === playbackToken) {
       saveCachedLyricsToDB(songKey, lrcData, activeLocal ? { title: activeLocal.title, artist: activeLocal.artist } : null);
     }
-    if ((updatedAny || showedCachedSub) && activeToken === playbackToken && document.getElementById('tab-lyrics')?.classList.contains('active')) {
-      requestAnimationFrame(() => resumeAutoScroll(false));
+    if ((updatedAny || showedCachedSub) && activeToken === playbackToken) {
+      lrcStack.metricsDirty = true;
+      if (document.getElementById('tab-lyrics')?.classList.contains('active')) {
+        requestAnimationFrame(() => reflowVirtualStack(true));
+      }
     }
   } finally {
     if (inFlightTranslationGuard === guardKey) inFlightTranslationGuard = null;
@@ -464,7 +492,7 @@ async function translateLyricsToVietnamese(targetToken = playbackToken) {
 }
 
 /* ==========================================
-   RENDER & WORD-BY-WORD KARAOKE VIEW
+   RENDER & OPTIONAL WORD-BY-WORD SYNC
    ========================================== */
 function buildWordKaraokeHtml(words) {
   return words.map((w, wi) => {
@@ -483,6 +511,27 @@ function isInstrumentalLyricText(txt) {
   return !t || /^[♪♫•·\.\-~\s]+$/.test(t);
 }
 
+function updateWordSyncButtonsUI() {
+  const cb = document.getElementById('toggle-word-sync');
+  if (cb) cb.checked = !!window.isWordSyncEnabled;
+}
+
+function toggleWordByWordSync(enabled) {
+  window.isWordSyncEnabled = !!enabled;
+  if (typeof safeSetStorage === 'function') {
+    safeSetStorage('yms_word_sync', window.isWordSyncEnabled);
+  }
+  updateWordSyncButtonsUI();
+  if (Array.isArray(window.lrcData) && window.lrcData.length > 0) {
+    renderLyricsView(window.lrcData, playbackToken);
+  }
+  if (typeof showToast === 'function') {
+    showToast(window.isWordSyncEnabled ? 'Đã bật đồng bộ từng từ (Word-by-Word)' : 'Đã chuyển sang đồng bộ theo câu');
+  }
+  if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
+  if (typeof vibrate === 'function') vibrate();
+}
+
 function renderLyricsView(data, activeToken = playbackToken) {
   if (activeToken !== playbackToken) return;
   window.ymsLyricsOwnerToken = activeToken;
@@ -492,35 +541,38 @@ function renderLyricsView(data, activeToken = playbackToken) {
   }
   const trackMain = document.getElementById('lyrics-track');
   if (!trackMain) return;
+
+  initLyricScrollController();
+  resetLyricScrollController();
   trackMain.innerHTML = '';
   cachedLrcCards = [];
   cachedActiveWordSpans = [];
-  cachedActiveLineSweepEl = null;
+  lrcStack.metrics = [];
+  lrcStack.positions = [];
+  lrcStack.animState = [];
+  lrcStack.metricsDirty = true;
   lastActiveLrcIdx = -1;
   lastActiveLrcSwitchMs = 0;
-  lastStyledActiveIdx = -1;
+  lastRenderedWordIdx = -1;
+  lastRenderedWordPct = -1;
   lyricsViewSyncDirty = false;
 
   if (!data || !data.length) {
     const msg = navigator.onLine ? 'Không tìm thấy lời cho bài hát này' : 'Ngoại tuyến — Chưa có lời được lưu sẵn';
-    trackMain.innerHTML = `<div class="lrc-line-card active"><div class="lrc-line">${msg}</div></div>`;
+    trackMain.innerHTML = `<div class="lrc-line-card lyric-line active" style="transform:translate3d(0,0,0);top:37%;opacity:1;"><div class="lrc-line">${msg}</div></div>`;
     setPeekLyricState(msg, '');
     return;
   }
 
   setPeekLyricState(data[0].text, data[1]?.text || '');
 
+  const allowWordMode = !!window.isWordSyncEnabled;
   const vFrag = document.createDocumentFragment();
   data.forEach((item, i) => {
     const card = document.createElement('div');
-    let initCls = 'lrc-line-card';
-    if (i === 0) initCls += ' active';
-    else if (i === 1) initCls += ' is-next';
-    else if (i === 2) initCls += ' is-near-next';
-    else if (i > 8) initCls += ' is-far';
-    card.className = initCls;
+    card.className = i === 0 ? 'lrc-line-card lyric-line active' : 'lrc-line-card lyric-line';
 
-    const hasWords = !!(item.words && item.words.length > 0);
+    const hasWords = allowWordMode && Array.isArray(item.words) && item.words.length > 0;
     const isInterlude = !hasWords && isInstrumentalLyricText(item.text);
     const lineHtml = hasWords
       ? buildWordKaraokeHtml(item.words)
@@ -529,10 +581,11 @@ function renderLyricsView(data, activeToken = playbackToken) {
           : escapeHtml(item.text));
 
     card.innerHTML = `
-      <div class="lrc-line${!hasWords && !isInterlude ? ' has-line-sweep' : ''}">${lineHtml}</div>
+      <div class="lrc-line">${lineHtml}</div>
       <div class="lrc-sub-trans ${item.translatedText && isTranslationEnabled ? 'visible' : ''}">${escapeHtml(item.translatedText || '')}</div>
     `;
     card.onclick = () => {
+      if (lrcStack.scrubMoved) return;
       const dur = getActivePlaybackDuration();
       if (dur > 0) {
         const seekTarget = isFinite(item.time) ? item.time + lrcOffset : 0;
@@ -546,205 +599,540 @@ function renderLyricsView(data, activeToken = playbackToken) {
     vFrag.appendChild(card);
   });
   trackMain.appendChild(vFrag);
-  lastStyledActiveIdx = 0;
+  lrcStack.metricsDirty = true;
 
-  requestAnimationFrame(() => {
-    if (activeToken !== playbackToken) return;
+  if (lrcStack.viewport && lrcStack.viewport.clientHeight > 0) {
+    syncLyricsRealTime(true);
+    if (isTranslationEnabled) translateLyricsToVietnamese(activeToken);
+  } else {
+    syncLyricsRealTime(true);
     requestAnimationFrame(() => {
       if (activeToken !== playbackToken) return;
-      syncLyricsRealTime(true);
       if (isTranslationEnabled) translateLyricsToVietnamese(activeToken);
     });
-  });
+  }
 }
 
 /* ============================================================
-   SINGLE-COORDINATE 120HZ GPU LYRIC ENGINE
+   VIRTUAL TRANSFORM STACK: DYNAMIC Y-ACCUMULATION & PHYSICS
    ============================================================ */
-function refreshLyricViewportMetrics() {
-  if (!lrcScroll.viewport || !lrcScroll.track) return 0;
-  const vpH = lrcScroll.viewport.clientHeight;
-  if (vpH > 0) {
-    lrcScroll.vpHeight = vpH;
-    lrcScroll.maxScrollY = Math.max(0, lrcScroll.track.scrollHeight - vpH);
+function computeLineGap() {
+  const fz = (typeof window.currentFontSize === 'number' && isFinite(window.currentFontSize)) ? window.currentFontSize : 20;
+  return Math.round(Math.max(12, Math.min(22, fz * 0.72)));
+}
+
+function measureLyricMetrics() {
+  const vp = lrcStack.viewport || document.getElementById('lyrics-view');
+  if (!vp) return false;
+  const vpH = vp.clientHeight;
+  const len = cachedLrcCards.length;
+  if (vpH <= 0 || len === 0) return false;
+
+  lrcStack.vpHeight = vpH;
+  lrcStack.lineGap = computeLineGap();
+
+  // Single batched DOM read pass (zero interleaved writes)
+  const nextMetrics = new Array(len);
+  for (let i = 0; i < len; i++) {
+    const h = cachedLrcCards[i].offsetHeight;
+    nextMetrics[i] = { height: h > 0 ? h : 44 };
   }
-  return lrcScroll.vpHeight;
+  lrcStack.metrics = nextMetrics;
+  lrcStack.metricsDirty = false;
+  return true;
 }
 
-function getMaxLyricScrollY() {
-  if (!lrcScroll.viewport || !lrcScroll.track) return 0;
-  if (lrcScroll.vpHeight === 0) refreshLyricViewportMetrics();
-  return lrcScroll.maxScrollY;
+function computePositionsForAnchor(anchorIdx) {
+  const len = cachedLrcCards.length;
+  if (!len || lrcStack.vpHeight <= 0 || lrcStack.metrics.length !== len) return false;
+
+  const safeIdx = Math.max(0, Math.min(len - 1, anchorIdx));
+  const gap = lrcStack.lineGap;
+  const metrics = lrcStack.metrics;
+  const positions = lrcStack.positions.length === len ? lrcStack.positions : new Array(len);
+
+  // Anchor at 37% of viewport height
+  positions[safeIdx] = Math.round(lrcStack.vpHeight * 0.37);
+
+  // Accumulate downward: prevY + prevHeight + lineGap
+  for (let i = safeIdx + 1; i < len; i++) {
+    positions[i] = positions[i - 1] + metrics[i - 1].height + gap;
+  }
+
+  // Accumulate upward: nextY - currentHeight - lineGap
+  for (let i = safeIdx - 1; i >= 0; i--) {
+    positions[i] = positions[i + 1] - metrics[i].height - gap;
+  }
+
+  lrcStack.positions = positions;
+  return true;
 }
 
-function initLyricScrollController() {
-  lrcScroll.viewport = document.getElementById('lyrics-view');
-  lrcScroll.track = document.getElementById('lyrics-track');
-  lrcScroll.pill = document.getElementById('btn-resync-lyrics');
-  const vp = lrcScroll.viewport;
-  if (!vp || vp.dataset.lrcScrollBound === '1') return;
-  vp.dataset.lrcScrollBound = '1';
+function getFocusVisualProfile(absDist) {
+  switch (absDist) {
+    case 0: return { opacity: 1, blur: 0 };
+    case 1: return { opacity: 0.56, blur: 0.6 };
+    case 2: return { opacity: 0.34, blur: 1.4 };
+    case 3: return { opacity: 0.22, blur: 2.2 };
+    case 4: return { opacity: 0.15, blur: 2.9 };
+    case 5: return { opacity: 0.11, blur: 3.5 };
+    case 6: return { opacity: 0.08, blur: 4.0 };
+    default: return { opacity: 0.06, blur: 0 };
+  }
+}
 
-  const enterManualMode = () => {
-    refreshLyricViewportMetrics();
-    lrcScroll.userInteracting = true;
-    vp.classList.add('is-user-scrolling');
-    if (lrcScroll.pill) lrcScroll.pill.classList.add('visible');
-    if (lrcScroll.resumeTimer) clearTimeout(lrcScroll.resumeTimer);
-  };
+/* Exact analytical sampler for cubic-bezier(0.16, 1, 0.3, 1) without forced DOM reads */
+function sampleFluidEaseOut(progress) {
+  if (progress <= 0) return 0;
+  if (progress >= 1) return 1;
+  // Solve x(u) = 3*(1-u)^2*u*0.16 + 3*(1-u)*u^2*0.30 + u^3 = progress via Newton/bisection
+  let lo = 0;
+  let hi = 1;
+  let u = progress;
+  for (let iter = 0; iter < 8; iter++) {
+    const inv = 1 - u;
+    const x = 3 * inv * inv * u * 0.16 + 3 * inv * u * u * 0.30 + u * u * u;
+    if (Math.abs(x - progress) < 0.001) break;
+    if (x < progress) lo = u;
+    else hi = u;
+    u = (lo + hi) * 0.5;
+  }
+  const invU = 1 - u;
+  // P1y = 1.0, P2y = 1.0 -> y(u) = 1 - (1 - u)^3 (zero overshoot)
+  return 1 - invU * invU * invU;
+}
 
-  const scheduleAutoResume = () => {
-    if (lrcScroll.resumeTimer) clearTimeout(lrcScroll.resumeTimer);
-    lrcScroll.resumeTimer = setTimeout(() => resumeAutoScroll(false), 2600);
-  };
+function getCurrentAnalyticalY(idx, nowMs, fallbackY) {
+  const st = lrcStack.animState[idx];
+  if (!st) return fallbackY;
+  if (st.moveDur <= 0 || nowMs >= st.endMs) return st.targetY;
+  if (nowMs <= st.startMs + st.moveDelay) return st.startY;
+  const elapsed = nowMs - (st.startMs + st.moveDelay);
+  const p = sampleFluidEaseOut(elapsed / st.moveDur);
+  return st.startY + (st.targetY - st.startY) * p;
+}
 
-  vp.addEventListener('touchstart', (e) => {
-    if (!lrcData.length) return;
-    lrcScroll.isDragging = true;
-    lrcScroll.velocityY = 0;
-    lrcScroll.startTouchY = e.touches[0].clientY;
-    lrcScroll.lastTouchY = lrcScroll.startTouchY;
-    lrcScroll.lastTouchTime = performance.now();
-    lrcScroll.startOffsetY = lrcScroll.currentY;
-    enterManualMode();
-  }, { passive: true });
+function applyVirtualStackLayout(activeIdx, opts = {}) {
+  const vp = lrcStack.viewport;
+  const len = cachedLrcCards.length;
+  if (!vp || !len) return;
 
-  vp.addEventListener('touchmove', (e) => {
-    if (!lrcScroll.isDragging) return;
-    const now = performance.now();
-    const y = e.touches[0].clientY;
-    const dy = lrcScroll.startTouchY - y;
-    const dt = Math.max(1, now - lrcScroll.lastTouchTime);
-    lrcScroll.velocityY = ((lrcScroll.lastTouchY - y) / dt) * 16.6;
-    lrcScroll.lastTouchY = y;
-    lrcScroll.lastTouchTime = now;
+  if (lrcStack.metricsDirty || lrcStack.metrics.length !== len || lrcStack.vpHeight <= 0) {
+    if (!measureLyricMetrics()) return;
+  }
 
-    const maxY = getMaxLyricScrollY();
-    const raw = lrcScroll.startOffsetY + dy;
-    const clamped = raw < 0 ? raw * 0.28 : (raw > maxY ? maxY + (raw - maxY) * 0.28 : raw);
-    lrcScroll.currentY = clamped;
-    lrcScroll.targetY = clamped;
-    if (lrcScroll.track) {
-      lrcScroll.track.style.transform = `translate3d(0, ${-clamped.toFixed(2)}px, 0)`;
-    }
-  }, { passive: true });
+  const safeActive = Math.max(0, Math.min(len - 1, activeIdx));
+  if (!computePositionsForAnchor(safeActive)) return;
 
-  vp.addEventListener('touchend', () => {
-    if (!lrcScroll.isDragging) return;
-    lrcScroll.isDragging = false;
-    const maxY = getMaxLyricScrollY();
-    lrcScroll.targetY = Math.max(0, Math.min(maxY, lrcScroll.currentY + lrcScroll.velocityY * 8.5));
-    ensurePlaybackSyncLoop();
-    scheduleAutoResume();
-  }, { passive: true });
+  const instant = !!opts.instant;
+  const prevIdx = typeof opts.prevIdx === 'number' ? opts.prevIdx : -1;
+  const stepDelta = prevIdx >= 0 ? (safeActive - prevIdx) : 0;
+  const isFastSeek = !instant && (prevIdx < 0 || Math.abs(stepDelta) > 1);
 
-  vp.addEventListener('wheel', (e) => {
-    if (!lrcData.length) return;
-    enterManualMode();
-    const maxY = getMaxLyricScrollY();
-    lrcScroll.targetY = Math.max(0, Math.min(maxY, lrcScroll.targetY + e.deltaY));
-    ensurePlaybackSyncLoop();
-    scheduleAutoResume();
-  }, { passive: true });
+  const moveDurMs = instant ? 0 : (isFastSeek ? 380 : 800);
+  const opacityDurMs = instant ? 0 : (isFastSeek ? 280 : 430);
+  const blurDurMs = instant ? 0 : (isFastSeek ? 260 : 400);
 
-  if (typeof window !== 'undefined' && window.ResizeObserver) {
-    const ro = new ResizeObserver(() => {
-      refreshLyricViewportMetrics();
-      if (document.getElementById('tab-lyrics')?.classList.contains('active') && !lrcScroll.userInteracting) {
-        resumeAutoScroll(true);
+  vp.style.setProperty('--lrc-move-dur', `${isFastSeek ? 380 : 800}ms`);
+  vp.style.setProperty('--lrc-opacity-dur', `${isFastSeek ? 280 : 430}ms`);
+  vp.style.setProperty('--lrc-blur-dur', `${isFastSeek ? 260 : 400}ms`);
+
+  if (instant) {
+    vp.classList.add('is-instant-snap');
+  }
+
+  const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const vpH = lrcStack.vpHeight;
+  const positions = lrcStack.positions;
+  const metrics = lrcStack.metrics;
+  if (lrcStack.animState.length !== len) {
+    lrcStack.animState = new Array(len);
+  }
+
+  const STAGGER_STEP_MS = 54;
+  const STAGGER_MAX_MS = 680;
+
+  for (let i = 0; i < len; i++) {
+    const card = cachedLrcCards[i];
+    const y = positions[i];
+    const h = metrics[i].height;
+    const dist = i - safeActive;
+    const absDist = Math.abs(dist);
+    const inViewport = (y + h >= -160) && (y <= vpH + 160);
+    const withinBlurWindow = absDist <= 6;
+
+    const prevAnim = lrcStack.animState[i];
+    const currentY = getCurrentAnalyticalY(i, nowMs, y);
+    const isMovingInFlight = !!(prevAnim && prevAnim.moveDur > 0 && nowMs > (prevAnim.startMs + prevAnim.moveDelay) && nowMs < prevAnim.endMs);
+
+    let moveDelay = 0;
+    if (!instant && !isFastSeek) {
+      if (stepDelta === 1) {
+        // Focus transition pair (prevIdx & activeIdx) plus lines above initiate immediately.
+        // Trailing lines cascade smoothly at ~54ms per step up to ~680ms total propagation.
+        if (i !== safeActive && i !== prevIdx && dist >= 1) {
+          const d = dist - 1;
+          moveDelay = Math.min(STAGGER_MAX_MS, Math.max(0, (d + 1) * STAGGER_STEP_MS));
+        }
+      } else if (stepDelta === -1) {
+        if (i !== safeActive && i !== prevIdx && dist >= 2) {
+          const d = dist - 2;
+          moveDelay = Math.min(STAGGER_MAX_MS, Math.max(0, (d + 1) * STAGGER_STEP_MS));
+        }
       }
-    });
-    ro.observe(vp);
+      // Mid-animation continuity: avoid stalling a line already traveling on compositor
+      if (isMovingInFlight && moveDelay > 0) {
+        moveDelay = Math.min(moveDelay, Math.min(96, absDist * 18));
+      }
+    }
+
+    // Soft Focus Lead with gentle phase offset so active line blooms smoothly before landing
+    let opDelay = 0;
+    let blurDelay = 0;
+    if (!instant) {
+      if (isFastSeek) {
+        opDelay = (i === safeActive) ? 25 : 0;
+        blurDelay = (i === safeActive) ? 20 : 0;
+      } else if (i === safeActive) {
+        opDelay = 45;
+        blurDelay = 40;
+      } else if (i === prevIdx) {
+        opDelay = 0;
+        blurDelay = 20;
+      } else {
+        opDelay = Math.min(140, Math.round(moveDelay * 0.45));
+        blurDelay = Math.min(130, Math.round(moveDelay * 0.42));
+      }
+    }
+
+    lrcStack.animState[i] = {
+      startY: instant ? y : currentY,
+      targetY: y,
+      startMs: nowMs,
+      moveDelay,
+      moveDur: moveDurMs,
+      endMs: nowMs + moveDelay + moveDurMs
+    };
+
+    card.classList.toggle('active', dist === 0);
+    card.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
+    card.style.transitionDelay = `${moveDelay}ms, ${opDelay}ms, ${blurDelay}ms`;
+
+    if (!inViewport) {
+      card.style.visibility = 'hidden';
+      card.style.filter = 'none';
+      card.style.willChange = 'auto';
+    } else if (!withinBlurWindow) {
+      card.style.visibility = 'visible';
+      card.style.opacity = '0.07';
+      card.style.filter = 'none';
+      card.style.willChange = 'auto';
+    } else {
+      const prof = getFocusVisualProfile(absDist);
+      card.style.visibility = 'visible';
+      card.style.opacity = String(prof.opacity);
+      card.style.filter = prof.blur === 0 ? 'blur(0px)' : `blur(${prof.blur}px)`;
+      card.style.willChange = 'transform, opacity, filter';
+    }
+  }
+
+  if (instant) {
+    void vp.offsetHeight;
+    vp.classList.remove('is-instant-snap');
   }
 }
 
-function resetLyricScrollController() {
-  if (lrcScroll.resumeTimer) clearTimeout(lrcScroll.resumeTimer);
-  lrcScroll.isDragging = false;
-  lrcScroll.userInteracting = false;
-  lrcScroll.velocityY = 0;
-  lrcScroll.vpHeight = 0;
-  lrcScroll.maxScrollY = 0;
-  lrcScroll.targetY = 0;
-  lrcScroll.currentY = 0;
-  if (lrcScroll.viewport) lrcScroll.viewport.classList.remove('is-user-scrolling');
-  if (lrcScroll.track) lrcScroll.track.style.transform = 'translate3d(0, 0, 0)';
-  if (lrcScroll.pill) lrcScroll.pill.classList.remove('visible');
+function clampManualOffsetY(rawOffset, activeIdx) {
+  const len = cachedLrcCards.length;
+  if (!len || lrcStack.positions.length !== len) return 0;
+  const safeActive = Math.max(0, Math.min(len - 1, activeIdx));
+  const anchorY = lrcStack.positions[safeActive];
+  const minOffset = anchorY - lrcStack.positions[len - 1];
+  const maxOffset = anchorY - lrcStack.positions[0];
+  if (rawOffset < minOffset) return minOffset + (rawOffset - minOffset) * 0.25;
+  if (rawOffset > maxOffset) return maxOffset + (rawOffset - maxOffset) * 0.25;
+  return rawOffset;
 }
 
-function computeCenteredTargetY(activeCard) {
-  if (!lrcScroll.viewport || !activeCard) return 0;
-  const vpH = refreshLyricViewportMetrics();
-  if (vpH === 0) return 0;
-  const maxY = lrcScroll.maxScrollY;
-  const rawTarget = activeCard.offsetTop - (vpH * 0.45) + (activeCard.offsetHeight * 0.5);
-  return Math.max(0, Math.min(maxY, rawTarget));
+function hardClampManualOffsetY(rawOffset, activeIdx) {
+  const len = cachedLrcCards.length;
+  if (!len || lrcStack.positions.length !== len) return 0;
+  const safeActive = Math.max(0, Math.min(len - 1, activeIdx));
+  const anchorY = lrcStack.positions[safeActive];
+  const minOffset = anchorY - lrcStack.positions[len - 1];
+  const maxOffset = anchorY - lrcStack.positions[0];
+  return Math.max(minOffset, Math.min(maxOffset, rawOffset));
 }
 
-function resumeAutoScroll(instant = false) {
-  if (!lrcScroll.viewport || !lrcScroll.track) return;
-  if (lrcScroll.resumeTimer) clearTimeout(lrcScroll.resumeTimer);
-  lrcScroll.isDragging = false;
-  lrcScroll.userInteracting = false;
-  lrcScroll.velocityY = 0;
-  lrcScroll.viewport.classList.remove('is-user-scrolling');
-  if (lrcScroll.pill) lrcScroll.pill.classList.remove('visible');
+function renderScrubFrame() {
+  lrcStack.scrubRafId = null;
+  const vp = lrcStack.viewport;
+  const len = cachedLrcCards.length;
+  if (!vp || !len || lrcStack.positions.length !== len || lrcStack.vpHeight <= 0) return;
 
-  const activeCard = cachedLrcCards[Math.max(0, lastActiveLrcIdx)];
-  if (activeCard && refreshLyricViewportMetrics() > 0) {
-    const desired = computeCenteredTargetY(activeCard);
-    lrcScroll.targetY = desired;
-    if (instant) {
-      lrcScroll.currentY = desired;
-      lrcScroll.track.style.transform = `translate3d(0, ${-desired.toFixed(2)}px, 0)`;
+  const vpH = lrcStack.vpHeight;
+  const activeIdx = Math.max(0, Math.min(len - 1, lastActiveLrcIdx));
+  const anchorHeight = lrcStack.metrics[activeIdx]?.height || 44;
+  const anchorCenterY = Math.round(vpH * 0.37) + anchorHeight * 0.5;
+  const offset = lrcStack.manualOffsetY;
+
+  // Determine nearest card to anchor so blur/will-change budget stays strictly <= 6 lines each side
+  let focusApproxIdx = activeIdx;
+  let bestDist = Infinity;
+  for (let i = 0; i < len; i++) {
+    const cY = lrcStack.positions[i] + offset + lrcStack.metrics[i].height * 0.5;
+    const d = Math.abs(cY - anchorCenterY);
+    if (d < bestDist) {
+      bestDist = d;
+      focusApproxIdx = i;
+    }
+  }
+
+  for (let i = 0; i < len; i++) {
+    const card = cachedLrcCards[i];
+    const h = lrcStack.metrics[i].height;
+    const y = lrcStack.positions[i] + offset;
+    const inViewport = (y + h >= -48) && (y <= vpH + 48);
+    const withinBudget = Math.abs(i - focusApproxIdx) <= 6;
+
+    card.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
+
+    if (!inViewport) {
+      card.style.visibility = 'hidden';
+      card.style.filter = 'none';
+      card.style.willChange = 'auto';
+      continue;
+    }
+
+    const lineCenterY = y + h * 0.5;
+    const distFromAnchor = Math.abs(lineCenterY - anchorCenterY);
+    const stepPitch = Math.max(42, anchorHeight + lrcStack.lineGap);
+    const distSteps = distFromAnchor / stepPitch;
+
+    if (!withinBudget) {
+      card.style.visibility = 'visible';
+      card.style.opacity = '0.07';
+      card.style.filter = 'none';
+      card.style.willChange = 'auto';
     } else {
-      ensurePlaybackSyncLoop();
+      const op = Math.max(0.14, 1 - Math.pow(Math.min(1, distSteps / 4.2), 0.78) * 0.84);
+      const blur = distSteps < 0.35 ? 0 : Math.min(3.8, (distSteps - 0.35) * 0.72);
+      card.style.visibility = 'visible';
+      card.style.opacity = op.toFixed(3);
+      card.style.filter = blur === 0 ? 'blur(0px)' : `blur(${blur.toFixed(2)}px)`;
+      card.style.willChange = 'transform, opacity, filter';
     }
   }
 }
 
-function setCardDistanceClasses(c, dist) {
-  c.classList.toggle('active', dist === 0);
-  c.classList.toggle('is-prev', dist === -1);
-  c.classList.toggle('is-next', dist === 1);
-  c.classList.toggle('is-near-prev', dist === -2);
-  c.classList.toggle('is-near-next', dist === 2);
-  c.classList.toggle('is-sung', dist < -2);
-  c.classList.toggle('is-far', Math.abs(dist) > 8);
+function scheduleScrubRender() {
+  if (lrcStack.scrubRafId !== null) return;
+  lrcStack.scrubRafId = requestAnimationFrame(renderScrubFrame);
 }
 
-function applyLyricLineClasses(cards, activeIdx) {
-  const len = cards.length;
-  if (!len) return;
-  const prev = lastStyledActiveIdx;
-  lastStyledActiveIdx = activeIdx;
+function reflowVirtualStack(instant = true) {
+  if (!lrcStack.viewport || !cachedLrcCards.length) return;
+  if (!measureLyricMetrics()) return;
+  if (lrcStack.userInteracting) {
+    computePositionsForAnchor(Math.max(0, lastActiveLrcIdx));
+    lrcStack.manualOffsetY = hardClampManualOffsetY(lrcStack.manualOffsetY, Math.max(0, lastActiveLrcIdx));
+    renderScrubFrame();
+    return;
+  }
+  const activeIdx = Math.max(0, lastActiveLrcIdx);
+  applyVirtualStackLayout(activeIdx, { instant, prevIdx: activeIdx });
+}
 
-  if (prev < 0 || prev >= len || Math.abs(activeIdx - prev) > 12) {
-    for (let i = 0; i < len; i++) {
-      setCardDistanceClasses(cards[i], i - activeIdx);
+function scheduleScrubAutoResume() {
+  if (lrcStack.resumeTimer) clearTimeout(lrcStack.resumeTimer);
+  lrcStack.resumeTimer = setTimeout(() => {
+    lrcStack.resumeTimer = null;
+    resumeAutoScroll(false);
+  }, 2500);
+}
+
+function onViewportPointerDown(e) {
+  if (!lrcData.length || !cachedLrcCards.length) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+  if (lrcStack.metricsDirty || lrcStack.vpHeight <= 0) {
+    if (!measureLyricMetrics()) return;
+    computePositionsForAnchor(Math.max(0, lastActiveLrcIdx));
+  }
+
+  if (lrcStack.resumeTimer) {
+    clearTimeout(lrcStack.resumeTimer);
+    lrcStack.resumeTimer = null;
+  }
+
+  lrcStack.activePointerId = e.pointerId;
+  lrcStack.startClientY = e.clientY;
+  lrcStack.startManualOffsetY = lrcStack.manualOffsetY;
+  lrcStack.scrubMoved = false;
+
+  // Immediately disable transitions on pointerdown
+  lrcStack.viewport.classList.add('is-scrubbing');
+}
+
+function onViewportPointerMove(e) {
+  if (lrcStack.activePointerId === null || e.pointerId !== lrcStack.activePointerId) return;
+  const dy = e.clientY - lrcStack.startClientY;
+  if (!lrcStack.scrubMoved && Math.abs(dy) > 5) {
+    lrcStack.scrubMoved = true;
+    lrcStack.isScrubbing = true;
+    lrcStack.userInteracting = true;
+    lrcStack.viewport.classList.add('is-user-scrolling');
+    if (lrcStack.pill) lrcStack.pill.classList.add('visible');
+    try { lrcStack.viewport.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  if (!lrcStack.scrubMoved) return;
+
+  lrcStack.manualOffsetY = clampManualOffsetY(lrcStack.startManualOffsetY + dy, Math.max(0, lastActiveLrcIdx));
+  scheduleScrubRender();
+}
+
+function onViewportPointerUp(e) {
+  if (lrcStack.activePointerId === null || e.pointerId !== lrcStack.activePointerId) return;
+  const wasMoved = lrcStack.scrubMoved;
+  lrcStack.activePointerId = null;
+  lrcStack.isScrubbing = false;
+
+  try {
+    if (lrcStack.viewport && lrcStack.viewport.hasPointerCapture && lrcStack.viewport.hasPointerCapture(e.pointerId)) {
+      lrcStack.viewport.releasePointerCapture(e.pointerId);
+    }
+  } catch (err) {}
+
+  if (!wasMoved) {
+    if (!lrcStack.userInteracting && lrcStack.viewport) {
+      lrcStack.viewport.classList.remove('is-scrubbing');
     }
     return;
   }
 
-  const lo = Math.min(Math.max(0, prev - 8), Math.max(0, activeIdx - 8));
-  const hi = Math.max(Math.min(len - 1, prev + 8), Math.min(len - 1, activeIdx + 8));
-  for (let i = lo; i <= hi; i++) {
-    setCardDistanceClasses(cards[i], i - activeIdx);
+  // Clamp rubber-band rebound softly into valid offset range & hold for 2.5s
+  lrcStack.manualOffsetY = hardClampManualOffsetY(lrcStack.manualOffsetY, Math.max(0, lastActiveLrcIdx));
+  scheduleScrubRender();
+  scheduleScrubAutoResume();
+
+  // Clear scrubMoved after click tick so genuine drag releases never trigger card tap seek
+  setTimeout(() => { lrcStack.scrubMoved = false; }, 60);
+}
+
+function onViewportWheel(e) {
+  if (!lrcData.length || !cachedLrcCards.length) return;
+  if (lrcStack.metricsDirty || lrcStack.vpHeight <= 0) {
+    if (!measureLyricMetrics()) return;
+    computePositionsForAnchor(Math.max(0, lastActiveLrcIdx));
   }
+  lrcStack.userInteracting = true;
+  lrcStack.viewport.classList.add('is-scrubbing', 'is-user-scrolling');
+  if (lrcStack.pill) lrcStack.pill.classList.add('visible');
+  lrcStack.manualOffsetY = hardClampManualOffsetY(lrcStack.manualOffsetY - e.deltaY, Math.max(0, lastActiveLrcIdx));
+  scheduleScrubRender();
+  scheduleScrubAutoResume();
+}
+
+function initLyricScrollController() {
+  lrcStack.viewport = document.getElementById('lyrics-view');
+  lrcStack.track = document.getElementById('lyrics-track');
+  lrcStack.pill = document.getElementById('btn-resync-lyrics');
+  const vp = lrcStack.viewport;
+  if (!vp || vp.dataset.lrcVirtualBound === '1') return;
+  vp.dataset.lrcVirtualBound = '1';
+
+  vp.addEventListener('pointerdown', onViewportPointerDown, { passive: true });
+  vp.addEventListener('pointermove', onViewportPointerMove, { passive: true });
+  vp.addEventListener('pointerup', onViewportPointerUp, { passive: true });
+  vp.addEventListener('pointercancel', onViewportPointerUp, { passive: true });
+  vp.addEventListener('wheel', onViewportWheel, { passive: true });
+
+  if (typeof window !== 'undefined' && window.ResizeObserver && !lrcStack.resizeObserver) {
+    lrcStack.resizeObserver = new ResizeObserver(() => {
+      lrcStack.metricsDirty = true;
+      if (document.getElementById('tab-lyrics')?.classList.contains('active') && cachedLrcCards.length > 0) {
+        reflowVirtualStack(true);
+      }
+    });
+    lrcStack.resizeObserver.observe(vp);
+  }
+
+  if (!lrcStack.cleanupBound && typeof window !== 'undefined') {
+    lrcStack.cleanupBound = true;
+    window.addEventListener('pagehide', cleanupLyricsEngine);
+  }
+}
+
+function cleanupLyricsEngine() {
+  stopPlaybackSyncLoop();
+  if (lrcStack.resumeTimer) { clearTimeout(lrcStack.resumeTimer); lrcStack.resumeTimer = null; }
+  if (lrcStack.scrubRafId !== null) { cancelAnimationFrame(lrcStack.scrubRafId); lrcStack.scrubRafId = null; }
+  if (peekGhostTimer !== null) { clearTimeout(peekGhostTimer); peekGhostTimer = null; }
+  if (lrcStack.resizeObserver) {
+    try { lrcStack.resizeObserver.disconnect(); } catch (e) {}
+    lrcStack.resizeObserver = null;
+  }
+  const vp = lrcStack.viewport;
+  if (vp && vp.dataset.lrcVirtualBound === '1') {
+    vp.removeEventListener('pointerdown', onViewportPointerDown);
+    vp.removeEventListener('pointermove', onViewportPointerMove);
+    vp.removeEventListener('pointerup', onViewportPointerUp);
+    vp.removeEventListener('pointercancel', onViewportPointerUp);
+    vp.removeEventListener('wheel', onViewportWheel);
+    delete vp.dataset.lrcVirtualBound;
+  }
+}
+
+function resetLyricScrollController() {
+  if (lrcStack.resumeTimer) { clearTimeout(lrcStack.resumeTimer); lrcStack.resumeTimer = null; }
+  if (lrcStack.scrubRafId !== null) { cancelAnimationFrame(lrcStack.scrubRafId); lrcStack.scrubRafId = null; }
+  lrcStack.isScrubbing = false;
+  lrcStack.userInteracting = false;
+  lrcStack.manualOffsetY = 0;
+  lrcStack.startManualOffsetY = 0;
+  lrcStack.activePointerId = null;
+  lrcStack.scrubMoved = false;
+  lrcStack.metrics = [];
+  lrcStack.positions = [];
+  lrcStack.animState = [];
+  lrcStack.metricsDirty = true;
+  if (lrcStack.viewport) {
+    lrcStack.viewport.classList.remove('is-scrubbing', 'is-user-scrolling', 'is-instant-snap');
+  }
+  if (lrcStack.pill) lrcStack.pill.classList.remove('visible');
+}
+
+function resumeAutoScroll(instant = false) {
+  const vp = lrcStack.viewport || document.getElementById('lyrics-view');
+  if (!vp) return;
+  if (lrcStack.resumeTimer) { clearTimeout(lrcStack.resumeTimer); lrcStack.resumeTimer = null; }
+  if (lrcStack.scrubRafId !== null) { cancelAnimationFrame(lrcStack.scrubRafId); lrcStack.scrubRafId = null; }
+
+  const wasInteracting = lrcStack.userInteracting;
+  lrcStack.isScrubbing = false;
+  lrcStack.userInteracting = false;
+  lrcStack.manualOffsetY = 0;
+  lrcStack.activePointerId = null;
+  lrcStack.scrubMoved = false;
+  vp.classList.remove('is-scrubbing', 'is-user-scrolling');
+  if (lrcStack.pill) lrcStack.pill.classList.remove('visible');
+
+  if (!cachedLrcCards.length) return;
+  const activeIdx = Math.max(0, lastActiveLrcIdx);
+  // Restore transitions before animating back from scrub offset
+  if (!instant && wasInteracting) {
+    void vp.offsetHeight;
+  }
+  applyVirtualStackLayout(activeIdx, { instant: !!instant, prevIdx: wasInteracting ? -1 : activeIdx });
 }
 
 function cacheWordSpansForLine(idx) {
   cachedActiveWordSpans = [];
-  cachedActiveLineSweepEl = null;
   lastRenderedWordIdx = -1;
   lastRenderedWordPct = -1;
-  lastRenderedLineSweepPct = -1;
   const card = cachedLrcCards[idx];
-  if (card) {
+  if (card && window.isWordSyncEnabled) {
     cachedActiveWordSpans = Array.from(card.querySelectorAll('.lrc-word'));
-    if (!cachedActiveWordSpans.length) {
-      cachedActiveLineSweepEl = card.querySelector('.lrc-line.has-line-sweep');
-    }
   }
 }
 
@@ -769,7 +1157,6 @@ function syncLyricsRealTime(instantScroll = false) {
   const rawIdx = findActiveLyricIndex(adj);
   let aIdx = rawIdx;
 
-  // Guard against overly rapid / jittery consecutive line snapping
   const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (
     !instantScroll &&
@@ -780,7 +1167,7 @@ function syncLyricsRealTime(instantScroll = false) {
   ) {
     const dwellMs = perfNow - lastActiveLrcSwitchMs;
     const lineElapsed = adj - (lrcData[rawIdx]?.time || 0);
-    if (dwellMs < 220 && lineElapsed < 0.28) {
+    if (dwellMs < 140 && lineElapsed < 0.18) {
       aIdx = lastActiveLrcIdx;
     }
   }
@@ -790,8 +1177,10 @@ function syncLyricsRealTime(instantScroll = false) {
   const allowFullDomUpdate = lyricsTabActive || !!instantScroll;
 
   if (aIdx !== lastActiveLrcIdx && aIdx >= 0) {
+    const prevIdx = lastActiveLrcIdx;
     lastActiveLrcIdx = aIdx;
     lastActiveLrcSwitchMs = perfNow;
+
     let nextPeekTxt = '';
     for (let k = aIdx + 1; k < lrcData.length; k++) {
       const candidate = String(lrcData[k]?.text || '').trim();
@@ -801,35 +1190,31 @@ function syncLyricsRealTime(instantScroll = false) {
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
       window.YMSFloatingPiP.notifyLyricsStateChanged('line');
     }
+
     if (!allowFullDomUpdate) {
       lyricsViewSyncDirty = true;
       if (inSystemPip) ensurePlaybackSyncLoop();
       return;
     }
+
     lyricsViewSyncDirty = false;
     cacheWordSpansForLine(aIdx);
-    applyLyricLineClasses(cachedLrcCards, aIdx);
 
-    if (!lrcScroll.userInteracting && cachedLrcCards[aIdx] && lrcScroll.viewport && lrcScroll.viewport.clientHeight > 0 && lrcScroll.track) {
-      lrcScroll.targetY = computeCenteredTargetY(cachedLrcCards[aIdx]);
-      if (instantScroll) {
-        lrcScroll.currentY = lrcScroll.targetY;
-        lrcScroll.track.style.transform = `translate3d(0, ${-lrcScroll.targetY.toFixed(3)}px, 0)`;
-      } else {
-        ensurePlaybackSyncLoop();
+    if (!lrcStack.userInteracting && lrcStack.viewport && lrcStack.viewport.clientHeight > 0) {
+      applyVirtualStackLayout(aIdx, { instant: !!instantScroll, prevIdx });
+    } else if (lrcStack.userInteracting) {
+      for (let i = 0; i < cachedLrcCards.length; i++) {
+        cachedLrcCards[i].classList.toggle('active', i === aIdx);
       }
     }
   } else if (lyricsViewSyncDirty && allowFullDomUpdate && aIdx >= 0) {
     lyricsViewSyncDirty = false;
     cacheWordSpansForLine(aIdx);
-    applyLyricLineClasses(cachedLrcCards, aIdx);
-    if (!lrcScroll.userInteracting && cachedLrcCards[aIdx] && lrcScroll.viewport && lrcScroll.viewport.clientHeight > 0 && lrcScroll.track) {
-      lrcScroll.targetY = computeCenteredTargetY(cachedLrcCards[aIdx]);
-      if (instantScroll) {
-        lrcScroll.currentY = lrcScroll.targetY;
-        lrcScroll.track.style.transform = `translate3d(0, ${-lrcScroll.targetY.toFixed(3)}px, 0)`;
-      }
+    if (!lrcStack.userInteracting && lrcStack.viewport && lrcStack.viewport.clientHeight > 0) {
+      applyVirtualStackLayout(aIdx, { instant: true, prevIdx: aIdx });
     }
+  } else if (allowFullDomUpdate && lrcStack.metricsDirty && !lrcStack.userInteracting && lrcStack.viewport && lrcStack.viewport.clientHeight > 0 && aIdx >= 0) {
+    applyVirtualStackLayout(aIdx, { instant: true, prevIdx: aIdx });
   }
 
   if (!allowFullDomUpdate || lastActiveLrcIdx === -1) return;
@@ -837,7 +1222,8 @@ function syncLyricsRealTime(instantScroll = false) {
   const nextLineObj = lrcData[lastActiveLrcIdx + 1];
   if (!lineObj) return;
 
-  if (lineObj.words && lineObj.words.length > 0 && cachedActiveWordSpans.length > 0) {
+  // Optional Word-by-Word Highlight: ONLY when user enabled AND track actually provides word timestamps
+  if (window.isWordSyncEnabled && Array.isArray(lineObj.words) && lineObj.words.length > 0 && cachedActiveWordSpans.length > 0) {
     const words = lineObj.words;
     let activeWordIdx = -1;
     for (let w = 0; w < words.length; w++) {
@@ -870,18 +1256,6 @@ function syncLyricsRealTime(instantScroll = false) {
     if (activeWordIdx >= 0 && cachedActiveWordSpans[activeWordIdx]) {
       cachedActiveWordSpans[activeWordIdx].style.setProperty('--w-prog', `${wordFillPct}%`);
     }
-    return;
-  }
-
-  if (isLyricAnimEnabled && cachedActiveLineSweepEl) {
-    const lStart = lineObj.time;
-    const lEnd = nextLineObj ? nextLineObj.time : (lStart + 3.2);
-    const lDur = Math.max(0.35, Math.min(8.0, lEnd - lStart));
-    const sweepPct = Math.round(Math.max(0, Math.min(100, ((adj - lStart) / lDur) * 100)));
-    if (sweepPct !== lastRenderedLineSweepPct) {
-      lastRenderedLineSweepPct = sweepPct;
-      cachedActiveLineSweepEl.style.setProperty('--line-prog', `${sweepPct}%`);
-    }
   }
 }
 
@@ -892,11 +1266,7 @@ function shouldRunPlaybackSyncLoop() {
   const isPlaying = !!(audio && !audio.paused) || isYtActivePlaying;
   const onPlayer = document.body.classList.contains('on-player-tab');
   const onLyrics = !!document.getElementById('tab-lyrics')?.classList.contains('active');
-  if (isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip)) return true;
-  if (onLyrics && lrcScroll.track && !lrcScroll.isDragging && lrcScroll.vpHeight > 0 && Math.abs(lrcScroll.targetY - lrcScroll.currentY) > 0.05) {
-    return true;
-  }
-  return false;
+  return !!(isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip));
 }
 
 function stopPlaybackSyncLoop() {
@@ -912,17 +1282,13 @@ function ensurePlaybackSyncLoop() {
     return;
   }
   if (playbackSyncRafId !== null) return;
-  lastFrameTs = performance.now();
   playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
 }
 
-function update120fpsLoop(now) {
+function update120fpsLoop() {
   playbackSyncRafId = null;
   const inSystemPip = document.body.classList.contains('yms-in-pip');
   if (document.hidden && !inSystemPip) return;
-  const frameNow = now || performance.now();
-  const dt = Math.min(0.05, Math.max(0.001, (frameNow - lastFrameTs) / 1000));
-  lastFrameTs = frameNow;
 
   const isYtActivePlaying = typeof isYouTubePlaybackActiveSafe === 'function' ? isYouTubePlaybackActiveSafe() : false;
   const isPlaying = !!(audio && !audio.paused) || isYtActivePlaying;
@@ -942,24 +1308,7 @@ function update120fpsLoop(now) {
     }
   }
 
-  let scrollAnimating = false;
-  if (onLyrics && lrcScroll.track && !lrcScroll.isDragging && lrcScroll.vpHeight > 0) {
-    const diff = lrcScroll.targetY - lrcScroll.currentY;
-    const absDiff = Math.abs(diff);
-    if (absDiff > 0.05) {
-      // Slower, natural auto-scroll glide (3.6) vs responsive manual interaction (14.0)
-      const easeRate = lrcScroll.userInteracting ? 14.0 : 3.6;
-      const easeFactor = 1 - Math.exp(-dt * easeRate);
-      lrcScroll.currentY += diff * easeFactor;
-      lrcScroll.track.style.transform = `translate3d(0, ${-lrcScroll.currentY.toFixed(2)}px, 0)`;
-      scrollAnimating = true;
-    } else if (absDiff > 0) {
-      lrcScroll.currentY = lrcScroll.targetY;
-      lrcScroll.track.style.transform = `translate3d(0, ${-lrcScroll.currentY.toFixed(2)}px, 0)`;
-    }
-  }
-
-  if ((isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip)) || scrollAnimating) {
+  if (isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip)) {
     playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
   }
 }
@@ -970,7 +1319,7 @@ function toggleLyricAnim(enabled) {
   const settingsCb = document.getElementById('toggle-lyric-anim');
   if (settingsCb) settingsCb.checked = isLyricAnimEnabled;
   applySpotifyLyricStyleUI(isLyricAnimEnabled);
-  lastRenderedLineSweepPct = -1;
+  lrcStack.metricsDirty = true;
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       resumeAutoScroll(true);
@@ -1003,8 +1352,9 @@ function changeFontSize(delta) {
   window.currentFontSize = Math.min(32, Math.max(14, currentFontSize + delta));
   safeSetStorage('yms_lrc_fontsize', currentFontSize);
   updateFontSizeDisplay();
+  lrcStack.metricsDirty = true;
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
-  requestAnimationFrame(() => resumeAutoScroll(false));
+  requestAnimationFrame(() => reflowVirtualStack(true));
   vibrate();
 }
 
@@ -1039,6 +1389,7 @@ function initLyricsEngine() {
   updateFontSizeDisplay();
   applySpotifyLyricStyleUI(isLyricAnimEnabled);
   updateTranslationButtonsUI();
+  updateWordSyncButtonsUI();
   const offsetEl = document.getElementById('offset-val');
   if (offsetEl) {
     offsetEl.innerText = (lrcOffset >= 0 ? '+' : '') + lrcOffset.toFixed(1) + 's';
@@ -1047,3 +1398,5 @@ function initLyricsEngine() {
 }
 
 window.initLyricsEngine = initLyricsEngine;
+window.cleanupLyricsEngine = cleanupLyricsEngine;
+window.toggleWordByWordSync = toggleWordByWordSync;

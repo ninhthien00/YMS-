@@ -275,21 +275,24 @@
     .vinyl-arm-base,
     .vinyl-arm {
       position: absolute;
-      top: -8%; right: -6%;
-      width: 28%; height: 73.8%;
-      pointer-events: none; display: none;
+      top: -4.8667%;
+      left: 46.8667%;
+      right: auto;
+      width: 52%;
+      height: 98.2222%;
+      pointer-events: none;
+      display: none;
       overflow: visible;
     }
     .vinyl-arm-base {
       z-index: 4;
-      filter: drop-shadow(0 8px 16px rgba(0,0,0,0.68));
+      transform: none;
     }
     .vinyl-arm {
       z-index: 5;
-      transform-origin: 61.82% 17.93%;
-      transform: rotate(-25deg);
-      transition: transform 0.62s var(--ease-out-expo);
-      filter: drop-shadow(0 6px 14px rgba(0,0,0,0.68));
+      transform-origin: 73.3333% 14.1176%;
+      transform: rotate(-18deg);
+      transition: transform 0.68s var(--ease-out-expo);
       will-change: transform;
     }
     .is-vinyl .vinyl-disc,
@@ -297,7 +300,7 @@
     .is-vinyl .vinyl-arm { display: block; }
     .is-vinyl .cover-art { border-radius: 50%; width: 52%; height: 52%; border: 4px solid #141416; }
     .is-vinyl.playing .vinyl-disc { animation: spinVinyl 26s linear infinite; }
-    .is-vinyl.playing .vinyl-arm { transform: rotate(-3deg); }
+    .is-vinyl.playing .vinyl-arm { transform: rotate(-2deg); }
     @keyframes spinVinyl {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
@@ -498,11 +501,13 @@
     #tab-player.layout-half-vinyl .art-glow { border-radius: 50%; width: 104%; height: 104%; }
     #tab-player.layout-half-vinyl .vinyl-arm-base,
     #tab-player.layout-half-vinyl .vinyl-arm {
-      display: block; position: fixed;
+      display: block;
+      position: fixed;
       top: var(--safe-top);
-      left: min(calc(100vw - 96px), calc(min(124vw, 510px) * 0.62 - 36px));
+      left: calc(min(calc(100vw - 44px), calc(min(124vw, 510px) * 0.62 + 18px)) - 124.67px);
       right: auto;
-      width: 96px; height: 253px;
+      width: 170px;
+      height: 321.11px;
       pointer-events: none;
       overflow: visible;
     }
@@ -511,11 +516,11 @@
       transform: none;
     }
     #tab-player.layout-half-vinyl .vinyl-arm {
-      transform-origin: 59.35px 45.36px;
-      transform: rotate(-14deg);
+      transform-origin: 73.3333% 14.1176%;
+      transform: rotate(-18deg);
       z-index: 15;
     }
-    #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm { transform: rotate(14deg); }
+    #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm { transform: rotate(2deg); }
 
     #tab-player.layout-half-vinyl .hv-side-controls {
       display: flex; flex-direction: column; gap: 10px;
@@ -772,15 +777,19 @@
       overflow: hidden;
       touch-action: none;
       font-family: var(--lrc-font-family);
+      --lrc-move-dur: 800ms;
+      --lrc-opacity-dur: 430ms;
+      --lrc-blur-dur: 400ms;
     }
 
-    /* Position: relative ensures offsetTop is 100% exact inside the track regardless of orientation */
+    /* Virtual Transform Stack stage: children positioned absolutely via translate3d(0, Y, 0) */
     .lyrics-gpu-track {
       position: relative;
       width: 100%;
-      padding: 44vh 8px 48vh 8px;
-      will-change: transform;
-      transform: translate3d(0, 0, 0);
+      height: 100%;
+      padding: 0;
+      margin: 0;
+      transform: none;
     }
 
     /* Resume Auto-Sync Floating Pill */
@@ -812,99 +821,75 @@
     }
 
     /* ============================================================
-       MODE 1 (DEFAULT): NORMAL CLASSIC CENTERED LYRIC MODE
-       Borderless typography focus with natural depth-of-field blur,
-       opacity & scale hierarchy
+       VIRTUAL TRANSFORM STACK: PER-LINE PHYSICS & ASYMMETRIC FOCUS
+       Slow, fluid, zero-overshoot motion with separated channels
        ============================================================ */
     .lrc-line-card {
-      position: relative;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
       width: 100%;
-      margin: 5px 0;
-      padding: 10px 14px;
+      margin: 0;
+      padding: 10px 16px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transform-origin: center center;
-      opacity: 0.22;
-      filter: blur(1.8px);
-      transform: translate3d(0, 0, 0) scale3d(0.94, 0.94, 1);
+      opacity: 0.14;
+      filter: none;
+      transform: translate3d(0, 0, 0);
       contain: layout style;
-      transition:
-        transform 0.68s var(--ease-lyric) 0.05s,
-        opacity 0.62s ease 0.04s,
-        filter 0.62s ease 0.04s;
+      transition-property: transform, opacity, filter;
+      transition-duration: var(--lrc-move-dur, 800ms), var(--lrc-opacity-dur, 430ms), var(--lrc-blur-dur, 400ms);
+      transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1), cubic-bezier(0.16, 1, 0.3, 1), ease-out;
+      transition-delay: 0ms, 0ms, 0ms;
     }
 
-    .lrc-line-card.is-far {
-      filter: none;
+    .lyrics-scroll-viewport.is-scrubbing .lrc-line-card,
+    .lyrics-scroll-viewport.is-instant-snap .lrc-line-card {
+      transition-property: none !important;
+      transition-duration: 0ms !important;
+      transition-delay: 0ms !important;
     }
-
-    .lrc-line-card.is-sung {
-      opacity: 0.22;
-      filter: blur(1.8px);
-      transform: translate3d(0, 0, 0) scale3d(0.94, 0.94, 1);
-    }
-    .lrc-line-card.is-sung.is-far {
-      filter: none;
-    }
-    .lrc-line-card.is-near-prev,
-    .lrc-line-card.is-near-next {
-      opacity: 0.36;
-      filter: blur(1.2px);
-      transform: translate3d(0, 0, 0) scale3d(0.955, 0.955, 1);
-    }
-    .lrc-line-card.is-prev,
-    .lrc-line-card.is-next {
-      opacity: 0.56;
-      filter: blur(0.6px);
-      transform: translate3d(0, 0, 0) scale3d(0.975, 0.975, 1);
-    }
-
-    .is-user-scrolling .lrc-line-card {
-      opacity: 0.78 !important;
-      filter: blur(0px) !important;
-      transform: translate3d(0, 0, 0) scale3d(0.985, 0.985, 1) !important;
-      transition-delay: 0s !important;
-      transition-duration: 0.24s !important;
-    }
-    .is-user-scrolling .lrc-line-card.active {
-      opacity: 1 !important;
-      filter: blur(0px) !important;
-      transform: translate3d(0, 0, 0) scale3d(1.03, 1.03, 1) !important;
-    }
-    .is-user-scrolling .lrc-line,
-    .is-user-scrolling .lrc-sub-trans {
-      transition-delay: 0s !important;
+    .lyrics-scroll-viewport.is-scrubbing .lrc-line,
+    .lyrics-scroll-viewport.is-scrubbing .lrc-sub-trans,
+    .lyrics-scroll-viewport.is-instant-snap .lrc-line,
+    .lyrics-scroll-viewport.is-instant-snap .lrc-sub-trans {
+      transition-property: none !important;
+      transition-duration: 0ms !important;
+      transition-delay: 0ms !important;
     }
 
     .lrc-line {
       font-size: var(--lrc-font-size);
       font-weight: 700;
       letter-spacing: -0.2px;
-      color: var(--on-surface);
+      color: rgba(255, 255, 255, 0.92);
       text-align: center;
-      line-height: 1.46;
+      line-height: 1.44;
       width: 100%;
       max-width: 96%;
       word-break: break-word;
       overflow-wrap: break-word;
-      transition:
-        color 0.50s ease 0.10s,
-        text-shadow 0.54s ease 0.11s,
-        filter 0.48s ease 0.10s;
+      transition-property: color, text-shadow;
+      transition-duration: 420ms, 440ms;
+      transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1), ease-out;
+      transition-delay: 45ms, 45ms;
+    }
+    body.theme-light .lrc-line {
+      color: var(--on-surface);
     }
 
-    /* Classic Mode Active Line: Crisp Borderless Focus (Text + Opacity + Blur + Scale only) */
+    /* Active Line: Opacity 1, Blur 0px, Crisp #FFFFFF */
     .lrc-line-card.active {
       opacity: 1;
       filter: blur(0px);
-      transform: translate3d(0, 0, 0) scale3d(1.055, 1.055, 1);
     }
     .lrc-line-card.active .lrc-line {
       font-weight: 800;
-      color: #ffffff;
+      color: #FFFFFF;
       text-shadow: 0 2px 18px rgba(var(--primary-rgb), 0.42);
     }
     body.theme-light .lrc-line-card.active .lrc-line {
@@ -912,44 +897,57 @@
       text-shadow: none;
     }
 
-    /* Word-by-Word Karaoke Highlight */
+    /* Word-by-Word Karaoke Highlight (flicker-free, smooth progress sweep) */
     .lrc-word {
       display: inline-block;
-      opacity: 0.72;
-      transition:
-        opacity 0.36s ease 0.05s,
-        color 0.36s ease 0.05s,
-        transform 0.42s var(--ease-out-expo) 0.05s;
+      color: rgba(255, 255, 255, 0.56);
+      transition-property: opacity, transform;
+      transition-duration: 220ms, 280ms;
+      transition-timing-function: ease-out, cubic-bezier(0.16, 1, 0.3, 1);
+      transition-delay: 0ms, 0ms;
     }
-    .lrc-line-card.active .lrc-word { opacity: 0.45; }
+    body.theme-light .lrc-word {
+      color: rgba(24, 23, 28, 0.52);
+    }
+    .lrc-line-card.active .lrc-word {
+      color: rgba(255, 255, 255, 0.46);
+    }
+    body.theme-light .lrc-line-card.active .lrc-word {
+      color: rgba(94, 67, 163, 0.42);
+    }
     .lrc-line-card.active .lrc-word.sung {
-      opacity: 1;
+      color: #FFFFFF;
+      text-shadow: 0 0 12px rgba(var(--primary-rgb), 0.52);
+    }
+    body.theme-light .lrc-line-card.active .lrc-word.sung {
       color: var(--primary);
+      text-shadow: none;
     }
     .lrc-line-card.active .lrc-word.active-word {
-      opacity: 1;
       transform: translate3d(0, -1px, 0);
       background: linear-gradient(
         90deg,
-        #ffffff 0%,
-        #ffffff calc(var(--w-prog, 0%) - 6%),
-        var(--primary) calc(var(--w-prog, 0%) + 6%),
-        rgba(var(--primary-rgb), 0.48) calc(var(--w-prog, 0%) + 14%)
+        #FFFFFF 0%,
+        #FFFFFF calc(var(--w-prog, 0%) - 4%),
+        rgba(var(--primary-rgb), 0.92) calc(var(--w-prog, 0%) + 6%),
+        rgba(255, 255, 255, 0.46) calc(var(--w-prog, 0%) + 16%)
       );
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
+      text-shadow: none;
     }
     body.theme-light .lrc-line-card.active .lrc-word.active-word {
       background: linear-gradient(
         90deg,
         var(--primary) 0%,
         var(--primary) var(--w-prog, 0%),
-        rgba(var(--primary-rgb), 0.35) calc(var(--w-prog, 0%) + 12%)
+        rgba(var(--primary-rgb), 0.36) calc(var(--w-prog, 0%) + 14%)
       );
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
+      text-shadow: none;
     }
 
     /* Translated Sub-line */
@@ -958,19 +956,22 @@
       color: var(--outline);
       margin-top: 5px;
       font-weight: 600;
-      opacity: 0.82;
+      opacity: 0.84;
       text-align: center;
       width: 100%;
       max-width: 94%;
       display: none;
       line-height: 1.4;
       word-break: break-word;
-      transition: color 0.48s ease 0.11s, opacity 0.48s ease 0.11s;
+      transition-property: color, opacity;
+      transition-duration: 400ms, 400ms;
+      transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1), ease-out;
+      transition-delay: 45ms, 45ms;
     }
     .lrc-sub-trans.visible { display: block; }
     .lrc-line-card.active .lrc-sub-trans.visible {
       color: var(--primary);
-      opacity: 0.94;
+      opacity: 0.96;
     }
     body.theme-light .lrc-line-card.active .lrc-sub-trans.visible {
       color: #18171c;
@@ -978,42 +979,16 @@
     }
 
     /* ============================================================
-       MODE 2: SPOTIFY LYRIC MODE (CINEMATIC LEFT-ALIGNED,
-       DEPTH-OF-FIELD BLUR & LUMINOUS VOCAL SWEEP)
+       MODE 2: SPOTIFY LYRIC MODE (CINEMATIC LEFT-ALIGNED)
        ============================================================ */
     .spotify-lyric-mode .lrc-line-card {
       align-items: flex-start;
-      padding: 10px 14px;
-      margin: 4px 0;
+      padding: 10px 18px;
+      margin: 0;
       border-radius: 14px;
       background: transparent !important;
       border-color: transparent !important;
       box-shadow: none !important;
-      transform-origin: 14px center;
-      opacity: 0.22;
-      filter: blur(0.85px);
-      transform: translate3d(0, 0, 0) scale3d(0.955, 0.955, 1);
-      transition:
-        transform 0.72s var(--ease-lyric) 0.05s,
-        opacity 0.64s ease 0.04s,
-        filter 0.64s ease 0.04s;
-    }
-    .spotify-lyric-mode .lrc-line-card.is-sung {
-      opacity: 0.26;
-      filter: blur(0.55px);
-      transform: translate3d(0, 0, 0) scale3d(0.96, 0.96, 1);
-    }
-    .spotify-lyric-mode .lrc-line-card.is-near-prev,
-    .spotify-lyric-mode .lrc-line-card.is-near-next {
-      opacity: 0.38;
-      filter: blur(0.35px);
-      transform: translate3d(0, 0, 0) scale3d(0.972, 0.972, 1);
-    }
-    .spotify-lyric-mode .lrc-line-card.is-prev,
-    .spotify-lyric-mode .lrc-line-card.is-next {
-      opacity: 0.62;
-      filter: blur(0px);
-      transform: translate3d(0, 0, 0) scale3d(0.986, 0.986, 1);
     }
     .spotify-lyric-mode .lrc-line,
     .spotify-lyric-mode .lrc-sub-trans {
@@ -1025,33 +1000,14 @@
       letter-spacing: -0.02em;
       line-height: 1.36;
     }
-    .spotify-lyric-mode .lrc-line-card.active {
-      opacity: 1;
-      filter: blur(0px);
-      transform: translate3d(0, 0, 0) scale3d(1.04, 1.04, 1);
-    }
     .spotify-lyric-mode .lrc-line-card.active .lrc-line {
-      color: #ffffff;
+      color: #FFFFFF;
       text-shadow:
-        0 0 14px rgba(255, 255, 255, 0.45),
-        0 0 28px rgba(var(--primary-rgb), 0.72);
-    }
-    /* Smooth vocal progress sweep for standard line-timed LRC in Spotify mode */
-    .spotify-lyric-mode .lrc-line-card.active .lrc-line.has-line-sweep {
-      background: linear-gradient(
-        90deg,
-        #ffffff 0%,
-        #ffffff var(--line-prog, 100%),
-        rgba(255, 255, 255, 0.62) calc(var(--line-prog, 100%) + 14%)
-      );
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      text-shadow: none;
-      filter: drop-shadow(0 0 14px rgba(var(--primary-rgb), 0.52));
+        0 0 14px rgba(255, 255, 255, 0.42),
+        0 0 28px rgba(var(--primary-rgb), 0.70);
     }
     .spotify-lyric-mode .lrc-line-card.active .lrc-word.sung {
-      color: #ffffff;
+      color: #FFFFFF;
       text-shadow:
         0 0 12px rgba(255, 255, 255, 0.65),
         0 0 24px rgba(var(--primary-rgb), 0.78);
@@ -1059,23 +1015,11 @@
     .spotify-lyric-mode .lrc-line-card.active .lrc-sub-trans.visible {
       color: rgba(255, 255, 255, 0.92);
       opacity: 0.95;
-      text-shadow: 0 0 14px rgba(var(--primary-rgb), 0.55);
+      text-shadow: 0 0 14px rgba(var(--primary-rgb), 0.52);
     }
     body.theme-light .spotify-lyric-mode .lrc-line-card.active .lrc-line {
       color: var(--primary);
       text-shadow: 0 2px 14px rgba(var(--primary-rgb), 0.25);
-    }
-    body.theme-light .spotify-lyric-mode .lrc-line-card.active .lrc-line.has-line-sweep {
-      background: linear-gradient(
-        90deg,
-        var(--primary) 0%,
-        var(--primary) var(--line-prog, 100%),
-        rgba(var(--primary-rgb), 0.45) calc(var(--line-prog, 100%) + 14%)
-      );
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      filter: none;
     }
     body.theme-light .spotify-lyric-mode .lrc-line-card.active .lrc-sub-trans.visible {
       color: #18171c;
@@ -1106,8 +1050,8 @@
 
     /* Landscape Orientation Support for Player & Lyrics */
     @media (orientation: landscape) and (max-height: 520px) {
-      .lyrics-gpu-track { padding: 28vh 20px 34vh 20px; }
-      .lrc-line-card { margin: 5px 0; padding: 7px 14px; }
+      .lyrics-gpu-track { padding: 0; }
+      .lrc-line-card { margin: 0; padding: 7px 20px; }
       .art-wrapper {
         --art-scaled-size: calc(min(44vh, 210px) * var(--player-cover-scale, 1));
         width: min(56vh, 260px, var(--art-scaled-size));

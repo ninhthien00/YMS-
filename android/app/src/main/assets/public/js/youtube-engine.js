@@ -4119,8 +4119,75 @@ var YouTubeAccountModule = (() => {
     return userProfile;
   }
 
+  function normalizeGoogleAvatarUrl(rawUrl) {
+    let s = String(rawUrl || '').trim();
+    if (!s) return '';
+    if (s.startsWith('//')) s = 'https:' + s;
+    else if (s.startsWith('http://')) s = 'https://' + s.slice(7);
+    if (!/^https:\/\//i.test(s) && !/^data:image\//i.test(s)) return '';
+    return s;
+  }
+
+  function applyAvatarCandidates(imgEl, rawCandidates, { fallbackUrl = '', onLoaded, onExhausted } = {}) {
+    if (!imgEl) return;
+    const seen = new Set();
+    const queue = [];
+    for (const raw of rawCandidates) {
+      const clean = normalizeGoogleAvatarUrl(raw);
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        queue.push(clean);
+      }
+    }
+
+    const reqToken = `${Date.now()}_${Math.random()}`;
+    imgEl.dataset.avatarReqToken = reqToken;
+    imgEl.referrerPolicy = 'no-referrer';
+    imgEl.removeAttribute('crossorigin');
+
+    if (!queue.length) {
+      imgEl.onload = null;
+      imgEl.onerror = null;
+      if (fallbackUrl) imgEl.src = fallbackUrl;
+      if (typeof onExhausted === 'function') onExhausted();
+      return;
+    }
+
+    let idx = 0;
+    const tryNext = () => {
+      if (imgEl.dataset.avatarReqToken !== reqToken) return;
+      if (idx >= queue.length) {
+        imgEl.onload = null;
+        imgEl.onerror = null;
+        if (fallbackUrl) imgEl.src = fallbackUrl;
+        if (typeof onExhausted === 'function') onExhausted();
+        return;
+      }
+      const nextUrl = queue[idx++];
+      if (imgEl.getAttribute('src') === nextUrl && imgEl.complete && imgEl.naturalWidth > 0) {
+        if (typeof onLoaded === 'function') onLoaded(nextUrl);
+        return;
+      }
+      imgEl.src = nextUrl;
+    };
+
+    imgEl.onload = () => {
+      if (imgEl.dataset.avatarReqToken !== reqToken) return;
+      if (imgEl.naturalWidth > 0) {
+        if (typeof onLoaded === 'function') onLoaded(imgEl.src);
+      } else {
+        tryNext();
+      }
+    };
+    imgEl.onerror = () => {
+      tryNext();
+    };
+
+    tryNext();
+  }
+
   async function loadProfileAndChannel(forceRefresh = false) {
-    if (!forceRefresh && userProfile && channelInfo && (Date.now() - lastProfileSyncAt) < ACCOUNT_FRESH_MS) {
+    if (!forceRefresh && userProfile && normalizeGoogleAvatarUrl(userProfile.picture) && channelInfo && (Date.now() - lastProfileSyncAt) < ACCOUNT_FRESH_MS) {
       renderAccountUI();
       return;
     }
@@ -4136,7 +4203,7 @@ var YouTubeAccountModule = (() => {
           restoreFromNonSecretCache(YouTubeOAuthModule.getState().userEmail);
           return;
         }
-        const [userRes, chanRes] = await Promise.all([
+        const [userResV3, chanRes] = await Promise.all([
           YouTubeApiClient.request('https://www.googleapis.com/oauth2/v3/userinfo', {
             requireAuth: true,
             useCache: false
@@ -4147,36 +4214,63 @@ var YouTubeAccountModule = (() => {
           ).catch(() => null)
         ]);
 
-        if (userRes) {
-          userProfile = {
-            sub: userRes.sub || '',
-            name: userRes.name || userRes.given_name || 'Google User',
-            email: userRes.email || '',
-            picture: userRes.picture || ''
-          };
-          YouTubeOAuthModule.setUserEmail(userProfile.email, userProfile.name, userProfile.picture, userProfile.sub);
+        let userRes = userResV3;
+        if (!userRes || !normalizeGoogleAvatarUrl(userRes.picture)) {
+          const userResV2 = await YouTubeApiClient.request('https://www.googleapis.com/oauth2/v2/userinfo', {
+            requireAuth: true,
+            useCache: false
+          }).catch(() => null);
+          if (userResV2 && (userResV2.picture || userResV2.email || userResV2.name)) {
+            userRes = {
+              ...(userRes || {}),
+              sub: (userRes && userRes.sub) || userResV2.id || '',
+              name: (userRes && userRes.name) || userResV2.name || userResV2.given_name || '',
+              email: (userRes && userRes.email) || userResV2.email || '',
+              picture: (userRes && normalizeGoogleAvatarUrl(userRes.picture)) || normalizeGoogleAvatarUrl(userResV2.picture) || ''
+            };
+          }
         }
 
+        const oauthHint = YouTubeOAuthModule.getState();
         const ch = chanRes && Array.isArray(chanRes.items) && chanRes.items[0] ? chanRes.items[0] : null;
         if (ch) {
           const thumbs = ch.snippet?.thumbnails || {};
           channelInfo = {
             id: ch.id,
             title: decodeHtmlEntities(ch.snippet?.title || 'Kênh YouTube'),
-            thumbnail: thumbs.medium?.url || thumbs.default?.url || '',
+            thumbnail: normalizeGoogleAvatarUrl(thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || ''),
             subscriberCount: ch.statistics?.subscriberCount || '0',
             videoCount: ch.statistics?.videoCount || '0',
             likesPlaylistId: ch.contentDetails?.relatedPlaylists?.likes || 'LL',
             uploadsPlaylistId: ch.contentDetails?.relatedPlaylists?.uploads || ''
           };
-          if (!userProfile) {
-            userProfile = {
-              name: channelInfo.title,
-              email: 'YouTube Channel',
-              picture: channelInfo.thumbnail
-            };
-          }
         }
+
+        if (userRes) {
+          const resolvedPic = normalizeGoogleAvatarUrl(
+            userRes.picture
+            || (userProfile && userProfile.picture)
+            || oauthHint.userPicture
+            || (channelInfo && channelInfo.thumbnail)
+            || ''
+          );
+          userProfile = {
+            sub: userRes.sub || (userProfile && userProfile.sub) || '',
+            name: userRes.name || userRes.given_name || (userProfile && userProfile.name) || 'Google User',
+            email: userRes.email || (userProfile && userProfile.email) || '',
+            picture: resolvedPic
+          };
+          YouTubeOAuthModule.setUserEmail(userProfile.email, userProfile.name, userProfile.picture, userProfile.sub);
+        } else if (channelInfo && !userProfile) {
+          userProfile = {
+            name: channelInfo.title,
+            email: oauthHint.userEmail || 'YouTube Channel',
+            picture: channelInfo.thumbnail
+          };
+        } else if (channelInfo && userProfile && !normalizeGoogleAvatarUrl(userProfile.picture) && channelInfo.thumbnail) {
+          userProfile.picture = channelInfo.thumbnail;
+        }
+
         if (userRes || ch) {
           lastProfileSyncAt = Date.now();
           saveNonSecretCache();
@@ -4216,10 +4310,18 @@ var YouTubeAccountModule = (() => {
     const isFullyConnected = !!(oauthState.status === 'connected' || oauthState.status === 'offline_hold' || oauthState.status === 'refreshing' || oauthState.status === 'verifying');
     const displayName = (userProfile && userProfile.name) || oauthState.userName || oauthState.userEmail || '';
     const displayEmail = (userProfile && userProfile.email) || oauthState.userEmail || '';
-    const pic = (userProfile && userProfile.picture) || oauthState.userPicture || (channelInfo && channelInfo.thumbnail) || '';
+    const picCandidates = [
+      userProfile && userProfile.picture,
+      oauthState.userPicture,
+      channelInfo && channelInfo.thumbnail
+    ];
     const defaultAvatarSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23d0bcff'%3E%3Cpath d='M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z'/%3E%3C/svg%3E";
 
-    if (headerAvatar) headerAvatar.src = pic || defaultAvatarSvg;
+    if (headerAvatar) {
+      applyAvatarCandidates(headerAvatar, picCandidates, {
+        fallbackUrl: defaultAvatarSvg
+      });
+    }
     if (headerLabel) {
       if (isSessionActive && displayName && oauthState.status !== 'reauth_required') headerLabel.innerText = displayName;
       else if (oauthState.status === 'reauth_required') headerLabel.innerText = displayName ? `${displayName} (Làm mới)` : 'Cần xác thực lại';
@@ -4231,15 +4333,22 @@ var YouTubeAccountModule = (() => {
     }
 
     if (avatarImg && avatarFallback) {
-      if (pic) {
-        avatarImg.src = pic;
-        avatarImg.style.display = 'block';
-        avatarFallback.style.display = 'none';
-      } else {
+      avatarFallback.innerText = displayName ? displayName.charAt(0).toUpperCase() : 'Y';
+      const hasValidCurImg = !!(avatarImg.getAttribute('src') && avatarImg.complete && avatarImg.naturalWidth > 0 && picCandidates.some(c => normalizeGoogleAvatarUrl(c) === avatarImg.getAttribute('src')));
+      if (!hasValidCurImg) {
         avatarImg.style.display = 'none';
         avatarFallback.style.display = 'inline';
-        avatarFallback.innerText = displayName ? displayName.charAt(0).toUpperCase() : 'Y';
       }
+      applyAvatarCandidates(avatarImg, picCandidates, {
+        onLoaded: () => {
+          avatarImg.style.display = 'block';
+          avatarFallback.style.display = 'none';
+        },
+        onExhausted: () => {
+          avatarImg.style.display = 'none';
+          avatarFallback.style.display = 'inline';
+        }
+      });
     }
 
     if (nameEl) {
@@ -5297,7 +5406,7 @@ var YouTubeLibraryModule = (() => {
     box.innerHTML = `
       <div class="yt-account-card" style="padding:11px 12px; margin-bottom:10px;">
         <div class="yt-account-profile-row" style="gap:10px;">
-          <img class="yt-channel-avatar" src="${escapeHtml(ch.thumbnail || defaultSvgCover)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img class="yt-channel-avatar" referrerpolicy="no-referrer" src="${escapeHtml(ch.thumbnail || defaultSvgCover)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
           <div style="flex:1; min-width:0;">
             <div style="font-size:14px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(ch.title)}</div>
             <div style="font-size:11.5px; color:var(--outline); margin-top:2px;">${ch.videoCount} video · ${ch.subscriberCount} người đăng ký</div>
@@ -5892,7 +6001,7 @@ var YouTubeLibraryModule = (() => {
         const card = document.createElement('div');
         card.className = 'yt-result-card';
         card.innerHTML = `
-          <img class="yt-channel-avatar" src="${escapeHtml(entry.thumbnail)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img class="yt-channel-avatar" referrerpolicy="no-referrer" src="${escapeHtml(entry.thumbnail)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
           <div class="song-info">
             <span class="song-card-title">${escapeHtml(entry.title)}</span>
             <span class="song-card-sub">Nghệ sĩ / Kênh · ${escapeHtml(entry.description || 'Chạm để xem bài hát')}</span>
@@ -6234,132 +6343,13 @@ function switchYouTubeSubTab(sub, btnEl) {
 }
 window.switchYouTubeSubTab = switchYouTubeSubTab;
 
-async function exportUpgradedYmsHtml() {
-  const fileName = 'YMS-music-integrated.html';
-  const bridge = typeof getAndroidBridge === 'function' ? getAndroidBridge() : null;
-  if (bridge && typeof bridge.exportHtmlFile === 'function') {
-    try { bridge.exportHtmlFile(fileName); vibrate(); return; } catch (e) {}
-  }
-  try {
-    const clonedRoot = document.documentElement.cloneNode(true);
-    clonedRoot.querySelectorAll('#www-widgetapi-script, script[src*="youtube.com/iframe_api"], script[src*="_aistudio-iframe.js"], script[src*="html2canvas-pro"]').forEach((el) => el.remove());
-    clonedRoot.querySelectorAll('style').forEach((st) => {
-      if (st.textContent && st.textContent.includes('aistudio-hover-highlight')) st.remove();
-    });
-    clonedRoot.querySelectorAll('link[rel="manifest"]').forEach((el) => el.remove());
-
-    const isLocalRelAsset = (val) => {
-      const s = String(val || '').trim();
-      return !!s && !/^(https?:|data:|blob:|mailto:|javascript:)/i.test(s);
-    };
-
-    const iconLink = clonedRoot.querySelector('link[rel="icon"]');
-    if (iconLink) {
-      const iconHref = iconLink.getAttribute('href');
-      if (isLocalRelAsset(iconHref)) {
-        try {
-          const iconResp = await fetch(iconHref, { cache: 'no-store' });
-          if (iconResp.ok) {
-            const svgText = await iconResp.text();
-            iconLink.setAttribute('href', 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText));
-          }
-        } catch (_e) {}
-      }
-    }
-
-    const cssLinks = Array.from(clonedRoot.querySelectorAll('link[rel="stylesheet"][href]'));
-    for (const linkEl of cssLinks) {
-      const href = linkEl.getAttribute('href');
-      if (!isLocalRelAsset(href)) continue;
-      try {
-        const cssResp = await fetch(href, { cache: 'no-store' });
-        if (cssResp.ok) {
-          const cssText = await cssResp.text();
-          const styleEl = document.createElement('style');
-          styleEl.setAttribute('data-yms-inlined-css', href);
-          styleEl.textContent = cssText.replace(/<\/style/gi, '<\\/style');
-          linkEl.replaceWith(styleEl);
-        }
-      } catch (_e) {}
-    }
-
-    const localScripts = Array.from(clonedRoot.querySelectorAll('script[src]'));
-    for (const scEl of localScripts) {
-      const src = scEl.getAttribute('src');
-      if (!isLocalRelAsset(src)) continue;
-      try {
-        const jsResp = await fetch(src, { cache: 'no-store' });
-        if (jsResp.ok) {
-          const jsText = await jsResp.text();
-          const inlineScript = document.createElement('script');
-          inlineScript.setAttribute('data-yms-inlined-src', src);
-          inlineScript.textContent = jsText.replace(/<\/script/gi, '<\\/script');
-          scEl.replaceWith(inlineScript);
-        }
-      } catch (_e) {}
-    }
-
-    const dockClone = clonedRoot.querySelector('#yt-player-dock');
-    if (dockClone) {
-      dockClone.querySelectorAll('#yt-iframe-target, iframe').forEach((el) => el.remove());
-      const freshTarget = document.createElement('div');
-      freshTarget.id = 'yt-iframe-target';
-      dockClone.appendChild(freshTarget);
-    }
-    const bodyClone = clonedRoot.querySelector('body');
-    if (bodyClone) bodyClone.classList.remove('source-youtube', 'yt-interaction-needed', 'has-mini-player', 'yms-in-pip');
-    clonedRoot.removeAttribute('style');
-    clonedRoot.querySelectorAll('.tab-content').forEach((tab) => tab.classList.toggle('active', tab.id === 'tab-player'));
-    clonedRoot.querySelectorAll('.nav-item').forEach((nav) => nav.classList.toggle('active', nav.getAttribute('data-tab') === 'player'));
-    clonedRoot.querySelectorAll('#yt-subnav-bar .yt-subtab-btn').forEach((b) => b.classList.toggle('active', b.getAttribute('data-ytsub') === 'home'));
-    clonedRoot.querySelectorAll('#tab-youtube .yt-subtab-pane').forEach((p) => p.classList.toggle('active', p.id === 'yt-subtab-home'));
-    const ytSubnavClone = clonedRoot.querySelector('#yt-subnav-bar');
-    if (ytSubnavClone) ytSubnavClone.style.display = 'grid';
-    const miniClone = clonedRoot.querySelector('#mini-player');
-    if (miniClone) miniClone.classList.remove('visible');
-    const permClone = clonedRoot.querySelector('#perm-banner');
-    if (permClone) permClone.classList.remove('active');
-    const statsClone = clonedRoot.querySelector('#lib-stats-bar');
-    if (statsClone) statsClone.classList.remove('visible');
-    const songListClone = clonedRoot.querySelector('#song-list');
-    if (songListClone) {
-      songListClone.innerHTML = '<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Thêm nhạc</b> để chọn bài hoặc quét thư mục.</div>';
-      songListClone.classList.remove('no-alpha');
-    }
-    const lyricsClone = clonedRoot.querySelector('#lyrics-track');
-    if (lyricsClone) { lyricsClone.removeAttribute('style'); lyricsClone.innerHTML = '<div style="text-align:center;color:var(--outline);padding:60px 20px;">Chưa có lời bài hát</div>'; }
-    const setHomeClone = clonedRoot.querySelector('#settings-home-view');
-    const setDetailClone = clonedRoot.querySelector('#settings-detail-view');
-    const setSearchClone = clonedRoot.querySelector('#settings-search-input');
-    const setSearchResClone = clonedRoot.querySelector('#settings-search-results');
-    const setGroupsClone = clonedRoot.querySelector('#settings-groups-list');
-    if (setHomeClone) setHomeClone.classList.remove('hidden', 'entering');
-    if (setDetailClone) setDetailClone.classList.remove('active');
-    if (setSearchClone) setSearchClone.setAttribute('value', '');
-    if (setSearchResClone) { setSearchResClone.classList.remove('active'); setSearchResClone.innerHTML = ''; }
-    if (setGroupsClone) setGroupsClone.style.display = '';
-    clonedRoot.querySelectorAll('.bottom-sheet, #yms-settings-sheet, #yms-confirm-modal, #sheet-backdrop').forEach(el => el.classList.remove('active'));
-
-    const docHtml = '<!DOCTYPE html>\n' + clonedRoot.outerHTML;
-    const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
-    await writeBlobToChosenLocation(blob, fileName, 'text/html');
-    if (typeof showToast === 'function') showToast('Đã xuất tệp ' + fileName);
-    vibrate();
-  } catch (e) {
-    if (e && e.name === 'AbortError') return;
-    if (typeof showToast === 'function') showToast('Không thể xuất file HTML: ' + (e.message || 'Lỗi không xác định'));
-  }
-}
-window.exportUpgradedYmsHtml = exportUpgradedYmsHtml;
-
 window.YMSYouTubeIntegration = {
   oauth: YouTubeOAuthModule,
   api: YouTubeApiClient,
   account: YouTubeAccountModule,
   library: YouTubeLibraryModule,
   player: YouTubePlayerBridge,
-  switchSubTab: switchYouTubeSubTab,
-  exportHtml: exportUpgradedYmsHtml
+  switchSubTab: switchYouTubeSubTab
 };
 
 let ytModuleInitialized = false;

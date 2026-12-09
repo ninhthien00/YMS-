@@ -64,53 +64,159 @@
 
           <img id="art-img" class="cover-art" src="./assets/images/default-cover.svg" alt="Cover Art">
 
-          <svg class="vinyl-arm-base" viewBox="0 0 110 290" aria-hidden="true">
+          <svg class="vinyl-arm-base" viewBox="0 0 180 340" aria-hidden="true">
             <defs>
-              <linearGradient id="arm-plinth-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#25252c"></stop>
-                <stop offset="52%" stop-color="#131318"></stop>
-                <stop offset="100%" stop-color="#08080b"></stop>
+              <linearGradient id="tonearm-base-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#222522"></stop>
+                <stop offset="45%" stop-color="#1B1D1B"></stop>
+                <stop offset="100%" stop-color="#151715"></stop>
               </linearGradient>
+              <linearGradient id="tonearm-base-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#424542"></stop>
+                <stop offset="48%" stop-color="#2A2D2A"></stop>
+                <stop offset="100%" stop-color="#121412"></stop>
+              </linearGradient>
+              <radialGradient id="tonearm-well-grad" cx="38%" cy="35%" r="65%">
+                <stop offset="0%" stop-color="#262926"></stop>
+                <stop offset="68%" stop-color="#171917"></stop>
+                <stop offset="100%" stop-color="#101210"></stop>
+              </radialGradient>
+              <filter id="tonearm-base-shadow" x="-60%" y="-40%" width="240%" height="220%">
+                <feDropShadow dx="4" dy="6" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.58"></feDropShadow>
+              </filter>
             </defs>
-            <!-- Stationary Unclipped Stadium Plinth Base -->
-            <rect x="45" y="6" width="46" height="72" rx="23" fill="url(#arm-plinth-grad)" stroke="rgba(255,255,255,0.14)" stroke-width="1.2"></rect>
-            <!-- Rear Anti-Skate / Rest Post -->
-            <circle cx="68" cy="22" r="4.2" fill="#18181f" stroke="rgba(255,255,255,0.16)" stroke-width="0.9"></circle>
-            <!-- Outer Turntable Gimbal Bearing Deck -->
-            <circle cx="68" cy="52" r="16.5" fill="#121217" stroke="rgba(255,255,255,0.12)" stroke-width="1"></circle>
-            <circle cx="68" cy="52" r="12.5" fill="#1b1b22" stroke="rgba(255,255,255,0.18)" stroke-width="1"></circle>
+            <!-- Pivot Base: vertical capsule (ratio 1:2.6 -> 36 x 93.6), matte charcoal #1B1D1B -->
+            <g id="tonearm-pivot-base" filter="url(#tonearm-base-shadow)">
+              <rect x="114" y="10" width="36" height="93.6" rx="18" fill="url(#tonearm-base-fill)" stroke="url(#tonearm-base-rim)" stroke-width="1.15"></rect>
+              <!-- Subtle matte plinth recessed groove & anti-skate micro-stud -->
+              <circle cx="132" cy="48" r="14.5" fill="url(#tonearm-well-grad)" stroke="#2E312E" stroke-width="0.9"></circle>
+              <circle cx="132" cy="84" r="3.4" fill="#181A18" stroke="#424542" stroke-width="0.75"></circle>
+              <circle cx="132" cy="84" r="1.2" fill="#2E312E"></circle>
+            </g>
           </svg>
 
-          <svg class="vinyl-arm" viewBox="0 0 110 290" aria-hidden="true">
+          <svg class="vinyl-arm" viewBox="0 0 180 340" aria-hidden="true">
             <defs>
-              <linearGradient id="arm-rod-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#9e9ea8"></stop>
-                <stop offset="35%" stop-color="#f5f5fa"></stop>
-                <stop offset="72%" stop-color="#c2c2cc"></stop>
-                <stop offset="100%" stop-color="#6e6e78"></stop>
+              <!-- Brushed satin aluminum horizontal cylinder gradient (left-lit at 35%) -->
+              <linearGradient id="tonearm-satin-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#9FA39F"></stop>
+                <stop offset="35%" stop-color="#ECEFEC"></stop>
+                <stop offset="68%" stop-color="#A6AAA6"></stop>
+                <stop offset="100%" stop-color="#6E726E"></stop>
               </linearGradient>
-              <linearGradient id="arm-head-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#222228"></stop>
-                <stop offset="55%" stop-color="#121216"></stop>
-                <stop offset="100%" stop-color="#09090c"></stop>
+              <!-- Subtle perpendicular gradient for the J-bend elbow -->
+              <linearGradient id="tonearm-elbow-grad" x1="8%" y1="15%" x2="92%" y2="0%">
+                <stop offset="0%" stop-color="#9FA39F"></stop>
+                <stop offset="35%" stop-color="#ECEFEC"></stop>
+                <stop offset="70%" stop-color="#A6AAA6"></stop>
+                <stop offset="100%" stop-color="#6E726E"></stop>
               </linearGradient>
+              <!-- Dark painted metal gradients (#1A1C1A to #2E312E) -->
+              <linearGradient id="tonearm-dark-metal" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#2E312E"></stop>
+                <stop offset="50%" stop-color="#222522"></stop>
+                <stop offset="100%" stop-color="#1A1C1A"></stop>
+              </linearGradient>
+              <linearGradient id="tonearm-gimbal-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#2E312E"></stop>
+                <stop offset="48%" stop-color="#2A2C2A"></stop>
+                <stop offset="100%" stop-color="#1A1C1A"></stop>
+              </linearGradient>
+              <!-- Two-tier counterweight horizontal cylinder gradient (#2E302E slate gray) -->
+              <linearGradient id="tonearm-cw-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#252725"></stop>
+                <stop offset="32%" stop-color="#404340"></stop>
+                <stop offset="64%" stop-color="#2E302E"></stop>
+                <stop offset="100%" stop-color="#1B1D1B"></stop>
+              </linearGradient>
+              <linearGradient id="tonearm-collar-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#222422"></stop>
+                <stop offset="34%" stop-color="#363936"></stop>
+                <stop offset="100%" stop-color="#1A1C1A"></stop>
+              </linearGradient>
+              <linearGradient id="tonearm-cartridge-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#202220"></stop>
+                <stop offset="65%" stop-color="#161816"></stop>
+                <stop offset="100%" stop-color="#111311"></stop>
+              </linearGradient>
+              <!-- Layered drop shadows: floating shaft layer vs closer headshell/cartridge tip -->
+              <filter id="tonearm-arm-shadow" x="-60%" y="-40%" width="260%" height="240%">
+                <feDropShadow dx="10" dy="12" stdDeviation="5.5" flood-color="#000000" flood-opacity="0.45"></feDropShadow>
+              </filter>
+              <filter id="tonearm-head-shadow" x="-80%" y="-60%" width="280%" height="260%">
+                <feDropShadow dx="3" dy="4" stdDeviation="2.7" flood-color="#000000" flood-opacity="0.55"></feDropShadow>
+              </filter>
             </defs>
-            <!-- Rotating Rear Tonearm Stub & Counterweight -->
-            <g transform="rotate(7.3 68 52)">
-              <line x1="68" y1="52" x2="68" y2="23" stroke="url(#arm-rod-grad)" stroke-width="5.6" stroke-linecap="round"></line>
-              <rect x="59.5" y="18" width="17" height="16" rx="4" fill="url(#arm-head-grad)" stroke="rgba(255,255,255,0.22)" stroke-width="1.1"></rect>
-              <line x1="61" y1="26" x2="75" y2="26" stroke="rgba(255,255,255,0.22)" stroke-width="1.1"></line>
-              <rect x="61.5" y="43" width="13" height="19" rx="3.5" fill="#18181e" stroke="rgba(255,255,255,0.2)" stroke-width="1.1"></rect>
+
+            <!-- Entire rotating assembly aligned around true pivot (132, 48), tilted 17 deg (1 to 7 o'clock) -->
+            <g id="tonearm-moving-assembly" transform="rotate(17 132 48)">
+              <!-- Layer 1: Gimbal, Counterweight, Collar, Shaft & J-bend (shadow: X+10, Y+12, blur ~11px, 0.45) -->
+              <g filter="url(#tonearm-arm-shadow)">
+                <!-- Rear counterweight stem -->
+                <rect x="128.8" y="16" width="6.4" height="20" fill="url(#tonearm-satin-grad)"></rect>
+
+                <!-- Two-tier horizontal cylindrical Counterweight -->
+                <g id="tonearm-counterweight">
+                  <rect x="117" y="11.5" width="30" height="10" rx="2.4" fill="url(#tonearm-cw-grad)" stroke="#181A18" stroke-width="0.6"></rect>
+                  <line x1="119" y1="12.4" x2="144" y2="12.4" stroke="#424542" stroke-width="0.9" stroke-linecap="round"></line>
+                  <rect x="120.5" y="21.8" width="23" height="6.2" rx="1.8" fill="url(#tonearm-cw-grad)" stroke="#181A18" stroke-width="0.6"></rect>
+                  <line x1="122" y1="22.5" x2="141.5" y2="22.5" stroke="#424542" stroke-width="0.75" stroke-linecap="round"></line>
+                </g>
+
+                <!-- Gimbal Block: rounded square (#2A2C2A) with top & left #424542 edge highlight -->
+                <g id="tonearm-gimbal-block">
+                  <rect x="118.5" y="34.5" width="27" height="27" rx="5" fill="url(#tonearm-gimbal-grad)" stroke="#181A18" stroke-width="0.8"></rect>
+                  <path d="M 119.3 56.5 L 119.3 39.5 Q 119.3 35.3 123.5 35.3 L 140.5 35.3" fill="none" stroke="#424542" stroke-width="1" stroke-linecap="round"></path>
+                  <!-- Center gimbal axle cap -->
+                  <circle cx="132" cy="48" r="5.6" fill="#222422" stroke="#424542" stroke-width="0.8"></circle>
+                  <circle cx="132" cy="48" r="2.2" fill="#8C908C"></circle>
+                </g>
+
+                <!-- Collar: short cylindrical coupling (#222422) -->
+                <g id="tonearm-collar">
+                  <rect x="125.8" y="61.2" width="12.4" height="9.2" rx="2" fill="url(#tonearm-collar-grad)" stroke="#181A18" stroke-width="0.6"></rect>
+                  <path d="M 126.5 69.6 L 126.5 62.6 Q 126.5 61.9 127.6 61.9 L 136.8 61.9" fill="none" stroke="#424542" stroke-width="0.8" stroke-linecap="round"></path>
+                </g>
+
+                <!-- Tonearm Shaft (dia 7.2 = 1/5 pivot base width) + J-bend elbow (+17 deg -> 34 deg total) -->
+                <g id="tonearm-shaft">
+                  <rect x="128.4" y="70.2" width="7.2" height="156" fill="url(#tonearm-satin-grad)"></rect>
+                  <path d="M 128.4 226 A 20.4 20.4 0 0 0 127.51 231.96 L 134.39 234.07 A 27.6 27.6 0 0 1 135.6 226 Z" fill="url(#tonearm-elbow-grad)"></path>
+                  <g transform="translate(130.95 233.02) rotate(17)">
+                    <rect x="-3.6" y="-0.3" width="7.2" height="36.2" fill="url(#tonearm-satin-grad)"></rect>
+                  </g>
+                </g>
+              </g>
+
+              <!-- Layer 2: Coaxial Headshell (1:2.1) & Matte Cartridge with finger lift (shadow: X+3, Y+4, blur ~5.5px, 0.55) -->
+              <g filter="url(#tonearm-head-shadow)" transform="translate(130.95 233.02) rotate(17) translate(0 35.4)">
+                <!-- Matte-black Cartridge underneath headshell + tiny right-side finger lift + stylus -->
+                <g id="tonearm-cartridge">
+                  <!-- Tiny right-edge finger lift tab -->
+                  <path d="M 7.2 21.8 L 14.2 20.8 Q 16.5 20.4 17.2 18.4" fill="none" stroke="#222522" stroke-width="2.4" stroke-linecap="round"></path>
+                  <path d="M 7.5 21.1 L 14.0 20.2 Q 16.0 19.9 16.6 18.2" fill="none" stroke="#424542" stroke-width="0.7" stroke-linecap="round"></path>
+                  <!-- Matte black cartridge body protruding beneath headshell -->
+                  <rect x="-5.4" y="21" width="10.8" height="16.4" rx="2" fill="url(#tonearm-cartridge-grad)" stroke="#2E312E" stroke-width="0.65"></rect>
+                  <line x1="-4.6" y1="22" x2="-4.6" y2="35.6" stroke="#424542" stroke-width="0.7" stroke-linecap="round"></line>
+                  <!-- Subtle stylus cantilever & needle tip -->
+                  <line x1="0" y1="37" x2="0" y2="41.4" stroke="#B6BAB6" stroke-width="1.35" stroke-linecap="round"></line>
+                  <circle cx="0" cy="41.4" r="1.05" fill="#ECEFEC"></circle>
+                </g>
+
+                <!-- Headshell: rounded rect rx=4, ratio 1:2.1 (16 x 33.6), coaxial with lower shaft -->
+                <g id="tonearm-headshell">
+                  <!-- Ferrule collar coupling -->
+                  <rect x="-4.6" y="-1.8" width="9.2" height="3.8" rx="1.1" fill="#222422" stroke="#424542" stroke-width="0.6"></rect>
+                  <!-- Main headshell body -->
+                  <rect x="-8" y="1" width="16" height="33.6" rx="4" fill="url(#tonearm-dark-metal)" stroke="#181A18" stroke-width="0.8"></rect>
+                  <!-- Top & left raised bevel highlight (#424542) -->
+                  <path d="M -7.3 30.2 L -7.3 5.2 Q -7.3 1.7 -3.8 1.7 L 4.4 1.7" fill="none" stroke="#424542" stroke-width="0.95" stroke-linecap="round"></path>
+                  <!-- Subtle twin mounting screw recesses -->
+                  <circle cx="-2.8" cy="11.5" r="1.3" fill="#141614" stroke="#424542" stroke-width="0.45"></circle>
+                  <circle cx="2.8" cy="11.5" r="1.3" fill="#141614" stroke="#424542" stroke-width="0.45"></circle>
+                </g>
+              </g>
             </g>
-            <!-- Central Gimbal Pivot Cap & Axle -->
-            <circle cx="68" cy="52" r="8.2" fill="#23232b" stroke="rgba(255,255,255,0.24)" stroke-width="1.1"></circle>
-            <circle cx="68" cy="52" r="3.3" fill="#d8d8e2"></circle>
-            <!-- Straight Cylindrical Silver Tonearm Rod -->
-            <line x1="68" y1="52" x2="46" y2="224" stroke="url(#arm-rod-grad)" stroke-width="6.2" stroke-linecap="round"></line>
-            <!-- Matte-Black Rectangular Headshell / Cartridge -->
-            <rect x="36.5" y="219" width="16.5" height="36" rx="3.8" fill="url(#arm-head-grad)" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" transform="rotate(7.3 46 224)"></rect>
-            <!-- Crisp Silver Stylus Needle Tip -->
-            <line x1="34" y1="247" x2="22" y2="258" stroke="#f0f0f5" stroke-width="2.4" stroke-linecap="round"></line>
           </svg>
         </div>
 
@@ -631,6 +737,14 @@
                 <label class="switch"><input type="checkbox" id="toggle-lyric-anim" onchange="toggleLyricAnim(this.checked)"><span class="slider"></span></label>
               </div>
 
+              <div class="set-row inline" id="set-row-word-sync">
+                <div class="set-row-text">
+                  <div class="setting-label">Đồng bộ từng từ (Word-by-Word)</div>
+                  <div class="set-row-sub">Highlight từng từ theo thời gian thực nếu lời nhạc có timestamp chi tiết</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-word-sync" checked="" onchange="toggleWordByWordSync(this.checked)"><span class="slider"></span></label>
+              </div>
+
               <div class="set-row inline" id="set-row-auto-trans">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="auto_trans">Dịch lời sang tiếng Việt</div>
@@ -1011,14 +1125,6 @@
                 <input type="file" id="wv-backup-import-input" accept=".json,application/json" style="display:none;" onchange="importYmsBackupJson(this.files[0])">
               </div>
 
-              <button type="button" class="set-row tap" id="set-row-export-html" onclick="exportUpgradedYmsHtml()">
-                <div class="set-row-text">
-                  <div class="setting-label">Xuất tệp HTML YMS</div>
-                  <div class="set-row-sub">Lưu bản YMS-music-integrated.html về máy</div>
-                </div>
-                <span class="set-row-value">Xuất</span>
-              </button>
-
               <button type="button" class="set-row tap danger" id="set-row-clear-all" onclick="clearAllData()">
                 <div class="set-row-text">
                   <div class="setting-label">Xóa dữ liệu &amp; Đặt lại</div>
@@ -1063,7 +1169,7 @@
         </div>
         <div class="ytm-header-actions">
           <button type="button" id="yt-header-account-pill" class="yt-header-account-pill" onclick="switchYouTubeSubTab('account')" title="Quản lý tài khoản Google">
-            <img id="yt-header-avatar" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23d0bcff'%3E%3Cpath d='M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z'/%3E%3C/svg%3E" alt="">
+            <img id="yt-header-avatar" referrerpolicy="no-referrer" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23d0bcff'%3E%3Cpath d='M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z'/%3E%3C/svg%3E" alt="">
             <span id="yt-header-account-label">Đăng nhập</span>
           </button>
         </div>
@@ -1245,7 +1351,7 @@
         <div class="yt-account-card" id="yt-account-card">
           <div class="yt-account-profile-row">
             <div class="yt-avatar" id="yt-user-avatar-box">
-              <img id="yt-user-avatar" src="" alt="" style="display:none; width:100%; height:100%; object-fit:cover;">
+              <img id="yt-user-avatar" referrerpolicy="no-referrer" src="" alt="" style="display:none; width:100%; height:100%; object-fit:cover;">
               <span id="yt-user-avatar-fallback" style="display: inline;">Y</span>
             </div>
             <div style="flex:1; min-width:0;">
@@ -1290,9 +1396,6 @@
         <div class="yt-banner-card" style="font-size:12px; color:var(--outline);">
           <div style="font-weight:800; color:var(--on-surface); margin-bottom:6px;">Phiên &amp; Quyền truy cập</div>
           <div>Phiên Google OAuth 2.0 được lưu an toàn qua Dedicated Service Worker (<code>yms-auth-sw.js</code>) và phát nhạc qua trình phát YouTube IFrame chính thức.</div>
-          <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn-tool" style="min-height:40px; padding:8px 12px; font-size:12px;" onclick="exportUpgradedYmsHtml()">↓ Xuất tệp HTML YMS</button>
-          </div>
         </div>
       </div>
     </div>

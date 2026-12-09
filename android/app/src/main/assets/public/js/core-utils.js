@@ -175,6 +175,7 @@
       set_grp_appearance: 'Giao diện', set_grp_lyrics: 'Lyrics',
       set_grp_youtube: 'YouTube Music', set_grp_library: 'Thư viện', set_grp_system: 'Hệ thống',
       grp_player_ui: 'Giao diện & Hiển thị', player_layout: 'Kiểu trình phát',
+      cover_size: 'Kích thước ảnh cover',
       theme_mode: 'Chủ đề màu', blur_intensity: 'Cường độ Blur nền',
       dynamic_art: 'Đổi màu nền theo ảnh bìa',
       viz_style: 'Hiệu ứng sóng âm', grp_audio_eq: 'Âm thanh & Equalizer 10 dải',
@@ -198,6 +199,7 @@
       set_grp_appearance: 'Appearance', set_grp_lyrics: 'Lyrics',
       set_grp_youtube: 'YouTube Music', set_grp_library: 'Library', set_grp_system: 'System',
       grp_player_ui: 'Display & Appearance', player_layout: 'Player Layout',
+      cover_size: 'Cover Art Size',
       theme_mode: 'Theme Mode', blur_intensity: 'Backdrop Blur Intensity',
       dynamic_art: 'Dynamic cover backdrop',
       viz_style: 'Visualizer Style', grp_audio_eq: 'Audio & 10-Band Equalizer',
@@ -278,6 +280,8 @@
   root.currentFontSize = isFinite(parsedFontSize) ? parsedFontSize : 20;
   var parsedBlur = parseInt(safeGetStorage('yms_blur_intensity', '56'), 10);
   root.blurIntensity = isFinite(parsedBlur) ? parsedBlur : 56;
+  var parsedCoverSize = parseInt(safeGetStorage('yms_cover_size', '100'), 10);
+  root.playerCoverSize = isFinite(parsedCoverSize) ? Math.max(70, Math.min(125, parsedCoverSize)) : 100;
   root.sleepTimerId = null;
   root.sleepTimerType = 'off';
   var parsedOffset = parseFloat(safeGetStorage('yms_lrc_offset', '0'));
@@ -372,6 +376,24 @@
     if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', clamped === 0);
     if (document.body) document.body.classList.toggle('no-ui-blur', clamped === 0);
     root.setSegmentedActive('seg-blur-presets', clamped);
+  };
+
+  root.setPlayerCoverSize = function (val) {
+    var parsed = parseInt(val, 10);
+    var clamped = Math.max(70, Math.min(125, isFinite(parsed) ? parsed : 100));
+    root.playerCoverSize = clamped;
+    safeSetStorage('yms_cover_size', String(clamped));
+
+    var slider = document.getElementById('cover-size-slider');
+    var badge = document.getElementById('cover-size-val-badge');
+    if (slider && parseInt(slider.value, 10) !== clamped) slider.value = clamped;
+    if (badge) badge.innerText = clamped + '%';
+
+    document.documentElement.style.setProperty('--player-cover-scale', (clamped / 100).toFixed(2));
+    root.setSegmentedActive('seg-cover-size-presets', clamped);
+    if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
+      root.YMSSettings.refreshSummaries();
+    }
   };
 
   root.updateNetworkBadge = function (overrideOnline) {

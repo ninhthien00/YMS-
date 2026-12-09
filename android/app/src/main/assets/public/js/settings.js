@@ -159,6 +159,7 @@ var YMSSettings = (() => {
     { id: 'theme', group: 'appearance', rowId: 'set-row-theme', vi: 'Chủ đề màu (Tối / AMOLED / Sáng)', en: 'Theme Mode (Dark / AMOLED / Light)', sub: 'Giao diện', keywords: 'theme dark amoled light mau sac chu de toi sang' },
     { id: 'dynamic-art', group: 'appearance', rowId: 'set-row-dynamic-art', vi: 'Đổi màu nền theo ảnh bìa', en: 'Dynamic cover backdrop', toggleId: 'toggle-dynamic-art', keywords: 'dynamic art anh bia mau nen phoi mau' },
     { id: 'layout', group: 'appearance', rowId: 'set-row-layout', vi: 'Kiểu trình phát (Poweramp / Đĩa than)', en: 'Player Layout', sub: 'Trình phát', keywords: 'layout trinh phat poweramp vinyl dia than' },
+    { id: 'cover-size', group: 'appearance', rowId: 'set-row-cover-size', vi: 'Kích thước ảnh cover (Poweramp / Đĩa tròn)', en: 'Cover Art Size (Poweramp / Vinyl)', sub: 'Trình phát', keywords: 'cover size kich thuoc anh bia to nho poweramp vinyl' },
     { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Cường độ Blur nền', en: 'Backdrop Blur Intensity', sub: 'Hiệu ứng', keywords: 'blur mo nen cuong do hieu ung' },
     { id: 'viz', group: 'appearance', rowId: 'set-row-viz', vi: 'Hiệu ứng sóng âm', en: 'Visualizer Style', sub: 'Hiệu ứng', keywords: 'visualizer song am liquid bars waveform' },
     { id: 'eq-enable', group: 'appearance', rowId: 'set-row-eq-toggle', vi: 'Bật Equalizer 10 dải', en: 'Enable 10-Band Equalizer', toggleId: 'toggle-eq-enabled', keywords: 'eq equalizer am thanh bass treble 10 band' },
@@ -194,7 +195,6 @@ var YMSSettings = (() => {
     { id: 'sys-pip', group: 'system', rowId: 'set-row-syspip', vi: 'Android System PiP', en: 'Android System PiP', toggleId: 'toggle-fpip-system-pip', keywords: 'pip picture in picture thu nho android' },
     { id: 'sys-perms', group: 'system', rowId: 'fpip-permission-setup', vi: 'Quyền ứng dụng, Overlay & Pin (ColorOS)', en: 'App Permissions, Overlay & Battery', sub: 'Quyền', keywords: 'quyen permission overlay pin battery background coloros oneplus app info' },
     { id: 'backup', group: 'system', rowId: 'set-row-backup', vi: 'Sao lưu & Khôi phục dữ liệu JSON', en: 'Backup & Restore JSON', sub: 'Dữ liệu', keywords: 'sao luu backup restore json xuat nhap du lieu' },
-    { id: 'export-html', group: 'system', rowId: 'set-row-export-html', vi: 'Xuất tệp HTML YMS', en: 'Export YMS HTML', sub: 'Dữ liệu', keywords: 'xuat html export file' },
     { id: 'clear-all', group: 'system', rowId: 'set-row-clear-all', vi: 'Xóa dữ liệu & Đặt lại ứng dụng', en: 'Clear All Data & Reset', sub: 'Dữ liệu', keywords: 'xoa du lieu dat lai clear reset' },
     { id: 'wv-bridge', group: 'system', rowId: 'set-row-wv-bridge', vi: 'Trạng thái WebView Bridge & Phiên bản', en: 'WebView Bridge & App Version', sub: 'Hệ thống', keywords: 'webview bridge phien ban version api' }
   ];
@@ -583,6 +583,14 @@ var YMSSettings = (() => {
     const lrcSizeEl = document.getElementById('set-lrc-fontsize-val');
     if (lrcSizeEl && typeof currentFontSize === 'number') {
       lrcSizeEl.innerText = `${currentFontSize}px`;
+    }
+
+    const coverSlider = document.getElementById('cover-size-slider');
+    const coverBadge = document.getElementById('cover-size-val-badge');
+    if (typeof playerCoverSize === 'number') {
+      if (coverSlider && parseInt(coverSlider.value, 10) !== playerCoverSize) coverSlider.value = playerCoverSize;
+      if (coverBadge) coverBadge.innerText = `${playerCoverSize}%`;
+      if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-cover-size-presets', playerCoverSize);
     }
 
     if (activeGroup) {
