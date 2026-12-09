@@ -521,11 +521,11 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
     window.pendingRestoreSeek = null;
   }
 
-  if (activeHqCoverBlobUrl && activeHqCoverBlobUrl.startsWith('blob:')) {
+  if (activeHqCoverBlobUrl && String(activeHqCoverBlobUrl).startsWith('blob:')) {
     try { URL.revokeObjectURL(activeHqCoverBlobUrl); } catch (e) {}
-    activeHqCoverBlobUrl = null;
-    window.activeHqCoverBlobUrl = null;
   }
+  activeHqCoverBlobUrl = null;
+  window.activeHqCoverBlobUrl = null;
 
   const slideCls = direction === 'prev' ? 'slide-prev' : 'slide-next';
   if (artImg) {
@@ -652,7 +652,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
   if (miniArt) miniArt.src = thumbCover;
 
   if (fileObj && typeof extractFullResCoverUrl === 'function') {
-    extractFullResCoverUrl(fileObj).then(hqUrl => {
+    extractFullResCoverUrl(fileObj, song).then(hqUrl => {
       if (playbackToken !== myToken || curIndex !== idx) {
         if (hqUrl && hqUrl.startsWith('blob:')) URL.revokeObjectURL(hqUrl);
         return;
@@ -665,13 +665,14 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       if (hqUrl) {
         if (artImg) artImg.src = hqUrl;
         if (bgBlur) bgBlur.src = hqUrl;
+        if (miniArt) miniArt.src = hqUrl;
         if (lrcHeaderArt) lrcHeaderArt.src = hqUrl;
         if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
         if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
       }
     });
   } else if (isNativeSongUri && typeof ensureNativeHqCoverDataUrlForSong === 'function') {
-    ensureNativeHqCoverDataUrlForSong(song).then(hqDataUrl => {
+    ensureNativeHqCoverDataUrlForSong(song, { maxDim: 1024 }).then(hqDataUrl => {
       if (playbackToken !== myToken || curIndex !== idx || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
       if (activeHqCoverBlobUrl && activeHqCoverBlobUrl.startsWith('blob:')) {
         URL.revokeObjectURL(activeHqCoverBlobUrl);
@@ -680,6 +681,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       window.activeHqCoverBlobUrl = hqDataUrl;
       if (artImg) artImg.src = hqDataUrl;
       if (bgBlur) bgBlur.src = hqDataUrl;
+      if (miniArt) miniArt.src = hqDataUrl;
       if (lrcHeaderArt) lrcHeaderArt.src = hqDataUrl;
       if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
       if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
@@ -705,7 +707,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       if (miniArtistEl) miniArtistEl.innerText = hydrated.artist;
       if (hvTitleEl) hvTitleEl.innerText = hydrated.title;
       if (hvArtistEl) hvArtistEl.innerText = hydrated.artist;
-      updateLyricsHeaderInfo(hydrated.title, nextArtistAlbum, hydrated.coverUrl || defaultSvgCover);
+      updateLyricsHeaderInfo(hydrated.title, nextArtistAlbum, activeHqCoverBlobUrl || hydrated.coverUrl || defaultSvgCover);
       const nextExt = hydrated.format || (hydrated.fileName.split('.').pop() || 'AUDIO').toUpperCase();
       const nextKhz = ((hydrated.sampleRate || 44100) / 1000).toFixed(1).replace(/\.0$/, '');
       const nextDetail = hydrated.bitDepth ? `${hydrated.bitDepth}-BIT` : (hydrated.bitrate ? `${hydrated.bitrate} KBPS` : nextExt);
@@ -844,7 +846,7 @@ var UnifiedPlaybackController = (() => {
       const cropSize = Math.max(1, Math.min(nw, activeH));
       const sx = Math.round((nw - cropSize) * 0.5);
       const sy = Math.round((nh - cropSize) * 0.5);
-      const outSize = Math.min(512, cropSize);
+      const outSize = Math.min(1024, cropSize);
       const cvs = document.createElement('canvas');
       cvs.width = outSize;
       cvs.height = outSize;

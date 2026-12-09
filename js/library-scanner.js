@@ -598,20 +598,43 @@ async function finalizeNativeIngestSession(state, silent = false) {
   if (typeof tryRestorePersistedPlaybackState === 'function') {
     tryRestorePersistedPlaybackState();
   }
-  if (state.playingCoverChanged && window.curIndex >= 0 && allSongs[window.curIndex] && typeof ensureSongCoverLoaded === 'function') {
+  if (state.playingCoverChanged && window.curIndex >= 0 && allSongs[window.curIndex]) {
     const playingSong = allSongs[window.curIndex];
-    ensureSongCoverLoaded(playingSong, { forceRefresh: true, maxDim: 512 }).then((freshCover) => {
-      if (!freshCover || isDefaultCover(freshCover) || allSongs[window.curIndex] !== playingSong) return;
-      const artImg = document.getElementById('album-art-img');
+    if (typeof clearNativeHqCoverCacheForSong === 'function') {
+      clearNativeHqCoverCacheForSong(playingSong);
+    }
+    const applyCoverToPlayer = (coverSrc, isHq) => {
+      if (!coverSrc || isDefaultCover(coverSrc) || allSongs[window.curIndex] !== playingSong) return;
+      if (!isHq && window.activeHqCoverBlobUrl) return;
+      if (isHq) {
+        if (window.activeHqCoverBlobUrl && String(window.activeHqCoverBlobUrl).startsWith('blob:')) {
+          try { URL.revokeObjectURL(window.activeHqCoverBlobUrl); } catch (e) {}
+        }
+        window.activeHqCoverBlobUrl = coverSrc;
+      }
+      const playerArtImg = document.getElementById('art-img');
       const bgBlur = document.getElementById('player-bg-blur');
       const miniArt = document.getElementById('mini-art');
       const lrcHeaderArt = document.getElementById('lrc-header-art');
-      if (artImg) artImg.src = freshCover;
-      if (bgBlur) bgBlur.src = freshCover;
-      if (miniArt) miniArt.src = freshCover;
-      if (lrcHeaderArt) lrcHeaderArt.src = freshCover;
+      if (playerArtImg) playerArtImg.src = coverSrc;
+      if (bgBlur) bgBlur.src = coverSrc;
+      if (miniArt) miniArt.src = coverSrc;
+      if (lrcHeaderArt) lrcHeaderArt.src = coverSrc;
+      if (typeof applyDynamicTheme === 'function' && playerArtImg) applyDynamicTheme(playerArtImg);
       if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
-    });
+    };
+    if (typeof ensureSongCoverLoaded === 'function') {
+      ensureSongCoverLoaded(playingSong, { forceRefresh: true, maxDim: 512 }).then((freshCover) => {
+        applyCoverToPlayer(freshCover, false);
+      });
+    }
+    if (playingSong.uri && typeof ensureNativeHqCoverDataUrlForSong === 'function') {
+      ensureNativeHqCoverDataUrlForSong(playingSong, { forceRefresh: true, maxDim: 1024 }).then((hqCover) => {
+        if (hqCover && hqCover.startsWith('data:image/')) {
+          applyCoverToPlayer(hqCover, true);
+        }
+      });
+    }
   }
 
   if (!silent) {

@@ -26,9 +26,9 @@ import java.security.MessageDigest
  */
 object YmsArtworkExtractor {
 
-    private const val MAX_TAG_INSPECT_BYTES = 4 * 1024 * 1024 // 4 MB
-    private const val MAX_EXTERNAL_IMAGE_BYTES = 8 * 1024 * 1024 // 8 MB
-    private const val MAX_FLAC_PICTURE_BYTES = 4 * 1024 * 1024
+    private const val MAX_TAG_INSPECT_BYTES = 16 * 1024 * 1024 // 16 MB
+    private const val MAX_EXTERNAL_IMAGE_BYTES = 12 * 1024 * 1024 // 12 MB
+    private const val MAX_FLAC_PICTURE_BYTES = 16 * 1024 * 1024 // 16 MB
 
     private val FOLDER_COVER_REGEX = Regex(
         "^(cover|folder|album|front|artwork)\\.(jpg|jpeg|png|webp)$",
@@ -70,9 +70,10 @@ object YmsArtworkExtractor {
         coverUriStr: String? = null,
         albumId: Long = -1L,
         sourceType: String = "",
-        maxDim: Int = 512
+        maxDim: Int = 1024
     ): ArtworkResult? {
-        val safeMaxDim = maxDim.coerceIn(64, 1024)
+        val safeMaxDim = maxDim.coerceIn(64, 1440)
+        val jpegQuality = if (safeMaxDim >= 768) 92 else 85
         val trackUri = if (trackUriStr.startsWith("content://", ignoreCase = true) || trackUriStr.startsWith("file://", ignoreCase = true)) {
             try { Uri.parse(trackUriStr) } catch (_: Throwable) { null }
         } else {
@@ -85,7 +86,7 @@ object YmsArtworkExtractor {
             if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
                 val bmp = decodeScaledBitmap(embeddedBytes, safeMaxDim)
                 if (bmp != null) {
-                    val jpeg = compressScaledBitmapToJpeg(bmp, safeMaxDim, 85)
+                    val jpeg = compressScaledBitmapToJpeg(bmp, safeMaxDim, jpegQuality)
                     if (jpeg != null && jpeg.isNotEmpty()) {
                         return ArtworkResult(
                             jpegBytes = jpeg,
@@ -97,43 +98,73 @@ object YmsArtworkExtractor {
             }
         }
 
-        // Priority 2: Android MediaStore album art (never run ahead of embedded art)
+        val cleanCoverUriStr = coverUriStr?.trim().orEmpty()
+        val hasFolderCoverUri = cleanCoverUriStr.startsWith("content://", ignoreCase = true) || cleanCoverUriStr.startsWith("file://", ignoreCase = true)
+
+        // Priority 2: Android MediaStore album art (never run ahead of embedded art;
+        // if MediaStore only provides a low-res cached thumbnail and a folder cover exists, prefer the sharper folder cover)
+        var smallMediaStoreBmp: Bitmap? = null
         val isMediaStoreContext = sourceType.equals("mediastore", ignoreCase = true) ||
             trackUriStr.startsWith("content://media/", ignoreCase = true)
         if (albumId > 0L || (isMediaStoreContext && trackUri != null)) {
             val msBmp = loadMediaStoreAlbumBitmap(ctx, trackUri, albumId, isMediaStoreContext, safeMaxDim)
             if (msBmp != null) {
-                val jpeg = compressScaledBitmapToJpeg(msBmp, safeMaxDim, 84)
-                if (jpeg != null && jpeg.isNotEmpty()) {
-                    val prefix = if (albumId > 0L) "ms_${albumId}_" else "ms_"
-                    return ArtworkResult(
-                        jpegBytes = jpeg,
-                        coverSource = "mediastore",
-                        coverHash = prefix + sha256Hex16(jpeg)
-                    )
+                val msMax = maxOf(msBmp.width, msBmp.height)
+                val lowResThreshold = minOf(400, safeMaxDim)
+                if (!hasFolderCoverUri || msMax >= lowResThreshold) {
+                    val jpeg = compressScaledBitmapToJpeg(msBmp, safeMaxDim, jpegQuality)
+                    if (jpeg != null && jpeg.isNotEmpty()) {
+                        val prefix = if (albumId > 0L) "ms_${albumId}_" else "ms_"
+                        return ArtworkResult(
+                            jpegBytes = jpeg,
+                            coverSource = "mediastore",
+                            coverHash = prefix + sha256Hex16(jpeg)
+                        )
+                    }
+                } else {
+                    smallMediaStoreBmp = msBmp
                 }
             }
         }
 
         // Priority 3: External folder cover image (cover.*, folder.*, album.*, front.*, artwork.*)
-        val cleanCoverUriStr = coverUriStr?.trim().orEmpty()
-        if (cleanCoverUriStr.startsWith("content://", ignoreCase = true) || cleanCoverUriStr.startsWith("file://", ignoreCase = true)) {
+        if (hasFolderCoverUri) {
             val coverUri = try { Uri.parse(cleanCoverUriStr) } catch (_: Throwable) { null }
             if (coverUri != null) {
                 val rawImgBytes = readBoundedBytes(ctx, coverUri, MAX_EXTERNAL_IMAGE_BYTES)
                 if (rawImgBytes != null && rawImgBytes.isNotEmpty()) {
                     val bmp = decodeScaledBitmap(rawImgBytes, safeMaxDim)
                     if (bmp != null) {
-                        val jpeg = compressScaledBitmapToJpeg(bmp, safeMaxDim, 84)
-                        if (jpeg != null && jpeg.isNotEmpty()) {
-                            return ArtworkResult(
-                                jpegBytes = jpeg,
-                                coverSource = "folder",
-                                coverHash = "fld_${sha256Hex16(rawImgBytes)}"
-                            )
+                        val msMax = smallMediaStoreBmp?.let { maxOf(it.width, it.height) } ?: 0
+                        val fldMax = maxOf(bmp.width, bmp.height)
+                        if (smallMediaStoreBmp == null || fldMax >= msMax) {
+                            try { smallMediaStoreBmp?.recycle() } catch (_: Throwable) {}
+                            smallMediaStoreBmp = null
+                            val jpeg = compressScaledBitmapToJpeg(bmp, safeMaxDim, jpegQuality)
+                            if (jpeg != null && jpeg.isNotEmpty()) {
+                                return ArtworkResult(
+                                    jpegBytes = jpeg,
+                                    coverSource = "folder",
+                                    coverHash = "fld_${sha256Hex16(rawImgBytes)}"
+                                )
+                            }
+                        } else {
+                            try { bmp.recycle() } catch (_: Throwable) {}
                         }
                     }
                 }
+            }
+        }
+
+        if (smallMediaStoreBmp != null) {
+            val jpeg = compressScaledBitmapToJpeg(smallMediaStoreBmp, safeMaxDim, jpegQuality)
+            if (jpeg != null && jpeg.isNotEmpty()) {
+                val prefix = if (albumId > 0L) "ms_${albumId}_" else "ms_"
+                return ArtworkResult(
+                    jpegBytes = jpeg,
+                    coverSource = "mediastore",
+                    coverHash = prefix + sha256Hex16(jpeg)
+                )
             }
         }
 
@@ -148,7 +179,7 @@ object YmsArtworkExtractor {
         sourceType: String = "",
         maxDim: Int = 384
     ): Bitmap? {
-        val safeMaxDim = maxDim.coerceIn(64, 1024)
+        val safeMaxDim = maxDim.coerceIn(64, 1440)
         val clean = uriStr.trim()
         if (clean.isEmpty()) return null
         val uri = try { Uri.parse(clean) } catch (_: Throwable) { return null }
@@ -324,6 +355,7 @@ object YmsArtworkExtractor {
 
         val isV22 = (verMajor == 2)
         val hdrLen = if (isV22) 6 else 10
+        var fallbackPic: ByteArray? = null
 
         while (pos + hdrLen <= limit) {
             if (body[pos] == 0.toByte()) break
@@ -348,15 +380,20 @@ object YmsArtworkExtractor {
                 if (verMajor == 4 && (frameFlags and 0x0002) != 0) {
                     fData = unsynchronize(fData, fData.size)
                 }
-                val pic = decodeId3ApicPayload(fData, isV22)
-                if (pic != null && pic.isNotEmpty()) return pic
+                val parsed = decodeId3ApicPayloadWithType(fData, isV22)
+                if (parsed != null && parsed.second.isNotEmpty()) {
+                    if (parsed.first == 3) return parsed.second
+                    if (fallbackPic == null || parsed.second.size > fallbackPic.size) {
+                        fallbackPic = parsed.second
+                    }
+                }
             }
             pos += frameSize
         }
-        return null
+        return fallbackPic
     }
 
-    private fun decodeId3ApicPayload(fData: ByteArray, isV22: Boolean): ByteArray? {
+    private fun decodeId3ApicPayloadWithType(fData: ByteArray, isV22: Boolean): Pair<Int, ByteArray>? {
         if (fData.size <= 6) return null
         val enc = fData[0].toInt() and 0xFF
         var p = 1
@@ -367,6 +404,7 @@ object YmsArtworkExtractor {
             p += 1
         }
         if (p >= fData.size) return null
+        val picType = fData[p].toInt() and 0xFF
         p += 1 // picture type byte
         if (enc == 1 || enc == 2) {
             while (p + 1 < fData.size && !(fData[p] == 0.toByte() && fData[p + 1] == 0.toByte())) {
@@ -380,12 +418,13 @@ object YmsArtworkExtractor {
             p += 1
         }
         if (p >= fData.size) return null
-        return fData.copyOfRange(p, fData.size)
+        return picType to fData.copyOfRange(p, fData.size)
     }
 
     private fun parseFlacPicture(first16: ByteArray, firstLen: Int, input: InputStream): ByteArray? {
         // Reassemble a cursor starting at byte 4 after "fLaC"
         val combined = prependLeftover(first16, 4, firstLen, input)
+        var fallbackPic: ByteArray? = null
         var vorbisFallback: ByteArray? = null
         val hdr = ByteArray(4)
         while (readExact(combined, hdr, 4)) {
@@ -400,8 +439,13 @@ object YmsArtworkExtractor {
             if (blockType == 6 && len in 20..MAX_FLAC_PICTURE_BYTES) {
                 val picBlock = ByteArray(len)
                 if (readExact(combined, picBlock, len)) {
-                    val img = parseFlacPictureStructure(picBlock)
-                    if (img != null && img.isNotEmpty()) return img
+                    val parsed = parseFlacPictureStructureWithType(picBlock)
+                    if (parsed != null && parsed.second.isNotEmpty()) {
+                        if (parsed.first == 3) return parsed.second
+                        if (fallbackPic == null || parsed.second.size > fallbackPic.size) {
+                            fallbackPic = parsed.second
+                        }
+                    }
                 }
             } else if (blockType == 4 && vorbisFallback == null && len in 12..MAX_TAG_INSPECT_BYTES) {
                 val vcBlock = ByteArray(len)
@@ -414,11 +458,16 @@ object YmsArtworkExtractor {
 
             if (isLast) break
         }
-        return vorbisFallback
+        return fallbackPic ?: vorbisFallback
     }
 
     private fun parseFlacPictureStructure(block: ByteArray): ByteArray? {
+        return parseFlacPictureStructureWithType(block)?.second
+    }
+
+    private fun parseFlacPictureStructureWithType(block: ByteArray): Pair<Int, ByteArray>? {
         if (block.size < 32) return null
+        val picType = readUint32BE(block, 0).toInt()
         var p = 4 // picture type
         val mimeLen = readUint32BE(block, p).toInt()
         p += 4
@@ -431,7 +480,7 @@ object YmsArtworkExtractor {
         val dataLen = readUint32BE(block, p).toInt()
         p += 4
         if (dataLen <= 0 || p + dataLen > block.size) return null
-        return block.copyOfRange(p, p + dataLen)
+        return picType to block.copyOfRange(p, p + dataLen)
     }
 
     private fun parseWavId3Picture(first16: ByteArray, firstLen: Int, input: InputStream): ByteArray? {
@@ -667,7 +716,7 @@ object YmsArtworkExtractor {
             var sampleSize = 1
             var w = boundsOpts.outWidth
             var h = boundsOpts.outHeight
-            while (w / 2 >= maxDim || h / 2 >= maxDim) {
+            while (w / 2 >= maxDim && h / 2 >= maxDim) {
                 sampleSize *= 2
                 w /= 2
                 h /= 2

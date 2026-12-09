@@ -721,15 +721,50 @@
       if (root.bgBlur) root.bgBlur.src = thumbCover;
       if (root.miniArt) root.miniArt.src = thumbCover;
       var canHydrateNativeCover = !!(song.uri && (String(song.uri).startsWith('content://') || String(song.uri).startsWith('file://')) && typeof root.hasCapacitorLocalMusicBridge === 'function' && root.hasCapacitorLocalMusicBridge());
+      var restoreToken = root.playbackToken;
       if ((song.coverFp || canHydrateNativeCover) && root.isDefaultCover(thumbCover) && typeof root.ensureSongCoverLoaded === 'function') {
-        var snapToken = root.playbackToken;
-        root.ensureSongCoverLoaded(song).then(function (cachedCover) {
-          if (root.playbackToken !== snapToken || root.curIndex !== songIdx || !cachedCover || root.isDefaultCover(cachedCover)) return;
+        root.ensureSongCoverLoaded(song, { maxDim: 512 }).then(function (cachedCover) {
+          if (root.playbackToken !== restoreToken || root.curIndex !== songIdx || !cachedCover || root.isDefaultCover(cachedCover) || root.activeHqCoverBlobUrl) return;
           if (root.artImg) root.artImg.src = cachedCover;
           if (root.bgBlur) root.bgBlur.src = cachedCover;
           if (root.miniArt) root.miniArt.src = cachedCover;
           if (root.lrcHeaderArt) root.lrcHeaderArt.src = cachedCover;
-          if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, snapToken);
+          if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
+          if (typeof root.syncWebViewMediaSession === 'function') root.syncWebViewMediaSession(false, true);
+        });
+      }
+      if (canHydrateNativeCover && typeof root.ensureNativeHqCoverDataUrlForSong === 'function') {
+        root.ensureNativeHqCoverDataUrlForSong(song, { maxDim: 1024 }).then(function (hqDataUrl) {
+          if (root.playbackToken !== restoreToken || root.curIndex !== songIdx || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
+          if (root.activeHqCoverBlobUrl && root.activeHqCoverBlobUrl.startsWith('blob:')) {
+            try { URL.revokeObjectURL(root.activeHqCoverBlobUrl); } catch (e) {}
+          }
+          root.activeHqCoverBlobUrl = hqDataUrl;
+          if (root.artImg) root.artImg.src = hqDataUrl;
+          if (root.bgBlur) root.bgBlur.src = hqDataUrl;
+          if (root.miniArt) root.miniArt.src = hqDataUrl;
+          if (root.lrcHeaderArt) root.lrcHeaderArt.src = hqDataUrl;
+          if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
+          if (typeof root.syncWebViewMediaSession === 'function') root.syncWebViewMediaSession(false, true);
+        });
+      } else if (root.sessionFileMap && root.sessionFileMap.has(song.key) && typeof root.extractFullResCoverUrl === 'function') {
+        root.extractFullResCoverUrl(root.sessionFileMap.get(song.key), song).then(function (hqUrl) {
+          if (root.playbackToken !== restoreToken || root.curIndex !== songIdx) {
+            if (hqUrl && hqUrl.startsWith('blob:')) {
+              try { URL.revokeObjectURL(hqUrl); } catch (e) {}
+            }
+            return;
+          }
+          if (!hqUrl) return;
+          if (root.activeHqCoverBlobUrl && root.activeHqCoverBlobUrl.startsWith('blob:')) {
+            try { URL.revokeObjectURL(root.activeHqCoverBlobUrl); } catch (e) {}
+          }
+          root.activeHqCoverBlobUrl = hqUrl;
+          if (root.artImg) root.artImg.src = hqUrl;
+          if (root.bgBlur) root.bgBlur.src = hqUrl;
+          if (root.miniArt) root.miniArt.src = hqUrl;
+          if (root.lrcHeaderArt) root.lrcHeaderArt.src = hqUrl;
+          if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
           if (typeof root.syncWebViewMediaSession === 'function') root.syncWebViewMediaSession(false, true);
         });
       }

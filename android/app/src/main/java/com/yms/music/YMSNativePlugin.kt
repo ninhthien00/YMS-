@@ -1403,7 +1403,7 @@ class YMSNativePlugin : Plugin() {
         val coverUriStr = call.getString("coverUri")?.trim() ?: ""
         val sourceType = call.getString("sourceType")?.trim() ?: ""
         val albumId = call.data.optLong("albumId", -1L)
-        val maxDim = (call.getInt("maxDim") ?: 512).coerceIn(64, 1024)
+        val maxDim = (call.getInt("maxDim") ?: 1024).coerceIn(64, 1440)
 
         val hasTrackUri = uriStr.startsWith("content://", ignoreCase = true) || uriStr.startsWith("file://", ignoreCase = true)
         val hasCoverUri = coverUriStr.startsWith("content://", ignoreCase = true) || coverUriStr.startsWith("file://", ignoreCase = true)

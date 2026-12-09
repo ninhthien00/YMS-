@@ -17,7 +17,7 @@ function hashStringFNV1a(str) {
 }
 window.hashStringFNV1a = hashStringFNV1a;
 
-let activeHqCoverBlobUrl = null;
+var activeHqCoverBlobUrl = null;
 window.activeHqCoverBlobUrl = activeHqCoverBlobUrl;
 
 function touchCoverCacheEntry(fp, entry) {
@@ -47,6 +47,64 @@ function touchCoverCacheEntry(fp, entry) {
   }
 }
 
+function isNativePlayableTrackUri(uri) {
+  if (!uri) return false;
+  const s = String(uri);
+  return s.startsWith('content://') || s.startsWith('file://');
+}
+window.isNativePlayableTrackUri = isNativePlayableTrackUri;
+
+function getNativeTrackElementKey(songOrMeta) {
+  if (!songOrMeta) return '';
+  return String(songOrMeta.key || songOrMeta.uri || songOrMeta.fileName || '');
+}
+
+const pendingNativeCoverPromises = new Map();
+const nativeBoundImgMap = new Map();
+const nativeCoverTaskQueue = [];
+const queuedNativeKeys = new Set();
+let activeNativeCoverWorkers = 0;
+const MAX_NATIVE_COVER_WORKERS = 3;
+
+function registerNativeBoundImage(trackKey, imgEl) {
+  if (!trackKey || !imgEl) return;
+  let set = nativeBoundImgMap.get(trackKey);
+  if (!set) {
+    set = new Set();
+    nativeBoundImgMap.set(trackKey, set);
+  }
+  set.add(imgEl);
+}
+
+function updateNativeBoundImages(trackKey, url, fp = null) {
+  if (!trackKey || !url) return;
+  const set = nativeBoundImgMap.get(trackKey);
+  if (!set) return;
+  set.forEach(img => {
+    if (!img || !img.isConnected) {
+      set.delete(img);
+      return;
+    }
+    if (img.dataset && img.dataset.nativeCoverKey === trackKey) {
+      if (fp) img.dataset.coverFp = fp;
+      img.src = url;
+    }
+  });
+  if (set.size === 0) nativeBoundImgMap.delete(trackKey);
+}
+
+function resolveSongCandidateForBinding(songOrMeta) {
+  if (!songOrMeta) return null;
+  if (songOrMeta && Array.isArray(songOrMeta._repCandidates) && songOrMeta._repCandidates.length) {
+    const ready = songOrMeta._repCandidates.find(s => s && (!isDefaultCover(s.coverUrl) || s.coverFp));
+    if (ready) return ready;
+    const nextUnchecked = songOrMeta._repCandidates.find(s => s && isNativePlayableTrackUri(s.uri) && !s._nativeCoverChecked);
+    if (nextUnchecked) return nextUnchecked;
+    return songOrMeta._repCandidates[0];
+  }
+  return songOrMeta;
+}
+
 function applyHydratedCoverUrl(fp, url) {
   if (!fp || !url) return;
   if (Array.isArray(allSongs)) {
@@ -54,6 +112,8 @@ function applyHydratedCoverUrl(fp, url) {
       const s = allSongs[i];
       if (s && s.coverFp === fp && (!s.coverUrl || isDefaultCover(s.coverUrl) || (s.coverUrl.startsWith('blob:') && !activeCoverUrls.has(s.coverUrl)))) {
         s.coverUrl = url;
+        const tk = getNativeTrackElementKey(s);
+        if (tk) updateNativeBoundImages(tk, url, fp);
       }
     }
   }
@@ -129,49 +189,235 @@ function scheduleCoverHydration(fp, imgEl = null) {
   }
 }
 
+function decodeBase64ToUint8Array(b64) {
+  const clean = String(b64 || '').replace(/\s+/g, '');
+  if (!clean) return new Uint8Array(0);
+  const bstr = atob(clean);
+  const u8 = new Uint8Array(bstr.length);
+  for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
+  return u8;
+}
+
+async function fetchNativeCoverForSong(song, maxDim = 256) {
+  if (!song || !isNativePlayableTrackUri(song.uri)) return defaultSvgCover;
+  if (typeof hasCapacitorLocalMusicBridge !== 'function' || !hasCapacitorLocalMusicBridge()) return defaultSvgCover;
+  if (!window.YMSNative || typeof window.YMSNative.getTrackCover !== 'function') return defaultSvgCover;
+
+  const trackKey = getNativeTrackElementKey(song);
+  if (trackKey && pendingNativeCoverPromises.has(trackKey)) {
+    return pendingNativeCoverPromises.get(trackKey);
+  }
+
+  const taskPromise = (async () => {
+    try {
+      song._nativeCoverChecked = true;
+      const res = await window.YMSNative.getTrackCover({
+        uri: song.uri,
+        coverUri: song.coverUri || null,
+        albumId: (typeof song.albumId === 'number' && song.albumId > 0) ? song.albumId : -1,
+        sourceType: song.sourceType || '',
+        maxDim: maxDim
+      });
+      const dataUrl = res && res.success && res.dataUrl ? String(res.dataUrl) : '';
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+        return defaultSvgCover;
+      }
+
+      const coverHash = res.coverHash ? String(res.coverHash) : '';
+      const coverSource = res.coverSource ? String(res.coverSource) : '';
+      const genFp = coverHash ? `native_${coverHash}` : `native_${hashStringFNV1a(song.uri)}`;
+      if (coverSource) song.coverSource = coverSource;
+
+      storeNativeCoverDataUrl(genFp, dataUrl);
+      const songCacheKey = getNativeCoverCacheKey(song);
+      if (songCacheKey && songCacheKey !== genFp) storeNativeCoverDataUrl(songCacheKey, dataUrl);
+
+      if (coverThumbCache.has(genFp)) {
+        const existingCached = coverThumbCache.get(genFp);
+        touchCoverCacheEntry(genFp, existingCached);
+        if (existingCached && existingCached.url) {
+          song.coverFp = genFp;
+          song.coverUrl = existingCached.url;
+          if (trackKey) updateNativeBoundImages(trackKey, existingCached.url, genFp);
+          applyHydratedCoverUrl(genFp, existingCached.url);
+          if (typeof persistSongMetaBatch === 'function') {
+            persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: null, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
+          }
+          return existingCached.url;
+        }
+      }
+
+      const comma = dataUrl.indexOf(',');
+      if (comma <= 0) return defaultSvgCover;
+      const headerMime = dataUrl.slice(5, dataUrl.indexOf(';')) || 'image/jpeg';
+      const u8 = decodeBase64ToUint8Array(dataUrl.slice(comma + 1));
+      const rawBlob = new Blob([u8], { type: headerMime });
+      const thumbBlob = (await createCompressedThumbnail(rawBlob)) || rawBlob;
+      const blobUrl = registerCoverBlobUrl(thumbBlob);
+
+      song.coverFp = genFp;
+      song.coverUrl = blobUrl;
+      touchCoverCacheEntry(genFp, { blob: thumbBlob, url: blobUrl, saved: true });
+      if (trackKey) updateNativeBoundImages(trackKey, blobUrl, genFp);
+      applyHydratedCoverUrl(genFp, blobUrl);
+
+      if (typeof persistSongMetaBatch === 'function') {
+        persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: thumbBlob, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
+      }
+      return blobUrl;
+    } catch (e) {
+      return defaultSvgCover;
+    } finally {
+      if (trackKey) pendingNativeCoverPromises.delete(trackKey);
+    }
+  })();
+
+  if (trackKey) pendingNativeCoverPromises.set(trackKey, taskPromise);
+  return taskPromise;
+}
+
+function pumpNativeCoverQueue() {
+  while (activeNativeCoverWorkers < MAX_NATIVE_COVER_WORKERS && nativeCoverTaskQueue.length > 0) {
+    const job = nativeCoverTaskQueue.shift();
+    if (!job || !job.song) continue;
+    queuedNativeKeys.delete(job.trackKey);
+    activeNativeCoverWorkers++;
+    fetchNativeCoverForSong(job.song, job.maxDim || 256)
+      .then((url) => {
+        if (typeof job.onDone === 'function') job.onDone(url);
+      })
+      .finally(() => {
+        activeNativeCoverWorkers--;
+        pumpNativeCoverQueue();
+      });
+  }
+}
+
+function scheduleNativeCoverHydration(song, imgEl = null, priority = false) {
+  if (!song || !isNativePlayableTrackUri(song.uri)) return;
+  const trackKey = getNativeTrackElementKey(song);
+  if (imgEl && trackKey) {
+    imgEl.dataset.nativeCoverKey = trackKey;
+    registerNativeBoundImage(trackKey, imgEl);
+  }
+  if (song.coverFp) {
+    scheduleCoverHydration(song.coverFp, imgEl);
+    return;
+  }
+  if (song._nativeCoverChecked) return;
+  if (trackKey && queuedNativeKeys.has(trackKey)) return;
+
+  if (trackKey) queuedNativeKeys.add(trackKey);
+  const job = {
+    song,
+    trackKey,
+    maxDim: priority ? 512 : 256,
+    onDone: (url) => {
+      if ((!url || isDefaultCover(url)) && imgEl && imgEl._groupOwner && Array.isArray(imgEl._groupOwner._repCandidates)) {
+        const nextCand = imgEl._groupOwner._repCandidates.find(c => c && isNativePlayableTrackUri(c.uri) && !c._nativeCoverChecked);
+        if (nextCand) {
+          const nextAttempt = Number(imgEl._repAttemptCount || 0) + 1;
+          if (nextAttempt < 3) {
+            imgEl._repAttemptCount = nextAttempt;
+            scheduleNativeCoverHydration(nextCand, imgEl, false);
+          }
+        }
+      }
+      if (url && !isDefaultCover(url) && typeof imgEl?._onHydratedCallback === 'function') {
+        try { imgEl._onHydratedCallback(url, song); } catch (e) {}
+      }
+    }
+  };
+  if (priority) nativeCoverTaskQueue.unshift(job);
+  else nativeCoverTaskQueue.push(job);
+  pumpNativeCoverQueue();
+}
+window.scheduleNativeCoverHydration = scheduleNativeCoverHydration;
+
 function getCoverIntersectionObserver() {
   if (window.coverObserver || typeof IntersectionObserver === 'undefined') return window.coverObserver;
   window.coverObserver = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
       if (!entry.isIntersecting) return;
-      const img = entry.target;
-      window.coverObserver.unobserve(img);
-      const fp = img.dataset ? img.dataset.coverFp : '';
-      if (fp) scheduleCoverHydration(fp, img);
+      const el = entry.target;
+      window.coverObserver.unobserve(el);
+      if (typeof el._onVisibleCoverCallback === 'function') {
+        try { el._onVisibleCoverCallback(el); } catch (e) {}
+        return;
+      }
+      const fp = el.dataset ? el.dataset.coverFp : '';
+      if (fp) {
+        scheduleCoverHydration(fp, el);
+        return;
+      }
+      const nKey = el.dataset ? el.dataset.nativeCoverKey : '';
+      if (nKey && el._nativeSongRef) {
+        scheduleNativeCoverHydration(el._nativeSongRef, el, false);
+      }
     });
-  }, { rootMargin: '240px 0px' });
+  }, { rootMargin: '260px 0px' });
   return window.coverObserver;
 }
+window.getCoverIntersectionObserver = getCoverIntersectionObserver;
 
 function bindSongCoverImg(imgEl, songOrMeta) {
   if (!imgEl) return;
-  const fp = songOrMeta && songOrMeta.coverFp ? songOrMeta.coverFp : null;
-  const rawUrl = songOrMeta && songOrMeta.coverUrl ? songOrMeta.coverUrl : defaultSvgCover;
+  const resolved = resolveSongCandidateForBinding(songOrMeta);
+  if (songOrMeta && Array.isArray(songOrMeta._repCandidates)) {
+    imgEl._groupOwner = songOrMeta;
+    imgEl._repAttemptCount = 0;
+  } else {
+    imgEl._groupOwner = null;
+  }
+  const targetObj = resolved || songOrMeta;
+  const fp = targetObj && targetObj.coverFp ? targetObj.coverFp : null;
+  const rawUrl = targetObj && targetObj.coverUrl ? targetObj.coverUrl : defaultSvgCover;
   const isDeadBlob = String(rawUrl).startsWith('blob:') && !activeCoverUrls.has(rawUrl);
   const initialUrl = isDeadBlob ? defaultSvgCover : rawUrl;
   imgEl.src = initialUrl;
 
-  if (!fp) return;
-  if (coverThumbCache.has(fp)) {
-    const cached = coverThumbCache.get(fp);
-    touchCoverCacheEntry(fp, cached);
-    if (cached && cached.url) {
-      imgEl.src = cached.url;
-      if (songOrMeta && typeof songOrMeta === 'object' && 'coverUrl' in songOrMeta) {
-        songOrMeta.coverUrl = cached.url;
+  if (fp) {
+    if (coverThumbCache.has(fp)) {
+      const cached = coverThumbCache.get(fp);
+      touchCoverCacheEntry(fp, cached);
+      if (cached && cached.url) {
+        imgEl.src = cached.url;
+        if (targetObj && typeof targetObj === 'object' && 'coverUrl' in targetObj) {
+          targetObj.coverUrl = cached.url;
+        }
+        return;
       }
-      return;
     }
+    if (isDefaultCover(initialUrl)) {
+      imgEl.dataset.coverFp = fp;
+      const obs = getCoverIntersectionObserver();
+      if (obs) obs.observe(imgEl);
+      else scheduleCoverHydration(fp, imgEl);
+    }
+    return;
   }
-  if (isDefaultCover(initialUrl)) {
-    imgEl.dataset.coverFp = fp;
-    const obs = getCoverIntersectionObserver();
-    if (obs) obs.observe(imgEl);
-    else scheduleCoverHydration(fp, imgEl);
+
+  if (
+    targetObj &&
+    isDefaultCover(initialUrl) &&
+    isNativePlayableTrackUri(targetObj.uri) &&
+    !targetObj._nativeCoverChecked &&
+    typeof hasCapacitorLocalMusicBridge === 'function' &&
+    hasCapacitorLocalMusicBridge()
+  ) {
+    const trackKey = getNativeTrackElementKey(targetObj);
+    if (trackKey) {
+      imgEl.dataset.nativeCoverKey = trackKey;
+      imgEl._nativeSongRef = targetObj;
+      registerNativeBoundImage(trackKey, imgEl);
+      const obs = getCoverIntersectionObserver();
+      if (obs) obs.observe(imgEl);
+      else scheduleNativeCoverHydration(targetObj, imgEl, false);
+    }
   }
 }
 
-function ensureSongCoverLoaded(song) {
+function ensureSongCoverLoaded(song, options = {}) {
   return new Promise((resolve) => {
     if (!song) return resolve(defaultSvgCover);
     const cur = song.coverUrl;
@@ -180,31 +426,13 @@ function ensureSongCoverLoaded(song) {
     }
     const fp = song.coverFp;
     if (!fp) {
-      if (song.uri && String(song.uri).startsWith('content://') && typeof hasCapacitorLocalMusicBridge === 'function' && hasCapacitorLocalMusicBridge() && !song._nativeCoverChecked) {
-        song._nativeCoverChecked = true;
-        window.YMSNative.getTrackCover({ uri: song.uri }).then(res => {
-          const dataUrl = res && res.success && res.dataUrl ? String(res.dataUrl) : '';
-          if (!dataUrl || !dataUrl.startsWith('data:image/')) return resolve(defaultSvgCover);
-          const cacheKey = getNativeCoverCacheKey(song);
-          storeNativeCoverDataUrl(cacheKey, dataUrl);
-          try {
-            const comma = dataUrl.indexOf(',');
-            const bstr = atob(dataUrl.slice(comma + 1));
-            const u8 = new Uint8Array(bstr.length);
-            for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
-            const blob = new Blob([u8], { type: 'image/jpeg' });
-            const blobUrl = registerCoverBlobUrl(blob);
-            const genFp = `native_${hashStringFNV1a(song.uri)}`;
-            song.coverFp = genFp;
-            song.coverUrl = blobUrl;
-            touchCoverCacheEntry(genFp, { blob, url: blobUrl, saved: true });
-            persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: blob, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
-            resolve(blobUrl);
-          } catch (e) {
-            song.coverUrl = dataUrl;
-            resolve(dataUrl);
-          }
-        }).catch(() => resolve(defaultSvgCover));
+      if (
+        isNativePlayableTrackUri(song.uri) &&
+        typeof hasCapacitorLocalMusicBridge === 'function' &&
+        hasCapacitorLocalMusicBridge() &&
+        (!song._nativeCoverChecked || options.forceRefresh)
+      ) {
+        fetchNativeCoverForSong(song, options.maxDim || 512).then(resolve).catch(() => resolve(defaultSvgCover));
         return;
       }
       return resolve(cur && !String(cur).startsWith('blob:') ? cur : defaultSvgCover);
@@ -229,7 +457,13 @@ function ensureSongCoverLoaded(song) {
           song.coverUrl = url;
           resolve(url);
         } else {
-          resolve(defaultSvgCover);
+          if (isNativePlayableTrackUri(song.uri) && typeof hasCapacitorLocalMusicBridge === 'function' && hasCapacitorLocalMusicBridge()) {
+            song.coverFp = null;
+            song._nativeCoverChecked = false;
+            fetchNativeCoverForSong(song, options.maxDim || 512).then(resolve).catch(() => resolve(defaultSvgCover));
+          } else {
+            resolve(defaultSvgCover);
+          }
         }
       };
       req.onerror = () => resolve(defaultSvgCover);
@@ -240,22 +474,66 @@ function ensureSongCoverLoaded(song) {
 }
 
 const activeNativeCoverDataUrlCache = new Map();
+const activeNativeHqCoverDataUrlCache = new Map();
 const pendingNativeCoverDataUrlReads = new Map();
+const pendingNativeHqCoverPromises = new Map();
 
 function getNativeCoverCacheKey(song) {
   if (!song) return '';
   return String(song.coverFp || song.key || song.fileName || '');
 }
 
+function getNativeHqCoverKeysForSong(song, extraKey = '') {
+  const keys = [];
+  if (extraKey) keys.push(String(extraKey));
+  if (song) {
+    if (song.coverFp) keys.push(String(song.coverFp));
+    if (song.key) keys.push(`track:${song.key}`);
+    if (song.uri) keys.push(`uri:${song.uri}`);
+    if (song.fileName && !song.key && !song.uri) keys.push(`file:${song.fileName}`);
+  }
+  return Array.from(new Set(keys.filter(Boolean)));
+}
+
 function storeNativeCoverDataUrl(cacheKey, dataUrl) {
   if (!cacheKey || !dataUrl || !String(dataUrl).startsWith('data:image/') || String(dataUrl).startsWith('data:image/svg')) return;
   if (activeNativeCoverDataUrlCache.has(cacheKey)) activeNativeCoverDataUrlCache.delete(cacheKey);
   activeNativeCoverDataUrlCache.set(cacheKey, dataUrl);
-  while (activeNativeCoverDataUrlCache.size > 2) {
+  while (activeNativeCoverDataUrlCache.size > 4) {
     const oldestKey = activeNativeCoverDataUrlCache.keys().next().value;
     activeNativeCoverDataUrlCache.delete(oldestKey);
   }
 }
+
+function storeNativeHqCoverDataUrl(keys, dataUrl) {
+  if (!dataUrl || !String(dataUrl).startsWith('data:image/') || String(dataUrl).startsWith('data:image/svg')) return;
+  const list = Array.isArray(keys) ? keys : [keys];
+  for (let i = 0; i < list.length; i++) {
+    const k = list[i];
+    if (!k) continue;
+    if (activeNativeHqCoverDataUrlCache.has(k)) activeNativeHqCoverDataUrlCache.delete(k);
+    activeNativeHqCoverDataUrlCache.set(k, dataUrl);
+  }
+  while (activeNativeHqCoverDataUrlCache.size > 10) {
+    const oldestKey = activeNativeHqCoverDataUrlCache.keys().next().value;
+    activeNativeHqCoverDataUrlCache.delete(oldestKey);
+  }
+}
+
+function clearNativeHqCoverCacheForSong(song) {
+  if (!song) return;
+  const keys = getNativeHqCoverKeysForSong(song);
+  keys.forEach((k) => {
+    activeNativeHqCoverDataUrlCache.delete(k);
+    activeNativeCoverDataUrlCache.delete(k);
+  });
+  const ck = getNativeCoverCacheKey(song);
+  if (ck) {
+    activeNativeHqCoverDataUrlCache.delete(ck);
+    activeNativeCoverDataUrlCache.delete(ck);
+  }
+}
+window.clearNativeHqCoverCacheForSong = clearNativeHqCoverCacheForSong;
 
 function blobToDataUrlSafe(blob) {
   return new Promise((resolve) => {
@@ -281,6 +559,13 @@ function ensureNativeArtworkDataUrlForSong(song) {
     : '';
   if (direct) return Promise.resolve(direct);
 
+  const hqKeys = getNativeHqCoverKeysForSong(song);
+  for (let i = 0; i < hqKeys.length; i++) {
+    if (activeNativeHqCoverDataUrlCache.has(hqKeys[i])) {
+      return Promise.resolve(activeNativeHqCoverDataUrlCache.get(hqKeys[i]));
+    }
+  }
+
   const cacheKey = getNativeCoverCacheKey(song);
   if (!cacheKey) return Promise.resolve('');
   if (activeNativeCoverDataUrlCache.has(cacheKey)) {
@@ -305,7 +590,9 @@ function ensureNativeArtworkDataUrlForSong(song) {
       }
       const dataUrl = await blobToDataUrlSafe(blob);
       if (dataUrl) {
-        storeNativeCoverDataUrl(cacheKey, dataUrl);
+        if (!activeNativeHqCoverDataUrlCache.has(cacheKey)) {
+          storeNativeCoverDataUrl(cacheKey, dataUrl);
+        }
         if (Array.isArray(allSongs) && curIndex >= 0 && allSongs[curIndex] === song) {
           if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
           if (typeof window.YMSFloatingPiP !== 'undefined') {
@@ -328,10 +615,72 @@ function ensureNativeArtworkDataUrlForSong(song) {
   return task;
 }
 
+async function ensureNativeHqCoverDataUrlForSong(song, options = {}) {
+  if (!song || !isNativePlayableTrackUri(song.uri)) return '';
+  if (typeof hasCapacitorLocalMusicBridge !== 'function' || !hasCapacitorLocalMusicBridge()) return '';
+  if (!window.YMSNative || typeof window.YMSNative.getTrackCover !== 'function') return '';
+  const opts = (typeof options === 'object' && options) ? options : {};
+  const forceRefresh = !!opts.forceRefresh;
+  const reqMaxDim = Math.max(512, Math.min(1440, Number(opts.maxDim || 1024)));
+
+  if (!forceRefresh) {
+    const hqKeys = getNativeHqCoverKeysForSong(song);
+    for (let i = 0; i < hqKeys.length; i++) {
+      if (activeNativeHqCoverDataUrlCache.has(hqKeys[i])) {
+        return activeNativeHqCoverDataUrlCache.get(hqKeys[i]);
+      }
+    }
+  }
+
+  const dedupeKey = getNativeTrackElementKey(song) || getNativeCoverCacheKey(song);
+  if (!forceRefresh && dedupeKey && pendingNativeHqCoverPromises.has(dedupeKey)) {
+    return pendingNativeHqCoverPromises.get(dedupeKey);
+  }
+
+  const task = (async () => {
+    try {
+      const res = await window.YMSNative.getTrackCover({
+        uri: song.uri,
+        coverUri: song.coverUri || null,
+        albumId: (typeof song.albumId === 'number' && song.albumId > 0) ? song.albumId : -1,
+        sourceType: song.sourceType || '',
+        maxDim: reqMaxDim
+      });
+      const dataUrl = res && res.success && res.dataUrl ? String(res.dataUrl) : '';
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) return '';
+      const nextFp = res.coverHash ? `native_${res.coverHash}` : '';
+      if (res.coverSource) song.coverSource = String(res.coverSource);
+      if (nextFp && !song.coverFp) song.coverFp = nextFp;
+      const storeKeys = getNativeHqCoverKeysForSong(song, nextFp);
+      storeNativeHqCoverDataUrl(storeKeys, dataUrl);
+      const thumbCacheKey = getNativeCoverCacheKey(song);
+      if (thumbCacheKey) storeNativeCoverDataUrl(thumbCacheKey, dataUrl);
+      if (nextFp) storeNativeCoverDataUrl(nextFp, dataUrl);
+      return dataUrl;
+    } catch (e) {
+      return '';
+    } finally {
+      if (dedupeKey && pendingNativeHqCoverPromises.get(dedupeKey) === task) {
+        pendingNativeHqCoverPromises.delete(dedupeKey);
+      }
+    }
+  })();
+
+  if (dedupeKey) pendingNativeHqCoverPromises.set(dedupeKey, task);
+  return task;
+}
+window.ensureNativeHqCoverDataUrlForSong = ensureNativeHqCoverDataUrlForSong;
+
 function getCachedNativeArtworkForSong(song) {
   if (!song) return '';
   if (song.coverUrl && !String(song.coverUrl).startsWith('blob:') && !isDefaultCover(song.coverUrl)) {
     return String(song.coverUrl);
+  }
+  const hqKeys = getNativeHqCoverKeysForSong(song);
+  for (let i = 0; i < hqKeys.length; i++) {
+    if (activeNativeHqCoverDataUrlCache.has(hqKeys[i])) {
+      return activeNativeHqCoverDataUrlCache.get(hqKeys[i]);
+    }
   }
   const cacheKey = getNativeCoverCacheKey(song);
   if (cacheKey && activeNativeCoverDataUrlCache.has(cacheKey)) {
@@ -480,6 +829,193 @@ function decodeId3Genre(raw) {
   return clean || null;
 }
 
+function normalizeImageMime(rawMime, payloadBytes = null) {
+  if (payloadBytes && payloadBytes.length >= 12) {
+    if (payloadBytes[0] === 0x89 && payloadBytes[1] === 0x50 && payloadBytes[2] === 0x4E && payloadBytes[3] === 0x47) return 'image/png';
+    if (payloadBytes[0] === 0xFF && payloadBytes[1] === 0xD8 && payloadBytes[2] === 0xFF) return 'image/jpeg';
+    if (payloadBytes[0] === 0x52 && payloadBytes[1] === 0x49 && payloadBytes[2] === 0x46 && payloadBytes[3] === 0x46 &&
+        payloadBytes[8] === 0x57 && payloadBytes[9] === 0x45 && payloadBytes[10] === 0x42 && payloadBytes[11] === 0x50) return 'image/webp';
+    if (payloadBytes[0] === 0x47 && payloadBytes[1] === 0x49 && payloadBytes[2] === 0x46 && payloadBytes[3] === 0x38) return 'image/gif';
+  }
+  const m = String(rawMime || '').trim().toLowerCase();
+  if (m.includes('/')) {
+    if (m === 'image/jpg') return 'image/jpeg';
+    return m;
+  }
+  if (m === 'png') return 'image/png';
+  if (m === 'webp') return 'image/webp';
+  if (m === 'gif') return 'image/gif';
+  return 'image/jpeg';
+}
+
+function removeId3UnsyncBytes(bytes) {
+  if (!bytes || !bytes.length) return bytes;
+  const out = new Uint8Array(bytes.length);
+  let j = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    out[j++] = bytes[i];
+    if (bytes[i] === 0xFF && i + 1 < bytes.length && bytes[i + 1] === 0x00) {
+      i++;
+    }
+  }
+  return out.subarray(0, j);
+}
+
+function parseFlacPictureBytes(picBytes) {
+  try {
+    if (!picBytes || picBytes.length < 32) return null;
+    const view = new DataView(picBytes.buffer, picBytes.byteOffset, picBytes.byteLength);
+    const picType = view.getUint32(0);
+    let p = 4;
+    const mimeLen = view.getUint32(p); p += 4;
+    if (mimeLen > 256 || p + mimeLen + 4 > picBytes.length) return null;
+    const rawMime = new TextDecoder('ascii').decode(picBytes.subarray(p, p + mimeLen));
+    p += mimeLen;
+    const descLen = view.getUint32(p); p += 4;
+    if (p + descLen + 20 > picBytes.length) return null;
+    p += descLen + 16; // width, height, depth, color count
+    const dataLen = view.getUint32(p); p += 4;
+    if (dataLen <= 16 || p + dataLen > picBytes.length) return null;
+    const imgBytes = picBytes.subarray(p, p + dataLen);
+    return {
+      picType,
+      blob: new Blob([imgBytes], { type: normalizeImageMime(rawMime, imgBytes) })
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function applyVorbisCommentEntry(entry, out) {
+  const eqIdx = entry.indexOf('=');
+  if (eqIdx <= 0) return;
+  const k = entry.slice(0, eqIdx).toUpperCase();
+  const v = entry.slice(eqIdx + 1).trim();
+  if (!v) return;
+  if (k === 'TITLE') out.title = v;
+  else if (k === 'ARTIST') out.artist = v;
+  else if (k === 'ALBUM') out.album = v;
+  else if (k === 'GENRE') out.genre = v;
+  else if (k === 'DATE' || k === 'YEAR') out.year = v.slice(0, 4);
+  else if (k === 'TRACKNUMBER') out.trackNo = parseInt(v.split('/')[0], 10) || out.trackNo;
+  else if (k === 'LYRICS' || k === 'UNSYNCEDLYRICS') out.lyrics = v;
+  else if (k === 'METADATA_BLOCK_PICTURE' && (!out.pictureBlob || !out._hasFrontCover) && v.length <= 5600000) {
+    try {
+      const picBytes = decodeBase64ToUint8Array(v);
+      const parsedPic = parseFlacPictureBytes(picBytes);
+      if (parsedPic && parsedPic.blob) {
+        if (!out.pictureBlob || parsedPic.picType === 3) {
+          out.pictureBlob = parsedPic.blob;
+          if (parsedPic.picType === 3) out._hasFrontCover = true;
+        }
+      }
+    } catch (e) {}
+  }
+}
+
+function parseId3TagBuffer(bytes, out) {
+  if (!bytes || bytes.length < 10) return 0;
+  if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return 0;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const verMajor = bytes[3];
+  const flags = bytes[5];
+  const tagSize = readSynchsafeInt(view, 6);
+  const audioOffset = 10 + tagSize;
+  const globalUnsync = (flags & 0x80) !== 0;
+
+  let tagSlice = bytes.subarray(10, Math.min(bytes.length, 10 + tagSize));
+  if (globalUnsync && verMajor < 4) {
+    tagSlice = removeId3UnsyncBytes(tagSlice);
+  }
+  const tagView = new DataView(tagSlice.buffer, tagSlice.byteOffset, tagSlice.byteLength);
+
+  let pos = 0;
+  if ((flags & 0x40) && pos + 4 <= tagSlice.length) {
+    const extSize = verMajor === 4 ? readSynchsafeInt(tagView, pos) : tagView.getUint32(pos);
+    pos += Math.max(4, extSize);
+  }
+
+  const isV22 = (verMajor === 2);
+  const hdrLen = isV22 ? 6 : 10;
+
+  while (pos + hdrLen <= tagSlice.length) {
+    if (tagSlice[pos] === 0) break;
+    let frameId = '', frameSize = 0, frameFlags = 0;
+    if (isV22) {
+      frameId = String.fromCharCode(tagSlice[pos], tagSlice[pos + 1], tagSlice[pos + 2]);
+      frameSize = (tagSlice[pos + 3] << 16) | (tagSlice[pos + 4] << 8) | tagSlice[pos + 5];
+    } else {
+      frameId = String.fromCharCode(tagSlice[pos], tagSlice[pos + 1], tagSlice[pos + 2], tagSlice[pos + 3]);
+      frameSize = (verMajor === 4) ? readSynchsafeInt(tagView, pos + 4) : tagView.getUint32(pos + 4);
+      frameFlags = tagView.getUint16(pos + 8);
+    }
+    pos += hdrLen;
+    if (frameSize <= 0 || pos + frameSize > tagSlice.length) break;
+
+    let fData = tagSlice.subarray(pos, pos + frameSize);
+    if (verMajor === 4 && (globalUnsync || (frameFlags & 0x0002) !== 0)) {
+      fData = removeId3UnsyncBytes(fData);
+    }
+    if (frameId === 'TIT2' || frameId === 'TT2') {
+      out.title = decodeTextBytes(fData.subarray(1), fData[0]) || out.title;
+    } else if (frameId === 'TPE1' || frameId === 'TP1') {
+      out.artist = decodeTextBytes(fData.subarray(1), fData[0]) || out.artist;
+    } else if (frameId === 'TALB' || frameId === 'TAL') {
+      out.album = decodeTextBytes(fData.subarray(1), fData[0]) || out.album;
+    } else if (frameId === 'TCON' || frameId === 'TCO') {
+      const g = decodeId3Genre(decodeTextBytes(fData.subarray(1), fData[0]));
+      if (g) out.genre = g;
+    } else if (frameId === 'TYER' || frameId === 'TDRC' || frameId === 'TYE') {
+      const yr = decodeTextBytes(fData.subarray(1), fData[0]);
+      if (yr) out.year = yr.slice(0, 4);
+    } else if (frameId === 'TRCK' || frameId === 'TRK') {
+      const trk = decodeTextBytes(fData.subarray(1), fData[0]);
+      if (trk) out.trackNo = parseInt(trk.split('/')[0], 10) || out.trackNo;
+    } else if ((frameId === 'USLT' || frameId === 'ULT') && fData.length > 4) {
+      const enc = fData[0];
+      let p = 4;
+      if (enc === 1 || enc === 2) {
+        while (p + 1 < fData.length && !(fData[p] === 0 && fData[p + 1] === 0)) p += 2;
+        p += 2;
+      } else {
+        while (p < fData.length && fData[p] !== 0) p++;
+        p += 1;
+      }
+      if (p < fData.length) out.lyrics = decodeTextBytes(fData.subarray(p), enc) || out.lyrics;
+    } else if ((frameId === 'APIC' || frameId === 'PIC') && (!out.pictureBlob || !out._hasFrontCover) && fData.length > 6) {
+      const enc = fData[0];
+      let p = 1, rawMime = 'image/jpeg';
+      if (isV22) {
+        rawMime = String.fromCharCode(fData[1], fData[2], fData[3]);
+        p = 4;
+      } else {
+        let endMime = p;
+        while (endMime < fData.length && fData[endMime] !== 0) endMime++;
+        rawMime = new TextDecoder('ascii').decode(fData.subarray(p, endMime));
+        p = endMime + 1;
+      }
+      const picType = p < fData.length ? fData[p] : 3;
+      p += 1;
+      if (enc === 1 || enc === 2) {
+        while (p + 1 < fData.length && !(fData[p] === 0 && fData[p + 1] === 0)) p += 2;
+        p += 2;
+      } else {
+        while (p < fData.length && fData[p] !== 0) p++;
+        p += 1;
+      }
+      if (p + 16 < fData.length) {
+        const imgPayload = fData.subarray(p);
+        if (!out.pictureBlob || picType === 3) {
+          out.pictureBlob = new Blob([imgPayload], { type: normalizeImageMime(rawMime, imgPayload) });
+          if (picType === 3) out._hasFrontCover = true;
+        }
+      }
+    }
+    pos += frameSize;
+  }
+  return audioOffset;
+}
+
 async function parseId3Metadata(file) {
   const out = { title: null, artist: null, album: null, genre: null, year: null, trackNo: 0, lyrics: null, pictureBlob: null, sampleRate: 44100, bitrate: 0, duration: 0 };
   const headSize = Math.min(file.size, 393216);
@@ -488,93 +1024,17 @@ async function parseId3Metadata(file) {
   let audioOffset = 0;
 
   if (buf.byteLength >= 10 && view.getUint8(0) === 0x49 && view.getUint8(1) === 0x44 && view.getUint8(2) === 0x33) {
-    const verMajor = view.getUint8(3);
-    const flags = view.getUint8(5);
     const tagSize = readSynchsafeInt(view, 6);
-    audioOffset = 10 + tagSize;
-
-    if (audioOffset > headSize && audioOffset <= 2621440 && file.size >= audioOffset) {
-      buf = await file.slice(0, audioOffset).arrayBuffer();
+    const fullEnd = 10 + tagSize;
+    if (fullEnd > headSize && fullEnd <= 16777216 && file.size >= fullEnd) {
+      buf = await file.slice(0, fullEnd).arrayBuffer();
       view = new DataView(buf);
     }
-
-    const bytes = new Uint8Array(buf);
-    let pos = 10;
-    if ((flags & 0x40) && pos + 4 <= bytes.length) {
-      const extSize = verMajor === 4 ? readSynchsafeInt(view, pos) : view.getUint32(pos);
-      pos += extSize;
-    }
-
-    const tagEnd = Math.min(bytes.length, 10 + tagSize);
-    const isV22 = (verMajor === 2);
-    const hdrLen = isV22 ? 6 : 10;
-
-    while (pos + hdrLen <= tagEnd) {
-      if (bytes[pos] === 0) break;
-      let frameId = '', frameSize = 0;
-      if (isV22) {
-        frameId = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2]);
-        frameSize = (bytes[pos + 3] << 16) | (bytes[pos + 4] << 8) | bytes[pos + 5];
-      } else {
-        frameId = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
-        frameSize = (verMajor === 4) ? readSynchsafeInt(view, pos + 4) : view.getUint32(pos + 4);
-      }
-      pos += hdrLen;
-      if (frameSize <= 0 || pos + frameSize > tagEnd) break;
-
-      const fData = bytes.subarray(pos, pos + frameSize);
-      if (frameId === 'TIT2' || frameId === 'TT2') {
-        out.title = decodeTextBytes(fData.subarray(1), fData[0]) || out.title;
-      } else if (frameId === 'TPE1' || frameId === 'TP1') {
-        out.artist = decodeTextBytes(fData.subarray(1), fData[0]) || out.artist;
-      } else if (frameId === 'TALB' || frameId === 'TAL') {
-        out.album = decodeTextBytes(fData.subarray(1), fData[0]) || out.album;
-      } else if (frameId === 'TCON' || frameId === 'TCO') {
-        const g = decodeId3Genre(decodeTextBytes(fData.subarray(1), fData[0]));
-        if (g) out.genre = g;
-      } else if (frameId === 'TYER' || frameId === 'TDRC' || frameId === 'TYE') {
-        const yr = decodeTextBytes(fData.subarray(1), fData[0]);
-        if (yr) out.year = yr.slice(0, 4);
-      } else if (frameId === 'TRCK' || frameId === 'TRK') {
-        const trk = decodeTextBytes(fData.subarray(1), fData[0]);
-        if (trk) out.trackNo = parseInt(trk.split('/')[0], 10) || out.trackNo;
-      } else if (frameId === 'USLT' && fData.length > 4) {
-        const enc = fData[0];
-        let p = 4;
-        if (enc === 1 || enc === 2) {
-          while (p + 1 < fData.length && !(fData[p] === 0 && fData[p + 1] === 0)) p += 2;
-          p += 2;
-        } else {
-          while (p < fData.length && fData[p] !== 0) p++;
-          p += 1;
-        }
-        if (p < fData.length) out.lyrics = decodeTextBytes(fData.subarray(p), enc) || out.lyrics;
-      } else if ((frameId === 'APIC' || frameId === 'PIC') && !out.pictureBlob && fData.length > 6) {
-        const enc = fData[0];
-        let p = 1, mime = 'image/jpeg';
-        if (isV22) {
-          const fmt = String.fromCharCode(fData[1], fData[2], fData[3]).toUpperCase();
-          mime = fmt === 'PNG' ? 'image/png' : 'image/jpeg';
-          p = 4;
-        } else {
-          let endMime = p;
-          while (endMime < fData.length && fData[endMime] !== 0) endMime++;
-          mime = new TextDecoder('ascii').decode(fData.subarray(p, endMime)) || 'image/jpeg';
-          p = endMime + 1;
-        }
-        p += 1;
-        if (enc === 1 || enc === 2) {
-          while (p + 1 < fData.length && !(fData[p] === 0 && fData[p + 1] === 0)) p += 2;
-          p += 2;
-        } else {
-          while (p < fData.length && fData[p] !== 0) p++;
-          p += 1;
-        }
-        if (p < fData.length) {
-          out.pictureBlob = new Blob([fData.subarray(p)], { type: mime.includes('/') ? mime : 'image/jpeg' });
-        }
-      }
-      pos += frameSize;
+    audioOffset = parseId3TagBuffer(new Uint8Array(buf), out);
+  } else if (buf.byteLength >= 8) {
+    const ftyp = String.fromCharCode(view.getUint8(4), view.getUint8(5), view.getUint8(6), view.getUint8(7));
+    if (ftyp === 'ftyp') {
+      return await parseMp4Metadata(file);
     }
   }
 
@@ -592,7 +1052,7 @@ async function parseId3Metadata(file) {
     } catch (e) {}
   }
 
-  if (file.name.toLowerCase().endsWith('.mp3')) {
+  if (file.name && file.name.toLowerCase().endsWith('.mp3')) {
     const mpeg = parseMpegAudioInfo(buf, audioOffset < buf.byteLength ? audioOffset : 0, file.size);
     out.sampleRate = mpeg.sampleRate;
     out.bitrate = mpeg.bitrate;
@@ -633,41 +1093,28 @@ async function parseFlacMetadata(file) {
             result.bitrate = Math.round((file.size * 8) / (result.duration * 1000));
           }
         }
-      } else if (blockType === 4 && offset + length <= file.size) {
+      } else if (blockType === 4 && offset + length <= file.size && length <= 16777216) {
         const vcBuf = await file.slice(offset, offset + length).arrayBuffer();
         const view = new DataView(vcBuf);
         const dec = new TextDecoder('utf-8');
         let p = 0;
         const vendorLen = view.getUint32(p, true); p += 4 + vendorLen;
-        const commentCount = view.getUint32(p, true); p += 4;
-        for (let c = 0; c < commentCount && p + 4 <= length; c++) {
-          const cLen = view.getUint32(p, true); p += 4;
-          if (p + cLen > length) break;
-          const entry = dec.decode(new Uint8Array(vcBuf, p, cLen));
-          p += cLen;
-          const eqIdx = entry.indexOf('=');
-          if (eqIdx > 0) {
-            const k = entry.slice(0, eqIdx).toUpperCase();
-            const v = entry.slice(eqIdx + 1).trim();
-            if (k === 'TITLE' && v) result.title = v;
-            else if (k === 'ARTIST' && v) result.artist = v;
-            else if (k === 'ALBUM' && v) result.album = v;
-            else if (k === 'GENRE' && v) result.genre = v;
-            else if ((k === 'DATE' || k === 'YEAR') && v) result.year = v.slice(0, 4);
-            else if (k === 'TRACKNUMBER' && v) result.trackNo = parseInt(v.split('/')[0], 10) || 0;
-            else if ((k === 'LYRICS' || k === 'UNSYNCEDLYRICS') && v) result.lyrics = v;
+        if (p + 4 <= length) {
+          const commentCount = view.getUint32(p, true); p += 4;
+          for (let c = 0; c < commentCount && p + 4 <= length; c++) {
+            const cLen = view.getUint32(p, true); p += 4;
+            if (p + cLen > length) break;
+            const entry = dec.decode(new Uint8Array(vcBuf, p, cLen));
+            p += cLen;
+            applyVorbisCommentEntry(entry, result);
           }
         }
-      } else if (blockType === 6 && !result.pictureBlob && offset + length <= file.size && length <= 4194304) {
+      } else if (blockType === 6 && (!result.pictureBlob || !result._hasFrontCover) && offset + length <= file.size && length <= 16777216) {
         const picBuf = await file.slice(offset, offset + length).arrayBuffer();
-        const view = new DataView(picBuf);
-        let p = 4;
-        const mimeLen = view.getUint32(p); p += 4;
-        const mime = new TextDecoder().decode(new Uint8Array(picBuf, p, mimeLen)); p += mimeLen;
-        const descLen = view.getUint32(p); p += 4 + descLen + 16;
-        const dataLen = view.getUint32(p); p += 4;
-        if (p + dataLen <= length) {
-          result.pictureBlob = new Blob([new Uint8Array(picBuf, p, dataLen)], { type: mime || 'image/jpeg' });
+        const parsedPic = parseFlacPictureBytes(new Uint8Array(picBuf));
+        if (parsedPic && parsedPic.blob && (!result.pictureBlob || parsedPic.picType === 3)) {
+          result.pictureBlob = parsedPic.blob;
+          if (parsedPic.picType === 3) result._hasFrontCover = true;
         }
       }
 
@@ -697,12 +1144,18 @@ async function parseMp4Metadata(file) {
       if (type === 'moov') { moovOffset = offset; moovSize = size; break; }
       offset += size;
     }
-    if (moovOffset < 0 || moovSize > 4194304) return out;
+    if (moovOffset < 0 || moovSize > 16777216) return out;
 
     const buf = await file.slice(moovOffset, moovOffset + moovSize).arrayBuffer();
     const view = new DataView(buf);
     const bytes = new Uint8Array(buf);
     const dec = new TextDecoder('utf-8');
+
+    function isValidChildList(start, end) {
+      if (start + 8 > end) return false;
+      const childSz = view.getUint32(start);
+      return childSz >= 8 && start + childSz <= end;
+    }
 
     function walkAtoms(start, end) {
       let p = start;
@@ -724,7 +1177,8 @@ async function parseMp4Metadata(file) {
         } else if (atom === 'trak' || atom === 'mdia' || atom === 'udta' || atom === 'ilst') {
           walkAtoms(p + 8, p + sz);
         } else if (atom === 'meta' && sz > 12) {
-          walkAtoms(p + 12, p + sz);
+          if (isValidChildList(p + 12, p + sz)) walkAtoms(p + 12, p + sz);
+          else if (isValidChildList(p + 8, p + sz)) walkAtoms(p + 8, p + sz);
         } else if (atom === '\xA9nam' || atom === '\xA9ART' || atom === 'aART' || atom === '\xA9alb' || atom === '\xA9gen' || atom === 'gnre' || atom === '\xA9day' || atom === 'trkn' || atom === '\xA9lyr' || atom === 'covr') {
           let dp = p + 8;
           while (dp + 16 <= p + sz) {
@@ -734,9 +1188,9 @@ async function parseMp4Metadata(file) {
             if (dType === 'data') {
               const flag = view.getUint32(dp + 8) & 0xFFFFFF;
               const payload = bytes.subarray(dp + 16, dp + dsz);
-              if (atom === 'covr' && !out.pictureBlob) {
-                const mime = flag === 14 ? 'image/png' : 'image/jpeg';
-                out.pictureBlob = new Blob([payload], { type: mime });
+              if (atom === 'covr' && !out.pictureBlob && payload.length > 16) {
+                const declaredMime = flag === 14 ? 'image/png' : (flag === 13 ? 'image/jpeg' : '');
+                out.pictureBlob = new Blob([payload], { type: normalizeImageMime(declaredMime, payload) });
               } else if (atom === 'gnre' && payload.length >= 2 && !out.genre) {
                 const gCode = ((payload[0] << 8) | payload[1]) - 1;
                 if (gCode >= 0 && gCode < ID3V1_GENRES.length) out.genre = ID3V1_GENRES[gCode];
@@ -767,51 +1221,66 @@ async function parseMp4Metadata(file) {
 async function parseWavMetadata(file) {
   const out = { title: null, artist: null, album: null, genre: null, year: null, trackNo: 0, lyrics: null, pictureBlob: null, sampleRate: 44100, bitDepth: 16, bitrate: 0, duration: 0 };
   try {
-    const headBuf = await file.slice(0, Math.min(file.size, 65536)).arrayBuffer();
-    const view = new DataView(headBuf);
-    const bytes = new Uint8Array(headBuf);
-    if (headBuf.byteLength < 12) return out;
-    const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-    const wave = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (file.size < 12) return out;
+    const riffHdr = await file.slice(0, 12).arrayBuffer();
+    const rBytes = new Uint8Array(riffHdr);
+    const riff = String.fromCharCode(rBytes[0], rBytes[1], rBytes[2], rBytes[3]);
+    const wave = String.fromCharCode(rBytes[8], rBytes[9], rBytes[10], rBytes[11]);
     if (riff !== 'RIFF' || wave !== 'WAVE') return out;
 
-    let p = 12, byteRate = 0, dataSize = 0;
+    let p = 12, byteRate = 0, dataSize = 0, chunkGuard = 0;
     const dec = new TextDecoder('utf-8');
-    while (p + 8 <= headBuf.byteLength) {
-      const chunkId = String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]);
-      const chunkSize = view.getUint32(p + 4, true);
-      p += 8;
-      if (chunkId === 'fmt ' && p + 16 <= headBuf.byteLength) {
-        out.sampleRate = view.getUint32(p + 4, true) || 44100;
-        byteRate = view.getUint32(p + 8, true);
-        out.bitDepth = view.getUint16(p + 14, true) || 16;
+    while (p + 8 <= file.size && chunkGuard < 256) {
+      chunkGuard++;
+      const chBuf = await file.slice(p, p + 8).arrayBuffer();
+      const chView = new DataView(chBuf);
+      const chBytes = new Uint8Array(chBuf);
+      const chunkId = String.fromCharCode(chBytes[0], chBytes[1], chBytes[2], chBytes[3]);
+      const chunkSize = chView.getUint32(4, true);
+      const payloadStart = p + 8;
+      if (chunkSize < 0 || payloadStart > file.size) break;
+
+      if (chunkId === 'fmt ' && chunkSize >= 16 && payloadStart + 16 <= file.size) {
+        const fmtBuf = await file.slice(payloadStart, payloadStart + 16).arrayBuffer();
+        const fv = new DataView(fmtBuf);
+        out.sampleRate = fv.getUint32(4, true) || 44100;
+        byteRate = fv.getUint32(8, true);
+        out.bitDepth = fv.getUint16(14, true) || 16;
         out.bitrate = Math.round((byteRate * 8) / 1000);
       } else if (chunkId === 'data') {
         dataSize = chunkSize;
-        break;
-      } else if (chunkId === 'LIST' && p + 4 <= headBuf.byteLength) {
-        const listType = String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]);
+      } else if (chunkId === 'LIST' && chunkSize >= 4 && chunkSize <= 1048576 && payloadStart + chunkSize <= file.size) {
+        const listBuf = await file.slice(payloadStart, payloadStart + chunkSize).arrayBuffer();
+        const lb = new Uint8Array(listBuf);
+        const lv = new DataView(listBuf);
+        const listType = String.fromCharCode(lb[0], lb[1], lb[2], lb[3]);
         if (listType === 'INFO') {
-          let ip = p + 4;
-          const listEnd = Math.min(headBuf.byteLength, p + chunkSize);
-          while (ip + 8 <= listEnd) {
-            const subId = String.fromCharCode(bytes[ip], bytes[ip + 1], bytes[ip + 2], bytes[ip + 3]);
-            const subSz = view.getUint32(ip + 4, true);
+          let ip = 4;
+          while (ip + 8 <= lb.length) {
+            const subId = String.fromCharCode(lb[ip], lb[ip + 1], lb[ip + 2], lb[ip + 3]);
+            const subSz = lv.getUint32(ip + 4, true);
             ip += 8;
-            if (ip + subSz <= listEnd) {
-              const val = dec.decode(bytes.subarray(ip, ip + subSz)).replace(/\0+$/, '').trim();
-              if (subId === 'INAM' && val) out.title = val;
-              else if (subId === 'IART' && val) out.artist = val;
-              else if (subId === 'IPRD' && val) out.album = val;
-              else if (subId === 'IGNR' && val) out.genre = val;
-              else if (subId === 'ICRD' && val) out.year = val.slice(0, 4);
+            if (ip + subSz <= lb.length) {
+              const val = dec.decode(lb.subarray(ip, ip + subSz)).replace(/\0+$/, '').trim();
+              if (subId === 'INAM' && val && !out.title) out.title = val;
+              else if (subId === 'IART' && val && !out.artist) out.artist = val;
+              else if (subId === 'IPRD' && val && !out.album) out.album = val;
+              else if (subId === 'IGNR' && val && !out.genre) out.genre = val;
+              else if (subId === 'ICRD' && val && !out.year) out.year = val.slice(0, 4);
             }
             ip += subSz + (subSz % 2);
           }
         }
+      } else if ((chunkId === 'id3 ' || chunkId === 'ID3 ' || chunkId === 'ID32') && chunkSize >= 10 && chunkSize <= 4194304 && payloadStart + chunkSize <= file.size) {
+        const id3Buf = await file.slice(payloadStart, payloadStart + chunkSize).arrayBuffer();
+        parseId3TagBuffer(new Uint8Array(id3Buf), out);
       }
-      p += chunkSize + (chunkSize % 2);
+
+      const step = 8 + chunkSize + (chunkSize % 2);
+      if (step <= 8) break;
+      p += step;
     }
+
     if (byteRate > 0) {
       const effectiveData = dataSize > 0 ? dataSize : Math.max(0, file.size - 44);
       out.duration = effectiveData / byteRate;
@@ -820,52 +1289,102 @@ async function parseWavMetadata(file) {
   return out;
 }
 
+function collectOggInitialPackets(bytes, maxPackets = 2) {
+  const packets = [];
+  let pos = 0;
+  let currentParts = [];
+  let currentTotal = 0;
+
+  while (pos + 27 <= bytes.length && packets.length < maxPackets) {
+    if (bytes[pos] !== 0x4F || bytes[pos + 1] !== 0x67 || bytes[pos + 2] !== 0x67 || bytes[pos + 3] !== 0x53) {
+      break;
+    }
+    const segCount = bytes[pos + 26];
+    const segStart = pos + 27;
+    if (segStart + segCount > bytes.length) break;
+    let bodyPos = segStart + segCount;
+
+    for (let s = 0; s < segCount; s++) {
+      const segLen = bytes[segStart + s];
+      if (bodyPos + segLen > bytes.length) return packets;
+      if (segLen > 0) {
+        currentParts.push(bytes.subarray(bodyPos, bodyPos + segLen));
+        currentTotal += segLen;
+      }
+      bodyPos += segLen;
+      if (segLen < 255) {
+        const pkt = new Uint8Array(currentTotal);
+        let wp = 0;
+        for (let k = 0; k < currentParts.length; k++) {
+          pkt.set(currentParts[k], wp);
+          wp += currentParts[k].length;
+        }
+        packets.push(pkt);
+        currentParts = [];
+        currentTotal = 0;
+        if (packets.length >= maxPackets) return packets;
+      }
+    }
+    pos = bodyPos;
+  }
+  if (currentTotal > 0 && packets.length < maxPackets) {
+    const pkt = new Uint8Array(currentTotal);
+    let wp = 0;
+    for (let k = 0; k < currentParts.length; k++) {
+      pkt.set(currentParts[k], wp);
+      wp += currentParts[k].length;
+    }
+    packets.push(pkt);
+  }
+  return packets;
+}
+
 async function parseOggMetadata(file) {
   const out = { title: null, artist: null, album: null, genre: null, year: null, trackNo: 0, lyrics: null, pictureBlob: null, sampleRate: 48000, bitrate: 0, duration: 0 };
   try {
-    const headBuf = await file.slice(0, Math.min(file.size, 65536)).arrayBuffer();
-    const bytes = new Uint8Array(headBuf);
-    const view = new DataView(headBuf);
     const dec = new TextDecoder('utf-8');
+    let headCap = Math.min(file.size, 262144);
+    let headBuf = await file.slice(0, headCap).arrayBuffer();
+    let packets = collectOggInitialPackets(new Uint8Array(headBuf), 2);
 
-    for (let i = 0; i < bytes.length - 16; i++) {
-      if (bytes[i] === 0x01 && bytes[i + 1] === 0x76 && bytes[i + 2] === 0x6F && bytes[i + 3] === 0x72 && bytes[i + 4] === 0x62 && bytes[i + 5] === 0x69 && bytes[i + 6] === 0x73) {
-        out.sampleRate = view.getUint32(i + 12, true) || 44100;
-      }
-      if (bytes[i] === 0x4F && bytes[i + 1] === 0x70 && bytes[i + 2] === 0x75 && bytes[i + 3] === 0x73 && bytes[i + 4] === 0x48 && bytes[i + 5] === 0x65 && bytes[i + 6] === 0x61 && bytes[i + 7] === 0x64) {
+    if (packets.length < 2 && file.size > headCap) {
+      headCap = Math.min(file.size, 4194304);
+      headBuf = await file.slice(0, headCap).arrayBuffer();
+      packets = collectOggInitialPackets(new Uint8Array(headBuf), 2);
+    }
+
+    if (packets.length >= 1) {
+      const p0 = packets[0];
+      if (p0.length >= 16 && p0[0] === 0x01 && p0[1] === 0x76 && p0[2] === 0x6F && p0[3] === 0x72 && p0[4] === 0x62 && p0[5] === 0x69 && p0[6] === 0x73) {
+        const v0 = new DataView(p0.buffer, p0.byteOffset, p0.byteLength);
+        out.sampleRate = v0.getUint32(12, true) || 44100;
+      } else if (p0.length >= 8 && p0[0] === 0x4F && p0[1] === 0x70 && p0[2] === 0x75 && p0[3] === 0x73 && p0[4] === 0x48 && p0[5] === 0x65 && p0[6] === 0x61 && p0[7] === 0x64) {
         out.sampleRate = 48000;
       }
+    }
+
+    if (packets.length >= 2) {
+      const p1 = packets[1];
       let commentStart = -1;
-      if (bytes[i] === 0x03 && bytes[i + 1] === 0x76 && bytes[i + 2] === 0x6F && bytes[i + 3] === 0x72 && bytes[i + 4] === 0x62 && bytes[i + 5] === 0x69 && bytes[i + 6] === 0x73) {
-        commentStart = i + 7;
-      } else if (bytes[i] === 0x4F && bytes[i + 1] === 0x70 && bytes[i + 2] === 0x75 && bytes[i + 3] === 0x73 && bytes[i + 4] === 0x54 && bytes[i + 5] === 0x61 && bytes[i + 6] === 0x67 && bytes[i + 7] === 0x73) {
-        commentStart = i + 8;
+      if (p1.length >= 7 && p1[0] === 0x03 && p1[1] === 0x76 && p1[2] === 0x6F && p1[3] === 0x72 && p1[4] === 0x62 && p1[5] === 0x69 && p1[6] === 0x73) {
+        commentStart = 7;
+      } else if (p1.length >= 8 && p1[0] === 0x4F && p1[1] === 0x70 && p1[2] === 0x75 && p1[3] === 0x73 && p1[4] === 0x54 && p1[5] === 0x61 && p1[6] === 0x67 && p1[7] === 0x73) {
+        commentStart = 8;
       }
-      if (commentStart > 0 && commentStart + 8 < bytes.length) {
-        let p = commentStart;
-        const vLen = view.getUint32(p, true); p += 4 + vLen;
-        if (p + 4 <= bytes.length) {
-          const count = view.getUint32(p, true); p += 4;
-          for (let c = 0; c < count && p + 4 <= bytes.length; c++) {
-            const cLen = view.getUint32(p, true); p += 4;
-            if (p + cLen > bytes.length) break;
-            const entry = dec.decode(bytes.subarray(p, p + cLen));
-            p += cLen;
-            const eqIdx = entry.indexOf('=');
-            if (eqIdx > 0) {
-              const k = entry.slice(0, eqIdx).toUpperCase();
-              const v = entry.slice(eqIdx + 1).trim();
-              if (k === 'TITLE' && v) out.title = v;
-              else if (k === 'ARTIST' && v) out.artist = v;
-              else if (k === 'ALBUM' && v) out.album = v;
-              else if (k === 'GENRE' && v) out.genre = v;
-              else if ((k === 'DATE' || k === 'YEAR') && v) out.year = v.slice(0, 4);
-              else if (k === 'TRACKNUMBER' && v) out.trackNo = parseInt(v.split('/')[0], 10) || 0;
-              else if ((k === 'LYRICS' || k === 'UNSYNCEDLYRICS') && v) out.lyrics = v;
-            }
+      if (commentStart > 0 && commentStart + 8 <= p1.length) {
+        const v1 = new DataView(p1.buffer, p1.byteOffset, p1.byteLength);
+        let cp = commentStart;
+        const vLen = v1.getUint32(cp, true); cp += 4 + vLen;
+        if (cp + 4 <= p1.length) {
+          const count = v1.getUint32(cp, true); cp += 4;
+          for (let c = 0; c < count && cp + 4 <= p1.length; c++) {
+            const cLen = v1.getUint32(cp, true); cp += 4;
+            if (cp + cLen > p1.length) break;
+            const entry = dec.decode(p1.subarray(cp, cp + cLen));
+            cp += cLen;
+            applyVorbisCommentEntry(entry, out);
           }
         }
-        break;
       }
     }
 
@@ -890,7 +1409,7 @@ async function parseOggMetadata(file) {
 }
 
 async function extractUnifiedAudioMetadata(fileObj) {
-  const lower = fileObj.name.toLowerCase();
+  const lower = (fileObj && fileObj.name ? fileObj.name : '').toLowerCase();
   if (lower.endsWith('.flac')) return await parseFlacMetadata(fileObj);
   if (lower.endsWith('.m4a') || lower.endsWith('.mp4')) return await parseMp4Metadata(fileObj);
   if (lower.endsWith('.wav')) return await parseWavMetadata(fileObj);
@@ -927,10 +1446,21 @@ function probeAudioDurationFallback(fileObj) {
 
 async function computeCoverFingerprint(blob) {
   if (!(blob instanceof Blob) || blob.size === 0) return null;
-  const head = new Uint8Array(await blob.slice(0, Math.min(32, blob.size)).arrayBuffer());
-  let h = blob.size;
-  for (let i = 0; i < head.length; i++) h = ((h << 5) - h + head[i]) | 0;
-  return `${blob.size}_${h}`;
+  const head = new Uint8Array(await blob.slice(0, Math.min(512, blob.size)).arrayBuffer());
+  let h = blob.size ^ 0x811c9dc5;
+  for (let i = 0; i < head.length; i++) {
+    h ^= head[i];
+    h = Math.imul(h, 16777619);
+  }
+  if (blob.size > 1024) {
+    const midStart = Math.floor(blob.size / 2);
+    const mid = new Uint8Array(await blob.slice(midStart, Math.min(blob.size, midStart + 256)).arrayBuffer());
+    for (let i = 0; i < mid.length; i++) {
+      h ^= mid[i];
+      h = Math.imul(h, 16777619);
+    }
+  }
+  return `${blob.size}_${(h >>> 0).toString(36)}`;
 }
 
 async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, fileHandle, existingSong = null) {
@@ -991,10 +1521,14 @@ async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, 
   }
 
   let rawCoverBlob = parsed.pictureBlob || null;
-  if (!rawCoverBlob && folderCoverMap.has(folderPath.toLowerCase())) {
+  let coverSource = rawCoverBlob ? 'embedded' : null;
+  const fCovKey = String(folderPath || '').toLowerCase();
+  if (!rawCoverBlob && folderCoverMap.has(fCovKey)) {
     try {
-      const covEntry = folderCoverMap.get(folderPath.toLowerCase());
+      const covRaw = folderCoverMap.get(fCovKey);
+      const covEntry = (covRaw && covRaw.entry) ? covRaw.entry : covRaw;
       rawCoverBlob = covEntry.getFile ? await covEntry.getFile() : covEntry;
+      if (rawCoverBlob) coverSource = 'folder';
     } catch (e) {}
   }
 
@@ -1008,6 +1542,7 @@ async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, 
       coverFp = fp;
       song.coverFp = fp;
       song.coverUrl = cached.url;
+      song.coverSource = coverSource;
       if (!cached.saved && cached.blob) {
         newThumbBlob = cached.blob;
         cached.saved = true;
@@ -1019,10 +1554,15 @@ async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, 
         song.coverUrl = url;
         coverFp = fp || `fp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         song.coverFp = coverFp;
+        song.coverSource = coverSource;
         newThumbBlob = compressed;
         touchCoverCacheEntry(coverFp, { blob: compressed, url, saved: true });
       }
     }
+  } else {
+    song.coverFp = null;
+    song.coverUrl = defaultSvgCover;
+    song.coverSource = null;
   }
 
   if (!existingSong) {
@@ -1056,21 +1596,30 @@ async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, 
     fileName: song.fileName,
     missing: false,
     coverFp: coverFp,
+    coverSource: song.coverSource || null,
     _newThumbBlob: newThumbBlob,
     lrcText: persistedLrc,
     _preserveExistingLrc: !!song.hasLrc && !persistedLrc
   };
 }
 
-async function createCompressedThumbnail(blob) {
+async function createCompressedThumbnail(blob, maxDim = 240) {
+  const targetMax = Math.max(140, Math.min(480, Number(maxDim) || 240));
   if (typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined') {
     try {
-      const bmp = await createImageBitmap(blob, { resizeWidth: 140, resizeHeight: 140, resizeQuality: 'medium' });
-      const off = new OffscreenCanvas(140, 140);
+      const rawBmp = await createImageBitmap(blob);
+      const srcW = Math.max(1, rawBmp.width || targetMax);
+      const srcH = Math.max(1, rawBmp.height || targetMax);
+      const scale = Math.min(1, targetMax / Math.max(srcW, srcH));
+      const dstW = Math.max(1, Math.round(srcW * scale));
+      const dstH = Math.max(1, Math.round(srcH * scale));
+      const off = new OffscreenCanvas(dstW, dstH);
       const ctx = off.getContext('2d');
-      ctx.drawImage(bmp, 0, 0, 140, 140);
-      bmp.close();
-      return await off.convertToBlob({ type: 'image/jpeg', quality: 0.76 });
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(rawBmp, 0, 0, dstW, dstH);
+      rawBmp.close();
+      return await off.convertToBlob({ type: 'image/jpeg', quality: 0.84 });
     } catch (e) {}
   }
 
@@ -1079,14 +1628,21 @@ async function createCompressedThumbnail(blob) {
     const img = new Image();
     img.onload = () => {
       try {
+        const srcW = Math.max(1, img.naturalWidth || img.width || targetMax);
+        const srcH = Math.max(1, img.naturalHeight || img.height || targetMax);
+        const scale = Math.min(1, targetMax / Math.max(srcW, srcH));
+        const dstW = Math.max(1, Math.round(srcW * scale));
+        const dstH = Math.max(1, Math.round(srcH * scale));
         const cvs = document.createElement('canvas');
-        cvs.width = 140; cvs.height = 140;
+        cvs.width = dstW; cvs.height = dstH;
         const ctx = cvs.getContext('2d');
-        ctx.drawImage(img, 0, 0, 140, 140);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, dstW, dstH);
         cvs.toBlob(outBlob => {
           URL.revokeObjectURL(url);
           resolve(outBlob || null);
-        }, 'image/jpeg', 0.76);
+        }, 'image/jpeg', 0.84);
       } catch (e) { URL.revokeObjectURL(url); resolve(null); }
     };
     img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
@@ -1094,8 +1650,34 @@ async function createCompressedThumbnail(blob) {
   });
 }
 
-async function extractFullResCoverUrl(fileObj) {
-  if (!fileObj) return null;
-  const parsed = await extractUnifiedAudioMetadata(fileObj);
-  return parsed.pictureBlob ? URL.createObjectURL(parsed.pictureBlob) : null;
+async function extractFullResCoverUrl(fileObj, song = null) {
+  if (fileObj) {
+    const parsed = await extractUnifiedAudioMetadata(fileObj);
+    if (parsed && parsed.pictureBlob) {
+      return URL.createObjectURL(parsed.pictureBlob);
+    }
+  }
+  if (song && typeof folderCoverMap !== 'undefined' && folderCoverMap && folderCoverMap.size > 0) {
+    const rawFolder = String(song.folderPath || song.folder || '').trim();
+    const candidates = [
+      rawFolder.toLowerCase(),
+      rawFolder ? `${rawFolder.replace(/\/$/, '')}/`.toLowerCase() : '',
+      String(song.folder || '').trim().toLowerCase(),
+      song.folder ? `${String(song.folder).trim().replace(/\/$/, '')}/`.toLowerCase() : ''
+    ].filter(Boolean);
+    for (let i = 0; i < candidates.length; i++) {
+      if (folderCoverMap.has(candidates[i])) {
+        try {
+          const covRaw = folderCoverMap.get(candidates[i]);
+          const covEntry = (covRaw && covRaw.entry) ? covRaw.entry : covRaw;
+          const rawCoverBlob = covEntry && covEntry.getFile ? await covEntry.getFile() : covEntry;
+          if (rawCoverBlob instanceof Blob) {
+            return URL.createObjectURL(rawCoverBlob);
+          }
+        } catch (e) {}
+      }
+    }
+  }
+  return null;
 }
+window.extractFullResCoverUrl = extractFullResCoverUrl;
