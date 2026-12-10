@@ -1111,7 +1111,8 @@ var YouTubeEngine = (() => {
   function startProgressPolling() {
     stopProgressPolling();
     pollTimer = setInterval(() => {
-      if (isSeekScrubbing) return;
+      if (isSeekScrubbing || document.hidden) return;
+      if (!document.body.classList.contains('on-player-tab') && !document.body.classList.contains('yms-in-pip')) return;
       if (!player || !playerReady || UnifiedPlaybackController.getActiveSource() !== 'youtube') return;
       try {
         const curr = Number(player.getCurrentTime() || 0);
@@ -1123,11 +1124,13 @@ var YouTubeEngine = (() => {
           const secD = Math.floor(dur);
           if (secC !== lastYtSecCurr) {
             lastYtSecCurr = secC;
-            document.getElementById('time-curr').innerText = fmtTime(curr);
+            const cEl = document.getElementById('time-curr');
+            if (cEl) cEl.innerText = fmtTime(curr);
           }
           if (secD !== lastYtSecDur) {
             lastYtSecDur = secD;
-            document.getElementById('time-dur').innerText = fmtTime(dur);
+            const dEl = document.getElementById('time-dur');
+            if (dEl) dEl.innerText = fmtTime(dur);
           }
         }
       } catch (e) {}
@@ -1849,6 +1852,8 @@ var YouTubeOAuthModule = (() => {
   let grantedScopes = '';
   let authStatus = 'disconnected';
   let hasPersistentSession = false;
+  let hasRefreshToken = false;
+  let lastRefreshTransient = false;
   let clientConfigured = true;
   let persistenceMode = 'initializing';
   let syncMessage = 'Chưa kết nối';
@@ -1925,7 +1930,7 @@ var YouTubeOAuthModule = (() => {
   function scheduleProactiveTokenRefresh() {
     clearExpiryTimer();
     if (explicitlySignedOut || !accessToken || !tokenExpiresAt) return;
-    const msUntilRenew = Math.max(5000, tokenExpiresAt - Date.now() - 60000);
+    const msUntilRenew = Math.max(5000, tokenExpiresAt - Date.now() - 90000);
     expiryTimerId = setTimeout(() => {
       if (explicitlySignedOut) return;
       if (!navigator.onLine) {
@@ -1936,10 +1941,13 @@ var YouTubeOAuthModule = (() => {
         }
         return;
       }
-      if (isNativeSupported()) {
+      if (isNativeSupported() || hasRefreshToken) {
         ensureFreshAccessToken(true).catch(() => {});
       } else {
-        markExpired('Access Token đã hết hạn — chạm Kết nối lại để làm mới.');
+        // Web GIS has no refresh_token; keep identity & library cached quietly until an interactive YouTube call needs a fresh token.
+        accessToken = null;
+        tokenExpiresAt = 0;
+        clearExpiryTimer();
       }
     }, Math.min(msUntilRenew, 2147483647));
   }
@@ -2116,6 +2124,10 @@ var YouTubeOAuthModule = (() => {
     let fallbackKeyPromise = null;
     let fallbackMemToken = null;
     let fallbackMemExpiresAt = 0;
+    let fallbackMemRefreshToken = null;
+    let fallbackMemRefreshClientId = '';
+    let fallbackMemRefreshFlow = '';
+    let fallbackInFlightRefresh = null;
 
     function openFallbackDb() {
       if (fallbackDbPromise) return fallbackDbPromise;
@@ -2181,18 +2193,18 @@ var YouTubeOAuthModule = (() => {
       return fallbackKeyPromise;
     }
 
-    async function fbSealToken(tok, exp) {
-      if (!tok || !exp || Date.now() >= (exp - EXPIRY_SKEW_MS)) return null;
+    async function fbSealSecret(secretVal, extraMeta = {}) {
+      const clean = secretVal ? String(secretVal).trim() : '';
+      if (!clean) return null;
       const key = await fbGetSealKey();
       if (!key) return null;
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(tok));
-      return { iv: Array.from(iv), cipher: Array.from(new Uint8Array(cipherBuf)), expiresAt: exp, sealedAt: Date.now() };
+      const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(clean));
+      return { iv: Array.from(iv), cipher: Array.from(new Uint8Array(cipherBuf)), sealedAt: Date.now(), ...extraMeta };
     }
 
-    async function fbUnsealToken(sealed) {
+    async function fbUnsealSecret(sealed) {
       if (!sealed || !Array.isArray(sealed.iv) || !Array.isArray(sealed.cipher)) return null;
-      if (!sealed.expiresAt || Date.now() >= (Number(sealed.expiresAt) - EXPIRY_SKEW_MS)) return null;
       const key = await fbGetSealKey();
       if (!key) return null;
       try {
@@ -2201,10 +2213,33 @@ var YouTubeOAuthModule = (() => {
           key,
           new Uint8Array(sealed.cipher)
         );
-        return new TextDecoder().decode(plainBuf) || null;
+        const out = new TextDecoder().decode(plainBuf);
+        return out && out.trim() ? out.trim() : null;
       } catch (e) {
         return null;
       }
+    }
+
+    async function fbSealToken(tok, exp) {
+      if (!tok || !exp || Date.now() >= (exp - EXPIRY_SKEW_MS)) return null;
+      return fbSealSecret(tok, { expiresAt: Number(exp) });
+    }
+
+    async function fbUnsealToken(sealed) {
+      if (!sealed || !sealed.expiresAt || Date.now() >= (Number(sealed.expiresAt) - EXPIRY_SKEW_MS)) return null;
+      return fbUnsealSecret(sealed);
+    }
+
+    function fbIsPermanentOAuthError(status, errData) {
+      const code = String((errData && errData.error) || '').toLowerCase().trim();
+      const desc = String((errData && errData.error_description) || '').toLowerCase();
+      if (code === 'invalid_grant' || code === 'unauthorized_client' || code === 'invalid_client' || code === 'access_denied') {
+        return true;
+      }
+      if ((status === 400 || status === 401) && (desc.includes('revoked') || desc.includes('expired or revoked'))) {
+        return true;
+      }
+      return false;
     }
 
     async function fbVerifyLive(tok) {
@@ -2239,23 +2274,61 @@ var YouTubeOAuthModule = (() => {
       let ytAuth = rec && rec.youtubeAuth ? rec.youtubeAuth : null;
       let signedOut = !!(rec && rec.explicitlySignedOut);
 
+      if (!signedOut && !fallbackMemRefreshToken && rec && rec.sealedRefreshToken) {
+        const unsealedRef = await fbUnsealSecret(rec.sealedRefreshToken);
+        if (unsealedRef) {
+          fallbackMemRefreshToken = unsealedRef;
+          fallbackMemRefreshClientId = String(rec.sealedRefreshToken.clientId || '');
+          fallbackMemRefreshFlow = String(rec.sealedRefreshToken.flow || 'capacitor_pkce');
+        }
+      }
+
+      const hasFbRefresh = () => !signedOut && !!(fallbackMemRefreshToken && fallbackMemRefreshClientId);
+
+      const persistFbRecord = async (sealedTokOverride = undefined, sealedRefOverride = undefined) => {
+        const tokValid = !signedOut && !!(fallbackMemToken && fallbackMemExpiresAt > 0 && Date.now() < (fallbackMemExpiresAt - EXPIRY_SKEW_MS));
+        const sealedToken = sealedTokOverride !== undefined
+          ? sealedTokOverride
+          : (tokValid ? await fbSealToken(fallbackMemToken, fallbackMemExpiresAt) : null);
+        const sealedRefreshToken = sealedRefOverride !== undefined
+          ? sealedRefOverride
+          : (hasFbRefresh() ? await fbSealSecret(fallbackMemRefreshToken, { clientId: fallbackMemRefreshClientId, flow: fallbackMemRefreshFlow || 'capacitor_pkce' }) : null);
+        await fbPut(STORE_AUTH, {
+          id: AUTH_RECORD_ID,
+          version: 3,
+          explicitlySignedOut: signedOut,
+          identity,
+          youtubeAuth: ytAuth,
+          sealedToken: signedOut ? null : sealedToken,
+          sealedRefreshToken: signedOut ? null : sealedRefreshToken,
+          updatedAt: Date.now()
+        }).catch(() => {});
+      };
+
       const buildFbSnap = (tok, exp) => {
         const tokValid = !signedOut && !!(tok && exp > 0 && Date.now() < (exp - EXPIRY_SKEW_MS));
+        const hasRef = hasFbRefresh();
         const hasId = !!(identity && (identity.sub || identity.email));
         const ytOk = !!(ytAuth && ytAuth.authorized && !ytAuth.requiresReauth);
         let status = 'disconnected';
         let syncMsg = 'Chưa kết nối';
-        if (signedOut || (!hasId && !tokValid)) {
+        if (signedOut || (!hasId && !tokValid && !hasRef)) {
           status = 'disconnected';
         } else if (tokValid && ytOk) {
           status = isOnline ? 'connected' : 'offline_hold';
           syncMsg = isOnline ? 'Đã kết nối ổn định • IndexedDB' : 'Đang ngoại tuyến — giữ phiên đăng nhập';
-        } else if (!isOnline && hasId) {
+        } else if (!isOnline && (hasId || hasRef)) {
           status = 'offline_hold';
           syncMsg = 'Đang ngoại tuyến — giữ tài khoản Google';
+        } else if (ytAuth && ytAuth.requiresReauth) {
+          status = 'reauth_required';
+          syncMsg = ytAuth.reauthReason || 'Phiên Google cần xác thực lại';
+        } else if (hasRef) {
+          status = 'refreshing';
+          syncMsg = 'Đang tự động làm mới phiên Google...';
         } else if (hasId) {
           status = 'reauth_required';
-          syncMsg = (ytAuth && ytAuth.reauthReason) || 'Phiên Google cần làm mới';
+          syncMsg = (ytAuth && ytAuth.reauthReason) || 'Phiên tạm đã hết hạn — chạm Kết nối lại để làm mới';
         }
         return {
           persistenceMode: 'indexeddb-fallback',
@@ -2263,10 +2336,11 @@ var YouTubeOAuthModule = (() => {
           status,
           syncMessage: syncMsg,
           hasToken: tokValid,
+          hasRefreshToken: hasRef,
           accessToken: tokValid ? tok : null,
           expiresAtMs: tokValid ? exp : 0,
           hasIdentity: hasId,
-          hasPersistentSession: !signedOut && (hasId || tokValid),
+          hasPersistentSession: !signedOut && (hasId || tokValid || hasRef),
           identity,
           youtubeAuth: ytAuth,
           grantedScopes: (ytAuth && ytAuth.grantedScopes) || '',
@@ -2278,21 +2352,143 @@ var YouTubeOAuthModule = (() => {
         };
       };
 
+      const fbRefreshWithStoredGrant = async () => {
+        if (signedOut) return { ok: false, valid: false, signedOut: true, snapshot: buildFbSnap(null, 0) };
+        if (!isOnline) return { ok: false, valid: false, transient: true, offline: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
+        if (!hasFbRefresh()) return { ok: false, valid: false, noRefreshToken: true, permanent: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
+        if (fallbackInFlightRefresh) return fallbackInFlightRefresh;
+
+        fallbackInFlightRefresh = (async () => {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
+          try {
+            const bodyParams = new URLSearchParams({
+              client_id: fallbackMemRefreshClientId,
+              refresh_token: fallbackMemRefreshToken,
+              grant_type: 'refresh_token'
+            });
+            const res = await fetch('https://oauth2.googleapis.com/token', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: bodyParams.toString(),
+              cache: 'no-store',
+              signal: ctrl ? ctrl.signal : undefined
+            });
+            let data = {};
+            try { data = await res.json(); } catch (e) {}
+
+            if (res.ok && data && data.access_token) {
+              fallbackMemToken = String(data.access_token).trim();
+              const expiresInSec = Math.max(60, Number(data.expires_in || 3600));
+              fallbackMemExpiresAt = Date.now() + expiresInSec * 1000;
+              if (data.refresh_token && String(data.refresh_token).trim()) {
+                fallbackMemRefreshToken = String(data.refresh_token).trim();
+              }
+              const mergedScopes = String(data.scope || (ytAuth && ytAuth.grantedScopes) || OAUTH_SCOPES);
+              const ytOk = hasYouTubeScope(mergedScopes);
+              ytAuth = {
+                ...(ytAuth || {}),
+                authorized: ytOk,
+                grantedScopes: mergedScopes,
+                tokenIssuedAt: Date.now(),
+                tokenExpiresAt: fallbackMemExpiresAt,
+                lastValidatedAt: Date.now(),
+                requiresReauth: !ytOk,
+                reauthReason: ytOk ? '' : 'Tài khoản Google chưa cấp đủ quyền YouTube Data API.'
+              };
+              await persistFbRecord();
+              return {
+                ok: true,
+                valid: ytOk,
+                refreshed: true,
+                token: fallbackMemToken,
+                expiresAtMs: fallbackMemExpiresAt,
+                snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt)
+              };
+            }
+
+            if (fbIsPermanentOAuthError(res.status, data)) {
+              fallbackMemToken = null;
+              fallbackMemExpiresAt = 0;
+              fallbackMemRefreshToken = null;
+              fallbackMemRefreshClientId = '';
+              fallbackMemRefreshFlow = '';
+              ytAuth = {
+                ...(ytAuth || {}),
+                authorized: false,
+                tokenExpiresAt: 0,
+                lastValidatedAt: Date.now(),
+                requiresReauth: true,
+                reauthReason: 'Phiên Google đã bị thu hồi hoặc hết hiệu lực dài hạn — vui lòng đăng nhập lại.'
+              };
+              await persistFbRecord(null, null);
+              return {
+                ok: false,
+                valid: false,
+                revoked: true,
+                permanent: true,
+                snapshot: buildFbSnap(null, 0)
+              };
+            }
+
+            return { ok: false, valid: false, transient: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
+          } catch (err) {
+            return { ok: false, valid: false, transient: true, offline: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
+          } finally {
+            if (timer) clearTimeout(timer);
+            fallbackInFlightRefresh = null;
+          }
+        })();
+
+        return fallbackInFlightRefresh;
+      };
+
       if (type === 'YMS_AUTH_INIT') {
         if (!signedOut && !fallbackMemToken && rec && rec.sealedToken) {
           const unsealed = await fbUnsealToken(rec.sealedToken);
           if (unsealed) {
             fallbackMemToken = unsealed;
             fallbackMemExpiresAt = Number(rec.sealedToken.expiresAt || 0);
+          } else if (ytAuth) {
+            ytAuth.authorized = false;
+            ytAuth.requiresReauth = hasFbRefresh() ? false : !!identity;
+            ytAuth.reauthReason = hasFbRefresh() ? '' : (ytAuth.reauthReason || 'Phiên tạm đã hết hạn — chạm Kết nối lại để làm mới.');
+            await persistFbRecord(null);
           }
         }
         return { ok: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
       }
       if (type === 'YMS_AUTH_SAVE_SESSION') {
+        const prevSub = (identity && identity.sub) ? String(identity.sub).trim() : '';
+        const prevEmail = (identity && identity.email) ? String(identity.email).trim().toLowerCase() : '';
+        const incIdentity = payload.identity && typeof payload.identity === 'object' ? payload.identity : null;
+        const nextSub = incIdentity && incIdentity.sub ? String(incIdentity.sub).trim() : prevSub;
+        const nextEmail = incIdentity && incIdentity.email ? String(incIdentity.email).trim().toLowerCase() : prevEmail;
+        const switchedAccount = !!((prevSub && nextSub && prevSub !== nextSub) || (prevEmail && nextEmail && prevEmail !== nextEmail));
+
         signedOut = false;
         fallbackMemToken = payload.accessToken || null;
         fallbackMemExpiresAt = Number(payload.expiresAtMs || (Date.now() + Number(payload.expiresInSec || 3600) * 1000));
-        identity = payload.identity ? { ...payload.identity } : identity;
+        const incomingRefresh = payload.refreshToken ? String(payload.refreshToken).trim() : '';
+        if (incomingRefresh) {
+          fallbackMemRefreshToken = incomingRefresh;
+          fallbackMemRefreshClientId = String(payload.refreshClientId || fallbackMemRefreshClientId || '');
+          fallbackMemRefreshFlow = String(payload.refreshFlow || fallbackMemRefreshFlow || 'capacitor_pkce');
+        } else if (switchedAccount) {
+          fallbackMemRefreshToken = null;
+          fallbackMemRefreshClientId = '';
+          fallbackMemRefreshFlow = '';
+        }
+        if (incIdentity) {
+          identity = {
+            sub: String(incIdentity.sub || (!switchedAccount && identity && identity.sub) || ''),
+            email: String(incIdentity.email || (!switchedAccount && identity && identity.email) || ''),
+            name: String(incIdentity.name || (!switchedAccount && identity && identity.name) || ''),
+            picture: String(incIdentity.picture || (!switchedAccount && identity && identity.picture) || ''),
+            verifiedAt: Number(incIdentity.verifiedAt || Date.now()),
+            source: String(incIdentity.source || 'oauth2')
+          };
+        }
         const ytOk = hasYouTubeScope(payload.grantedScopes) && !!fallbackMemToken;
         ytAuth = {
           authorized: ytOk,
@@ -2303,69 +2499,118 @@ var YouTubeOAuthModule = (() => {
           requiresReauth: !ytOk,
           reauthReason: ytOk ? '' : 'Chưa được cấp đủ quyền YouTube.'
         };
-        const sealedToken = await fbSealToken(fallbackMemToken, fallbackMemExpiresAt);
-        await fbPut(STORE_AUTH, { id: AUTH_RECORD_ID, version: 2, explicitlySignedOut: false, identity, youtubeAuth: ytAuth, sealedToken, updatedAt: Date.now() }).catch(() => {});
+        await persistFbRecord();
         return { ok: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
       }
       if (type === 'YMS_AUTH_UPDATE_IDENTITY') {
         if (signedOut) return { ok: false, snapshot: buildFbSnap(null, 0) };
         identity = { ...(identity || {}), ...(payload.identity || {}) };
-        await fbPut(STORE_AUTH, { ...(rec || {}), id: AUTH_RECORD_ID, version: 2, explicitlySignedOut: false, identity, youtubeAuth: ytAuth, updatedAt: Date.now() }).catch(() => {});
+        await persistFbRecord();
         return { ok: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
       }
+      if (type === 'YMS_AUTH_REFRESH_TOKEN') {
+        if (signedOut) return { ok: false, signedOut: true, snapshot: buildFbSnap(null, 0) };
+        if (!payload.forceRefresh && fallbackMemToken && Date.now() < (fallbackMemExpiresAt - EXPIRY_SKEW_MS)) {
+          return { ok: true, valid: true, token: fallbackMemToken, expiresAtMs: fallbackMemExpiresAt, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
+        }
+        return fbRefreshWithStoredGrant();
+      }
       if (type === 'YMS_AUTH_VALIDATE_SESSION') {
-        if (signedOut || (!identity && !fallbackMemToken)) return { ok: true, valid: false, snapshot: buildFbSnap(null, 0) };
+        if (signedOut || (!identity && !fallbackMemToken && !hasFbRefresh())) return { ok: true, valid: false, snapshot: buildFbSnap(null, 0) };
         if (!isOnline) return { ok: true, valid: false, offline: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
         if (!fallbackMemToken || Date.now() >= (fallbackMemExpiresAt - EXPIRY_SKEW_MS)) {
+          if (hasFbRefresh()) {
+            const refRes = await fbRefreshWithStoredGrant();
+            if (!refRes.ok) {
+              return { ok: true, valid: false, revoked: !!refRes.revoked, transient: !!refRes.transient, offline: !!refRes.offline, snapshot: refRes.snapshot };
+            }
+            return { ok: true, valid: !!refRes.valid, refreshed: true, snapshot: refRes.snapshot };
+          }
           fallbackMemToken = null;
           fallbackMemExpiresAt = 0;
-          ytAuth = { ...(ytAuth || {}), authorized: false, requiresReauth: true, reauthReason: 'Access Token đã hết hạn — chạm để làm mới.' };
-          await fbPut(STORE_AUTH, { id: AUTH_RECORD_ID, version: 2, explicitlySignedOut: false, identity, youtubeAuth: ytAuth, sealedToken: null, updatedAt: Date.now() }).catch(() => {});
+          ytAuth = { ...(ytAuth || {}), authorized: false, requiresReauth: true, reauthReason: 'Phiên tạm đã hết hạn — chạm để làm mới.' };
+          await persistFbRecord(null);
           return { ok: true, valid: false, expired: true, snapshot: buildFbSnap(null, 0) };
         }
-        const check = await fbVerifyLive(fallbackMemToken);
-        if (!check.valid && check.revoked) {
-          fallbackMemToken = null;
-          fallbackMemExpiresAt = 0;
-          ytAuth = { authorized: false, grantedScopes: '', tokenIssuedAt: 0, tokenExpiresAt: 0, lastValidatedAt: Date.now(), requiresReauth: true, reauthReason: check.reason };
-          await fbPut(STORE_AUTH, { id: AUTH_RECORD_ID, version: 2, explicitlySignedOut: false, identity, youtubeAuth: ytAuth, sealedToken: null, updatedAt: Date.now() }).catch(() => {});
-          return { ok: true, valid: false, revoked: true, snapshot: buildFbSnap(null, 0) };
+        try {
+          let check = await fbVerifyLive(fallbackMemToken);
+          if (!check.valid && check.revoked && !check.identityOnly && hasFbRefresh()) {
+            const refRes = await fbRefreshWithStoredGrant();
+            if (refRes.ok && refRes.token) {
+              check = await fbVerifyLive(refRes.token);
+            } else if (refRes.transient) {
+              return { ok: true, valid: false, transient: true, offline: !!refRes.offline, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
+            }
+          }
+          if (!check.valid && check.revoked) {
+            fallbackMemToken = null;
+            fallbackMemExpiresAt = 0;
+            fallbackMemRefreshToken = null;
+            fallbackMemRefreshClientId = '';
+            fallbackMemRefreshFlow = '';
+            ytAuth = { authorized: false, grantedScopes: '', tokenIssuedAt: 0, tokenExpiresAt: 0, lastValidatedAt: Date.now(), requiresReauth: true, reauthReason: check.reason };
+            await persistFbRecord(null, null);
+            return { ok: true, valid: false, revoked: true, snapshot: buildFbSnap(null, 0) };
+          }
+          if (check.userInfo) {
+            identity = { sub: check.userInfo.sub || '', email: check.userInfo.email || '', name: check.userInfo.name || '', picture: check.userInfo.picture || '', verifiedAt: Date.now(), source: 'userinfo' };
+          }
+          ytAuth = { ...(ytAuth || {}), authorized: true, requiresReauth: false, reauthReason: '', lastValidatedAt: Date.now() };
+          await persistFbRecord();
+          return { ok: true, valid: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
+        } catch (netErr) {
+          return { ok: true, valid: false, offline: true, transient: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
         }
-        if (check.userInfo) {
-          identity = { sub: check.userInfo.sub || '', email: check.userInfo.email || '', name: check.userInfo.name || '', picture: check.userInfo.picture || '', verifiedAt: Date.now(), source: 'userinfo' };
-        }
-        ytAuth = { ...(ytAuth || {}), authorized: true, requiresReauth: false, reauthReason: '', lastValidatedAt: Date.now() };
-        const sealedToken = await fbSealToken(fallbackMemToken, fallbackMemExpiresAt);
-        await fbPut(STORE_AUTH, { id: AUTH_RECORD_ID, version: 2, explicitlySignedOut: false, identity, youtubeAuth: ytAuth, sealedToken, updatedAt: Date.now() }).catch(() => {});
-        return { ok: true, valid: true, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
       }
       if (type === 'YMS_AUTH_GET_TOKEN') {
         const valid = !signedOut && fallbackMemToken && Date.now() < (fallbackMemExpiresAt - EXPIRY_SKEW_MS);
+        if (!valid && !signedOut && payload.autoRefresh && isOnline && hasFbRefresh()) {
+          const refRes = await fbRefreshWithStoredGrant();
+          if (refRes.ok && refRes.token) {
+            return { ok: true, token: refRes.token, expiresAtMs: refRes.expiresAtMs, snapshot: refRes.snapshot };
+          }
+          return { ok: true, token: null, transient: !!refRes.transient, revoked: !!refRes.revoked, snapshot: refRes.snapshot };
+        }
         return { ok: true, token: valid ? fallbackMemToken : null, snapshot: buildFbSnap(fallbackMemToken, fallbackMemExpiresAt) };
       }
       if (type === 'YMS_AUTH_MARK_EXPIRED') {
         fallbackMemToken = null;
         fallbackMemExpiresAt = 0;
         if (!signedOut) {
-          ytAuth = { ...(ytAuth || {}), authorized: false, requiresReauth: true, reauthReason: String(payload.reason || 'Access Token đã hết hạn.') };
-          await fbPut(STORE_AUTH, { id: AUTH_RECORD_ID, version: 2, explicitlySignedOut: false, identity, youtubeAuth: ytAuth, sealedToken: null, updatedAt: Date.now() }).catch(() => {});
+          const isPermanent = !!payload.permanent || !hasFbRefresh();
+          if (isPermanent) {
+            fallbackMemRefreshToken = null;
+            fallbackMemRefreshClientId = '';
+            fallbackMemRefreshFlow = '';
+          }
+          ytAuth = {
+            ...(ytAuth || {}),
+            authorized: false,
+            requiresReauth: isPermanent,
+            reauthReason: isPermanent ? String(payload.reason || 'Phiên Google đã hết hạn hoặc bị thu hồi.') : ''
+          };
+          await persistFbRecord(null, isPermanent ? null : undefined);
         }
         return { ok: true, snapshot: buildFbSnap(null, 0) };
       }
       if (type === 'YMS_AUTH_SIGN_OUT' || type === 'YMS_AUTH_REVOKE') {
-        if (type === 'YMS_AUTH_REVOKE' && fallbackMemToken && isOnline) {
+        const tokToRevoke = fallbackMemRefreshToken || fallbackMemToken;
+        if (type === 'YMS_AUTH_REVOKE' && tokToRevoke && isOnline) {
           fetch('https://oauth2.googleapis.com/revoke', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: `token=${encodeURIComponent(fallbackMemToken)}`
+            body: `token=${encodeURIComponent(tokToRevoke)}`
           }).catch(() => {});
         }
         fallbackMemToken = null;
         fallbackMemExpiresAt = 0;
+        fallbackMemRefreshToken = null;
+        fallbackMemRefreshClientId = '';
+        fallbackMemRefreshFlow = '';
         identity = null;
         ytAuth = null;
         signedOut = true;
-        await fbPut(STORE_AUTH, { id: AUTH_RECORD_ID, version: 2, explicitlySignedOut: true, identity: null, youtubeAuth: null, sealedToken: null, updatedAt: Date.now() }).catch(() => {});
+        await persistFbRecord(null, null);
         await fbDelete(STORE_AUTH, PENDING_OAUTH_RECORD_ID).catch(() => {});
         return { ok: true, snapshot: buildFbSnap(null, 0) };
       }
@@ -2556,8 +2801,9 @@ var YouTubeOAuthModule = (() => {
     return webTokenClient;
   }
 
-  async function finalizeReceivedWebToken({ accessToken: tok, expiresInSec, grantedScopes: scopes, source = 'gis_oauth2', deferHydration = false }) {
+  async function finalizeReceivedWebToken({ accessToken: tok, expiresInSec, grantedScopes: scopes, refreshToken = '', refreshClientId = '', refreshFlow = '', source = 'gis_oauth2', deferHydration = false }) {
     explicitlySignedOut = false;
+    lastRefreshTransient = false;
     const expiresAtMs = Date.now() + Math.max(60, Number(expiresInSec || 3600)) * 1000;
 
     let verifiedIdentity = {
@@ -2586,10 +2832,17 @@ var YouTubeOAuthModule = (() => {
       }
     } catch (e) {}
 
+    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+      navigator.storage.persist().catch(() => {});
+    }
+
     const swRes = await SwAuthClient.call('YMS_AUTH_SAVE_SESSION', {
       accessToken: tok,
       expiresInSec,
       expiresAtMs,
+      refreshToken: refreshToken ? String(refreshToken).trim() : '',
+      refreshClientId: refreshClientId ? String(refreshClientId).trim() : '',
+      refreshFlow: refreshFlow || '',
       grantedScopes: scopes || OAUTH_SCOPES,
       identity: verifiedIdentity,
       validatedAt: Date.now()
@@ -2602,6 +2855,7 @@ var YouTubeOAuthModule = (() => {
       tokenExpiresAt = expiresAtMs;
       grantedScopes = scopes || OAUTH_SCOPES;
       hasPersistentSession = true;
+      hasRefreshToken = !!(refreshToken && String(refreshToken).trim());
       authStatus = hasYouTubeScope(grantedScopes) ? 'connected' : 'reauth_required';
       syncMessage = authStatus === 'connected' ? 'Đã kết nối ổn định' : 'Chưa đủ quyền YouTube';
     }
@@ -2808,6 +3062,7 @@ var YouTubeOAuthModule = (() => {
         }
 
         const tok = String(tokData.access_token).trim();
+        const refreshTok = tokData.refresh_token ? String(tokData.refresh_token).trim() : '';
         const expiresInSec = Math.max(60, Number(tokData.expires_in || 3600));
         const scopes = String(tokData.scope || parsed.scope || OAUTH_SCOPES);
 
@@ -2815,6 +3070,9 @@ var YouTubeOAuthModule = (() => {
           accessToken: tok,
           expiresInSec,
           grantedScopes: scopes,
+          refreshToken: refreshTok,
+          refreshClientId: pending.clientId,
+          refreshFlow: pending.flow || 'capacitor_pkce',
           source: 'capacitor_custom_tabs_pkce',
           deferHydration: false
         });
@@ -2888,14 +3146,18 @@ var YouTubeOAuthModule = (() => {
       scope: OAUTH_SCOPES,
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
+      access_type: 'offline',
       include_granted_scopes: 'true',
       state
     });
     if (userEmail && promptMode !== 'select_account consent') {
       params.set('login_hint', userEmail);
     }
-    if (promptMode && promptMode !== 'none') {
-      params.set('prompt', promptMode === 'select_account consent' ? 'select_account' : promptMode);
+    const effectivePrompt = (!hasRefreshToken && (!promptMode || promptMode === 'none'))
+      ? 'consent'
+      : (promptMode || '');
+    if (effectivePrompt && effectivePrompt !== 'none') {
+      params.set('prompt', effectivePrompt);
     }
 
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
@@ -3119,8 +3381,10 @@ var YouTubeOAuthModule = (() => {
       persistenceMode,
       clientConfigured: isNativeSupported() ? clientConfigured : (capOAuth ? !!androidCid : true),
       status: authStatus,
-      isConnected: hasValidAccessTokenNow() || (hasPersistentSession && authStatus === 'connected'),
+      isConnected: hasValidAccessTokenNow() || (hasPersistentSession && (authStatus === 'connected' || authStatus === 'refreshing' || authStatus === 'verifying')),
       hasPersistentSession,
+      hasRefreshToken,
+      lastRefreshTransient,
       identity: identityState ? { ...identityState } : null,
       youtubeAuth: youtubeAuthState ? { ...youtubeAuthState } : null,
       grantedScopes,
@@ -3152,6 +3416,7 @@ var YouTubeOAuthModule = (() => {
     identityState = snap.identity ? { ...snap.identity } : null;
     youtubeAuthState = snap.youtubeAuth ? { ...snap.youtubeAuth } : null;
     hasPersistentSession = !!snap.hasPersistentSession;
+    hasRefreshToken = !!snap.hasRefreshToken;
     authStatus = nextStatus;
     grantedScopes = String(snap.grantedScopes || '');
 
@@ -3165,13 +3430,18 @@ var YouTubeOAuthModule = (() => {
       userName = '';
       userPicture = '';
       hasPersistentSession = false;
+      hasRefreshToken = false;
+      lastRefreshTransient = false;
       clearExpiryTimer();
     } else {
       if (snap.userSub) userSub = String(snap.userSub);
       if (snap.userEmail) userEmail = String(snap.userEmail);
       if (snap.userName) userName = String(snap.userName);
       if (snap.userPicture) userPicture = String(snap.userPicture);
-      if (accessToken) scheduleProactiveTokenRefresh();
+      if (accessToken) {
+        lastRefreshTransient = false;
+        scheduleProactiveTokenRefresh();
+      }
     }
 
     lastAuthError = sanitizeAuthError(snap.reauthReason || '');
@@ -3317,6 +3587,18 @@ var YouTubeOAuthModule = (() => {
         return false;
       }
 
+      if (!hasValidAccessTokenNow() && hasRefreshToken) {
+        const refreshedTok = await ensureFreshAccessToken(true);
+        if (refreshedTok) {
+          if (!initialHydrationDone) {
+            initialHydrationDone = true;
+            hydrateProfileAndLibraries();
+          }
+          return true;
+        }
+        return false;
+      }
+
       const valRes = await SwAuthClient.call('YMS_AUTH_VALIDATE_SESSION', {
         forceNetworkCheck: triggerSource === 'boot' || triggerSource === 'online' || triggerSource === 'resume'
       });
@@ -3442,12 +3724,16 @@ var YouTubeOAuthModule = (() => {
         const initRes = await SwAuthClient.call('YMS_AUTH_INIT', {});
         const snap = initRes && initRes.snapshot ? initRes.snapshot : null;
 
-        if (!snap || snap.explicitlySignedOut || (!snap.hasIdentity && !snap.hasToken)) {
+        if (!snap || snap.explicitlySignedOut || (!snap.hasIdentity && !snap.hasToken && !snap.hasRefreshToken)) {
           persistenceMode = (snap && snap.persistenceMode) || 'service-worker';
           authStatus = 'disconnected';
           syncMessage = 'Chưa kết nối';
           if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
           return;
+        }
+
+        if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+          navigator.storage.persist().catch(() => {});
         }
 
         applySwSnapshot(snap, { suppressInitialLoad: true });
@@ -3465,16 +3751,26 @@ var YouTubeOAuthModule = (() => {
           return;
         }
 
-        if (snap.hasToken) {
-          authStatus = 'verifying';
-          syncMessage = 'Đang xác minh phiên Google...';
+        if (snap.hasToken || snap.hasRefreshToken) {
+          authStatus = snap.hasToken ? 'verifying' : 'refreshing';
+          syncMessage = snap.hasToken ? 'Đang xác minh phiên Google...' : 'Đang tự động khôi phục phiên Google...';
           if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
 
           const valRes = await SwAuthClient.call('YMS_AUTH_VALIDATE_SESSION', { forceNetworkCheck: true });
           if (valRes && valRes.snapshot) {
             applySwSnapshot(valRes.snapshot, { suppressInitialLoad: true });
           }
+          if (valRes && valRes.transient) {
+            lastRefreshTransient = true;
+            if (hasPersistentSession && authStatus !== 'offline_hold') {
+              authStatus = 'offline_hold';
+              syncMessage = 'Mạng tạm thời gián đoạn — giữ phiên đăng nhập';
+              if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
+            }
+            return;
+          }
           if (valRes && valRes.valid && accessToken) {
+            lastRefreshTransient = false;
             initGisIdentitySilent();
             if (!initialHydrationDone) {
               initialHydrationDone = true;
@@ -3518,9 +3814,13 @@ var YouTubeOAuthModule = (() => {
             if (!lateCb && authStatus === 'connecting' && !inFlightCapacitorTokenExchange) {
               memPendingPkceOAuth = null;
               SwAuthClient.call('YMS_AUTH_CONSUME_PENDING_OAUTH', {}).catch(() => {});
-              authStatus = hasPersistentSession ? 'reauth_required' : 'disconnected';
-              syncMessage = 'Chưa hoàn tất đăng nhập Google';
-              if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
+              if (hasRefreshToken) {
+                recoverPersistentSessionIfNeeded('resume').catch(() => {});
+              } else {
+                authStatus = hasPersistentSession ? 'reauth_required' : 'disconnected';
+                syncMessage = 'Chưa hoàn tất đăng nhập Google';
+                if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
+              }
             }
           }
         }, 500);
@@ -3533,7 +3833,7 @@ var YouTubeOAuthModule = (() => {
 
     if (!isNativeSupported()) {
       if (hasPersistentSession && authStatus !== 'disconnected') {
-        if (!accessToken || !tokenExpiresAt || Date.now() >= (tokenExpiresAt - 45000) || authStatus === 'offline_hold') {
+        if (!accessToken || !tokenExpiresAt || Date.now() >= (tokenExpiresAt - 45000) || authStatus === 'offline_hold' || authStatus === 'refreshing') {
           await recoverPersistentSessionIfNeeded('resume');
         }
       }
@@ -3574,18 +3874,70 @@ var YouTubeOAuthModule = (() => {
       }
 
       if (!forceRefresh) {
-        const tokRes = await SwAuthClient.call('YMS_AUTH_GET_TOKEN', {});
+        const tokRes = await SwAuthClient.call('YMS_AUTH_GET_TOKEN', { autoRefresh: !!hasRefreshToken });
         if (tokRes && tokRes.token) {
+          lastRefreshTransient = false;
           if (tokRes.snapshot) applySwSnapshot(tokRes.snapshot, { suppressInitialLoad: true });
           return tokRes.token;
+        }
+        if (tokRes && tokRes.transient) {
+          lastRefreshTransient = true;
+          if (tokRes.snapshot) applySwSnapshot(tokRes.snapshot, { suppressInitialLoad: true });
+          return null;
         }
       }
 
       if (inFlightForceRefresh) return inFlightForceRefresh;
+      if (!forceRefresh && inFlightNormalRefresh) return inFlightNormalRefresh;
+
+      if (hasRefreshToken) {
+        const prevStatus = authStatus;
+        if (authStatus !== 'connecting' && authStatus !== 'connected') {
+          authStatus = 'refreshing';
+          syncMessage = 'Đang làm mới phiên Google...';
+          if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
+        }
+        const swRefreshPromise = SwAuthClient.call('YMS_AUTH_REFRESH_TOKEN', { forceRefresh: !!forceRefresh })
+          .then((refRes) => {
+            if (refRes && refRes.ok && refRes.token) {
+              lastRefreshTransient = false;
+              if (refRes.snapshot) applySwSnapshot(refRes.snapshot, { suppressInitialLoad: true });
+              return refRes.token;
+            }
+            if (refRes && refRes.transient) {
+              lastRefreshTransient = true;
+              if (refRes.snapshot) applySwSnapshot(refRes.snapshot, { suppressInitialLoad: true });
+              if (!navigator.onLine && hasPersistentSession) {
+                authStatus = 'offline_hold';
+                syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+                if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
+              } else if (authStatus === 'refreshing' && prevStatus) {
+                authStatus = hasPersistentSession ? 'offline_hold' : prevStatus;
+                syncMessage = 'Mạng tạm thời gián đoạn — giữ phiên đăng nhập';
+                if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
+              }
+              return null;
+            }
+            lastRefreshTransient = false;
+            if (refRes && refRes.snapshot) applySwSnapshot(refRes.snapshot, { suppressInitialLoad: true });
+            return null;
+          })
+          .catch(() => {
+            lastRefreshTransient = true;
+            return null;
+          })
+          .finally(() => {
+            if (forceRefresh) inFlightForceRefresh = null;
+            else inFlightNormalRefresh = null;
+          });
+        if (forceRefresh) inFlightForceRefresh = swRefreshPromise;
+        else inFlightNormalRefresh = swRefreshPromise;
+        return swRefreshPromise;
+      }
 
       if (opts && opts.userInitiated && (hasPersistentSession || userEmail)) {
         if (isCapacitorOAuthSupported()) {
-          await startCapacitorCustomTabsOAuth(userEmail ? '' : 'select_account');
+          await startCapacitorCustomTabsOAuth(userEmail ? '' : 'select_account consent');
           return null;
         }
         inFlightForceRefresh = requestWebAccessToken({
@@ -3673,7 +4025,7 @@ var YouTubeOAuthModule = (() => {
     return refreshPromise;
   }
 
-  function markExpired(reason = 'Phiên Google cần làm mới hoặc xác thực lại.') {
+  function markExpired(reason = 'Phiên Google cần làm mới hoặc xác thực lại.', opts = {}) {
     if (!navigator.onLine) {
       if (hasPersistentSession) {
         authStatus = 'offline_hold';
@@ -3682,7 +4034,7 @@ var YouTubeOAuthModule = (() => {
       }
       return;
     }
-    if (isNativeSupported() && hasPersistentSession && authStatus !== 'reauth_required') {
+    if ((isNativeSupported() || hasRefreshToken) && hasPersistentSession && authStatus !== 'reauth_required' && !opts.permanent) {
       accessToken = null;
       tokenExpiresAt = 0;
       ensureFreshAccessToken(true).catch(() => {});
@@ -3690,12 +4042,15 @@ var YouTubeOAuthModule = (() => {
     }
     accessToken = null;
     tokenExpiresAt = 0;
+    if (opts.permanent) {
+      hasRefreshToken = false;
+    }
     clearExpiryTimer();
     authStatus = 'reauth_required';
     lastAuthError = sanitizeAuthError(reason);
     syncMessage = 'Phiên Google cần xác thực lại';
     if (!isNativeSupported()) {
-      SwAuthClient.call('YMS_AUTH_MARK_EXPIRED', { reason: lastAuthError }).catch(() => {});
+      SwAuthClient.call('YMS_AUTH_MARK_EXPIRED', { reason: lastAuthError, permanent: !!opts.permanent }).catch(() => {});
     }
     updateExpiredBanner(true);
     if (typeof window.YouTubeAccountModule !== 'undefined') {
@@ -3705,6 +4060,7 @@ var YouTubeOAuthModule = (() => {
 
   async function connect(promptMode = 'select_account consent') {
     explicitlySignedOut = false;
+    lastRefreshTransient = false;
     sessionGeneration++;
     cancelAllPendingRefreshes(null);
 
@@ -3740,7 +4096,19 @@ var YouTubeOAuthModule = (() => {
   }
 
   function reconnect() {
-    const hintPrompt = (userEmail && authStatus === 'reauth_required') ? '' : 'select_account consent';
+    if (hasRefreshToken && navigator.onLine && authStatus !== 'reauth_required') {
+      return ensureFreshAccessToken(true).then((tok) => {
+        if (tok) {
+          showToast('Đã làm mới phiên Google!');
+          return true;
+        }
+        if (authStatus === 'reauth_required') {
+          return connect(userEmail ? '' : 'select_account consent');
+        }
+        return false;
+      });
+    }
+    const hintPrompt = userEmail ? '' : 'select_account consent';
     return connect(hintPrompt);
   }
 
@@ -3759,6 +4127,8 @@ var YouTubeOAuthModule = (() => {
     youtubeAuthState = null;
     grantedScopes = '';
     hasPersistentSession = false;
+    hasRefreshToken = false;
+    lastRefreshTransient = false;
     initialHydrationDone = false;
     inFlightHydration = null;
     authStatus = 'disconnected';
@@ -3964,7 +4334,10 @@ var YouTubeApiClient = (() => {
       if (requireAuth && !token) {
         if (!navigator.onLine) throw new Error('OFFLINE');
         const st = YouTubeOAuthModule.getState();
-        if (st.status === 'offline_hold') throw new Error('OFFLINE');
+        if (st.status === 'offline_hold' || st.lastRefreshTransient) throw new Error('OFFLINE');
+        if (st.hasPersistentSession && !st.hasRefreshToken && st.status !== 'reauth_required') {
+          YouTubeOAuthModule.markExpired('Phiên tạm Google đã hết hạn — chạm Kết nối lại để làm mới.', { permanent: true });
+        }
         throw new Error('AUTH_REQUIRED');
       }
       if (!token && !apiKey) {
@@ -3985,17 +4358,17 @@ var YouTubeApiClient = (() => {
           res = await executeFetch(url, method, token, body, timeoutMs);
         } else {
           const stAfter = YouTubeOAuthModule.getState();
-          if (!navigator.onLine || stAfter.status === 'offline_hold') {
+          if (!navigator.onLine || stAfter.status === 'offline_hold' || stAfter.lastRefreshTransient) {
             throw new Error('OFFLINE');
           }
         }
         if (res.status === 401) {
-          YouTubeOAuthModule.markExpired('Phiên Google đã hết hạn hoặc bị thu hồi.');
+          YouTubeOAuthModule.markExpired('Phiên Google đã hết hạn hoặc bị thu hồi.', { permanent: true });
           if (!requireAuth && apiKey) {
             res = await executeFetch(withApiKey(url), method, null, body, timeoutMs);
           } else {
             const stFinal = YouTubeOAuthModule.getState();
-            if (!navigator.onLine || stFinal.status === 'offline_hold') throw new Error('OFFLINE');
+            if (!navigator.onLine || stFinal.status === 'offline_hold' || stFinal.lastRefreshTransient) throw new Error('OFFLINE');
             throw new Error('TOKEN_EXPIRED');
           }
         }
@@ -4009,7 +4382,7 @@ var YouTubeApiClient = (() => {
       } catch (e) {}
 
       if (res.status === 401) {
-        YouTubeOAuthModule.markExpired('Phiên Google đã hết hạn hoặc bị thu hồi.');
+        YouTubeOAuthModule.markExpired('Phiên Google đã hết hạn hoặc bị thu hồi.', { permanent: true });
         throw new Error('TOKEN_EXPIRED');
       }
 

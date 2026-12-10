@@ -1553,8 +1553,14 @@ function attachPlaylistTrackDragHandlers(handleEl, rowEl, playlistId, fromIdx) {
 
     const allRows = Array.from(listContainer.querySelectorAll('.pa-pl-track-row'));
     const startY = e.clientY;
+    const startScrollTop = scrollParent ? scrollParent.scrollTop : 0;
+    const baseMidYs = allRows.map(r => {
+      const rect = r.getBoundingClientRect();
+      return rect.top + rect.height * 0.5;
+    });
     let targetIdx = fromIdx;
     let autoScrollRaf = null;
+    let dragMoveRaf = null;
     let lastClientY = e.clientY;
 
     rowEl.classList.add('is-dragging');
@@ -1565,33 +1571,36 @@ function attachPlaylistTrackDragHandlers(handleEl, rowEl, playlistId, fromIdx) {
 
     const updateDropTarget = (clientY) => {
       rowEl.style.transform = `translate3d(0, ${clientY - startY}px, 0) scale(1.015)`;
-      allRows.forEach(r => r.classList.remove('drag-over-above', 'drag-over-below'));
+      const scrollDelta = scrollParent ? (scrollParent.scrollTop - startScrollTop) : 0;
 
       let hoverIdx = fromIdx;
-      for (let i = 0; i < allRows.length; i++) {
-        const rect = allRows[i].getBoundingClientRect();
-        const midY = rect.top + rect.height * 0.5;
-        if (clientY < midY) {
+      for (let i = 0; i < baseMidYs.length; i++) {
+        if (clientY < (baseMidYs[i] - scrollDelta)) {
           hoverIdx = i;
           break;
         }
         hoverIdx = i;
       }
-      targetIdx = hoverIdx;
-      if (targetIdx !== fromIdx && allRows[targetIdx]) {
-        allRows[targetIdx].classList.add(targetIdx < fromIdx ? 'drag-over-above' : 'drag-over-below');
+      if (hoverIdx !== targetIdx) {
+        if (targetIdx !== fromIdx && allRows[targetIdx]) {
+          allRows[targetIdx].classList.remove('drag-over-above', 'drag-over-below');
+        }
+        targetIdx = hoverIdx;
+        if (targetIdx !== fromIdx && allRows[targetIdx]) {
+          allRows[targetIdx].classList.add(targetIdx < fromIdx ? 'drag-over-above' : 'drag-over-below');
+        }
       }
     };
 
+    const pRectCache = scrollParent ? scrollParent.getBoundingClientRect() : null;
     const runAutoScroll = () => {
-      if (!scrollParent) return;
-      const pRect = scrollParent.getBoundingClientRect();
+      if (!scrollParent || !pRectCache) return;
       const edgeThreshold = 72;
       let scrolled = false;
-      if (lastClientY < pRect.top + edgeThreshold) {
+      if (lastClientY < pRectCache.top + edgeThreshold) {
         scrollParent.scrollTop -= 9;
         scrolled = true;
-      } else if (lastClientY > pRect.bottom - edgeThreshold) {
+      } else if (lastClientY > pRectCache.bottom - edgeThreshold) {
         scrollParent.scrollTop += 9;
         scrolled = true;
       }
@@ -1603,11 +1612,17 @@ function attachPlaylistTrackDragHandlers(handleEl, rowEl, playlistId, fromIdx) {
     const onPointerMove = (ev) => {
       ev.preventDefault();
       lastClientY = ev.clientY;
-      updateDropTarget(ev.clientY);
+      if (dragMoveRaf === null) {
+        dragMoveRaf = requestAnimationFrame(() => {
+          dragMoveRaf = null;
+          updateDropTarget(lastClientY);
+        });
+      }
     };
 
     const finishDrag = () => {
       if (autoScrollRaf) cancelAnimationFrame(autoScrollRaf);
+      if (dragMoveRaf !== null) { cancelAnimationFrame(dragMoveRaf); dragMoveRaf = null; }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
@@ -2287,33 +2302,40 @@ renderLibraryView = function(expandAll = false) {
         `;
       }
 
-      let lpTimer = null;
-      let lpTriggered = false;
-      card.addEventListener('pointerdown', (ev) => {
-        if (ev.target && ev.target.closest('button')) return;
-        lpTriggered = false;
-        lpTimer = setTimeout(() => {
-          lpTriggered = true;
-          if (!isPlaylistHubMultiSelectMode) enterPlaylistHubMultiSelectMode(pl.id);
-          else togglePlaylistHubSelection(pl.id);
-        }, 430);
-      });
-      const clearHubLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
-      card.addEventListener('pointerup', clearHubLp);
-      card.addEventListener('pointercancel', clearHubLp);
-      card.addEventListener('pointermove', clearHubLp);
-
-      card.onclick = (ev) => {
-        if (lpTriggered) { lpTriggered = false; return; }
-        if (ev.target && ev.target.closest('button')) return;
-        if (isPlaylistHubMultiSelectMode) {
-          togglePlaylistHubSelection(pl.id);
-          return;
-        }
-        openPlaylistDetailView(pl.id);
-      };
       listContainer.appendChild(card);
       observePlaylistMosaicHydration(card, pl, lookup);
+    });
+
+    let hubLpTimer = null;
+    let hubLpTriggered = false;
+    const clearHubLp = () => { if (hubLpTimer) { clearTimeout(hubLpTimer); hubLpTimer = null; } };
+    listContainer.addEventListener('pointerdown', (ev) => {
+      if (ev.target && ev.target.closest('button')) return;
+      const card = ev.target && ev.target.closest ? ev.target.closest('.pa-pl-card[data-pl-id]') : null;
+      if (!card) return;
+      clearHubLp();
+      hubLpTriggered = false;
+      const plId = card.dataset.plId;
+      hubLpTimer = setTimeout(() => {
+        hubLpTriggered = true;
+        if (!isPlaylistHubMultiSelectMode) enterPlaylistHubMultiSelectMode(plId);
+        else togglePlaylistHubSelection(plId);
+      }, 430);
+    }, { passive: true });
+    listContainer.addEventListener('pointerup', clearHubLp, { passive: true });
+    listContainer.addEventListener('pointercancel', clearHubLp, { passive: true });
+    listContainer.addEventListener('pointermove', clearHubLp, { passive: true });
+    listContainer.addEventListener('click', (ev) => {
+      if (hubLpTriggered) { hubLpTriggered = false; return; }
+      if (ev.target && ev.target.closest('button')) return;
+      const card = ev.target && ev.target.closest ? ev.target.closest('.pa-pl-card[data-pl-id]') : null;
+      if (!card) return;
+      const plId = card.dataset.plId;
+      if (isPlaylistHubMultiSelectMode) {
+        togglePlaylistHubSelection(plId);
+        return;
+      }
+      openPlaylistDetailView(plId);
     });
 
     hubWrap.appendChild(listContainer);
@@ -2324,61 +2346,68 @@ renderLibraryView = function(expandAll = false) {
 
   if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar();
 
-  if (currentLibCategory === 'favs') {
-    let ytFavMap = {};
-    try { ytFavMap = JSON.parse(safeGetStorage('yms_yt_fav_meta_v1', '{}')); } catch (e) {}
-    const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
-    const ytFavAll = Object.values(ytFavMap).filter(it => it && favorites.has(`yt:${it.videoId}`));
-    const ytFavItems = kw
-      ? ytFavAll.filter(it => {
-          const hay = `${it.title || ''} ${it.channelTitle || ''} ${it.artist || ''}`.toLowerCase();
-          return hay.includes(kw);
-        })
-      : ytFavAll;
-    const createYtFavBlock = (items) => {
-      const wrap = document.createElement('div');
-      const hdr = document.createElement('div');
-      hdr.className = 'folder-group-title';
-      hdr.innerText = `YouTube Yêu thích (${items.length})`;
-      wrap.appendChild(hdr);
-      items.forEach((it) => {
-        const durLabel = it.duration > 0 ? ` • ${fmtTime(it.duration)}` : '';
-        const card = document.createElement('div');
-        card.className = 'song-card';
-        card.dataset.firstchar = (typeof getFirstAlphaChar === 'function') ? getFirstAlphaChar(it.title) : '#';
-        card.innerHTML = `
-          <div class="song-card-left">
-            <img class="lib-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
-            <div class="song-info">
-              <span class="song-card-title">${escapeHtml(it.title)}</span>
-              <span class="song-card-sub"><span class="source-badge yt">YT</span><span>${escapeHtml(it.channelTitle || it.artist || 'YouTube')}${durLabel}</span></span>
-            </div>
+  const createYtFavBlock = (items) => {
+    const wrap = document.createElement('div');
+    const hdr = document.createElement('div');
+    hdr.className = 'folder-group-title';
+    hdr.innerText = `YouTube Yêu thích (${items.length})`;
+    wrap.appendChild(hdr);
+    items.forEach((it, idx) => {
+      const durLabel = it.duration > 0 ? ` • ${fmtTime(it.duration)}` : '';
+      const card = document.createElement('div');
+      card.className = 'song-card';
+      card.dataset.ytFavIdx = String(idx);
+      card.dataset.firstchar = (typeof getFirstAlphaChar === 'function') ? getFirstAlphaChar(it.title) : '#';
+      card.innerHTML = `
+        <div class="song-card-left">
+          <img class="lib-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" loading="lazy" decoding="async" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <div class="song-info">
+            <span class="song-card-title">${escapeHtml(it.title)}</span>
+            <span class="song-card-sub"><span class="source-badge yt">YT</span><span>${escapeHtml(it.channelTitle || it.artist || 'YouTube')}${durLabel}</span></span>
           </div>
-        `;
-        card.onclick = () => {
-          vibrate();
-          UnifiedPlaybackController.playYouTubeTrack(it, null, -1, null);
-          if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-        };
-        wrap.appendChild(card);
-      });
-      return wrap;
-    };
-    if (ytFavAll.length > 0 && !allSongs.some(s => favorites.has(s.fileName))) {
-      const box = document.getElementById('song-list');
-      const toolbarSlot = document.getElementById('pa-lib-toolbar-slot');
-      if (toolbarSlot) toolbarSlot.innerHTML = '';
-      if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility();
-      if (box) {
-        box.innerHTML = '';
-        if (ytFavItems.length > 0) {
-          box.appendChild(createYtFavBlock(ytFavItems));
-        } else {
-          box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Không tìm thấy bài hát yêu thích phù hợp.</div>`;
+        </div>
+      `;
+      wrap.appendChild(card);
+    });
+    wrap.addEventListener('click', (ev) => {
+      const card = ev.target && ev.target.closest ? ev.target.closest('.song-card[data-yt-fav-idx]') : null;
+      if (!card) return;
+      const it = items[Number(card.dataset.ytFavIdx)];
+      if (!it) return;
+      vibrate();
+      UnifiedPlaybackController.playYouTubeTrack(it, null, -1, null);
+      if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
+    });
+    return wrap;
+  };
+
+  let cachedYtFavItems = null;
+  let cachedYtFavAllCount = 0;
+  if (currentLibCategory === 'favs') {
+    try {
+      const ytFavMap = JSON.parse(safeGetStorage('yms_yt_fav_meta_v1', '{}'));
+      const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+      const ytFavAll = Object.values(ytFavMap).filter(it => it && favorites.has(`yt:${it.videoId}`));
+      cachedYtFavAllCount = ytFavAll.length;
+      cachedYtFavItems = kw
+        ? ytFavAll.filter(it => `${it.title || ''} ${it.channelTitle || ''} ${it.artist || ''}`.toLowerCase().includes(kw))
+        : ytFavAll;
+      if (cachedYtFavAllCount > 0 && !allSongs.some(s => favorites.has(s.fileName))) {
+        const box = document.getElementById('song-list');
+        const toolbarSlot = document.getElementById('pa-lib-toolbar-slot');
+        if (toolbarSlot) toolbarSlot.innerHTML = '';
+        if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility();
+        if (box) {
+          box.innerHTML = '';
+          if (cachedYtFavItems.length > 0) {
+            box.appendChild(createYtFavBlock(cachedYtFavItems));
+          } else {
+            box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Không tìm thấy bài hát yêu thích phù hợp.</div>`;
+          }
         }
+        return;
       }
-      return;
-    }
+    } catch (e) {}
   }
 
   if (!allSongs.length && currentLibCategory !== 'playlists') {
@@ -2394,47 +2423,9 @@ renderLibraryView = function(expandAll = false) {
 
   const res = _origRenderLibraryView ? _origRenderLibraryView(expandAll) : undefined;
   updateUnifiedMultiSelectBarUI();
-  if (currentLibCategory === 'favs') {
-    try {
-      const ytFavMap = JSON.parse(safeGetStorage('yms_yt_fav_meta_v1', '{}'));
-      const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
-      const ytFavAll = Object.values(ytFavMap).filter(it => it && favorites.has(`yt:${it.videoId}`));
-      const ytFavItems = kw
-        ? ytFavAll.filter(it => `${it.title || ''} ${it.channelTitle || ''} ${it.artist || ''}`.toLowerCase().includes(kw))
-        : ytFavAll;
-      if (ytFavItems.length > 0) {
-        const box = document.getElementById('song-list');
-        if (box) {
-          const wrap = document.createElement('div');
-          const hdr = document.createElement('div');
-          hdr.className = 'folder-group-title';
-          hdr.innerText = `YouTube Yêu thích (${ytFavItems.length})`;
-          wrap.appendChild(hdr);
-          ytFavItems.forEach((it) => {
-            const durLabel = it.duration > 0 ? ` • ${fmtTime(it.duration)}` : '';
-            const card = document.createElement('div');
-            card.className = 'song-card';
-            card.dataset.firstchar = (typeof getFirstAlphaChar === 'function') ? getFirstAlphaChar(it.title) : '#';
-            card.innerHTML = `
-              <div class="song-card-left">
-                <img class="lib-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
-                <div class="song-info">
-                  <span class="song-card-title">${escapeHtml(it.title)}</span>
-                  <span class="song-card-sub"><span class="source-badge yt">YT</span><span>${escapeHtml(it.channelTitle || it.artist || 'YouTube')}${durLabel}</span></span>
-                </div>
-              </div>
-            `;
-            card.onclick = () => {
-              vibrate();
-              UnifiedPlaybackController.playYouTubeTrack(it, null, -1, null);
-              if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-            };
-            wrap.appendChild(card);
-          });
-          box.appendChild(wrap);
-        }
-      }
-    } catch (e) {}
+  if (currentLibCategory === 'favs' && cachedYtFavItems && cachedYtFavItems.length > 0) {
+    const box = document.getElementById('song-list');
+    if (box) box.appendChild(createYtFavBlock(cachedYtFavItems));
   }
   return res;
 };

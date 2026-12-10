@@ -194,6 +194,25 @@ class YMSNativePlugin : Plugin() {
         }
     }
 
+    private data class ScanSessionCache(
+        val cacheKey: String,
+        val tracks: List<RawTrackDescriptor>,
+        val treeCount: Int,
+        val hasAudioPermission: Boolean,
+        val cachedAtMs: Long
+    )
+
+    @Volatile
+    private var lastScanCache: ScanSessionCache? = null
+
+    private fun getCachedScanIfValid(cacheKey: String, forceRefresh: Boolean, offset: Int): ScanSessionCache? {
+        if (forceRefresh || offset == 0) return null
+        val cached = lastScanCache ?: return null
+        if (cached.cacheKey != cacheKey) return null
+        if ((System.currentTimeMillis() - cached.cachedAtMs) > 20_000L) return null
+        return cached
+    }
+
     private val scanExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "YmsNativeScanWorker").apply { isDaemon = true }
     }
@@ -1048,15 +1067,28 @@ class YMSNativePlugin : Plugin() {
             return
         }
 
+        val forceRefresh = call.getBoolean("refresh") ?: false
+        val cacheKey = "mediastore:granted"
         scanExecutor.execute {
             try {
-                val allTracks = queryMediaStoreDescriptors(ctx)
+                val cached = getCachedScanIfValid(cacheKey, forceRefresh, offset)
+                val allTracks = cached?.tracks ?: queryMediaStoreDescriptors(ctx)
+                val treeCnt = cached?.treeCount ?: countPersistedSafTrees(ctx)
+                if (cached == null) {
+                    lastScanCache = ScanSessionCache(
+                        cacheKey = cacheKey,
+                        tracks = allTracks,
+                        treeCount = treeCnt,
+                        hasAudioPermission = true,
+                        cachedAtMs = System.currentTimeMillis()
+                    )
+                }
                 val page = buildPaginatedResponse(
                     allTracks = allTracks,
                     offset = offset,
                     limit = limit,
                     sourceType = "mediastore",
-                    treeCount = countPersistedSafTrees(ctx),
+                    treeCount = treeCnt,
                     hasAudioPermission = true
                 )
                 call.resolve(page)
@@ -1085,44 +1117,68 @@ class YMSNativePlugin : Plugin() {
         val offset = (call.getInt("offset") ?: 0).coerceAtLeast(0)
         val limit = (call.getInt("limit") ?: DEFAULT_SCAN_LIMIT).coerceIn(1, MAX_SCAN_LIMIT)
         val filterTreeUri = call.getString("treeUri")?.trim()
+        val forceRefresh = call.getBoolean("refresh") ?: false
+        val cacheKey = "saf:${filterTreeUri ?: ""}"
 
         scanExecutor.execute {
             try {
-                val persisted = ctx.contentResolver.persistedUriPermissions
-                    .filter { it.isReadPermission }
-                    .filter { perm ->
-                        filterTreeUri.isNullOrBlank() || perm.uri.toString() == filterTreeUri
+                val cached = getCachedScanIfValid(cacheKey, forceRefresh, offset)
+                val allTracks: List<RawTrackDescriptor>
+                val activeTreeCount: Int
+                val hasAudioPerm: Boolean
+
+                if (cached != null) {
+                    allTracks = cached.tracks
+                    activeTreeCount = cached.treeCount
+                    hasAudioPerm = cached.hasAudioPermission
+                } else {
+                    val persisted = ctx.contentResolver.persistedUriPermissions
+                        .filter { it.isReadPermission }
+                        .filter { perm ->
+                            filterTreeUri.isNullOrBlank() || perm.uri.toString() == filterTreeUri
+                        }
+
+                    val collected = mutableListOf<RawTrackDescriptor>()
+                    val seenKeys = HashSet<String>()
+                    var treeCountTmp = 0
+
+                    for (perm in persisted) {
+                        val uriStr = perm.uri.toString()
+                        if (!uriStr.startsWith("content://")) continue
+                        if (isTreeUri(perm.uri)) {
+                            treeCountTmp++
+                            val treeTracks = walkSafTreeLightweight(ctx, perm.uri)
+                            for (t in treeTracks) {
+                                if (seenKeys.add(t.key)) collected.add(t)
+                            }
+                        } else {
+                            val single = buildDescriptorFromSingleContentUri(ctx, perm.uri, "saf_file")
+                            if (single != null && seenKeys.add(single.key)) {
+                                collected.add(single)
+                            }
+                        }
                     }
 
-                val collected = mutableListOf<RawTrackDescriptor>()
-                val seenKeys = HashSet<String>()
-                var activeTreeCount = 0
-
-                for (perm in persisted) {
-                    val uriStr = perm.uri.toString()
-                    if (!uriStr.startsWith("content://")) continue
-                    if (isTreeUri(perm.uri)) {
-                        activeTreeCount++
-                        val treeTracks = walkSafTreeLightweight(ctx, perm.uri)
-                        for (t in treeTracks) {
-                            if (seenKeys.add(t.key)) collected.add(t)
-                        }
-                    } else {
-                        val single = buildDescriptorFromSingleContentUri(ctx, perm.uri, "saf_file")
-                        if (single != null && seenKeys.add(single.key)) {
-                            collected.add(single)
-                        }
-                    }
+                    collected.sortWith(compareBy({ it.folderPath.lowercase() }, { it.fileName.lowercase() }))
+                    allTracks = collected
+                    activeTreeCount = treeCountTmp
+                    hasAudioPerm = hasAudioReadPermission(ctx)
+                    lastScanCache = ScanSessionCache(
+                        cacheKey = cacheKey,
+                        tracks = allTracks,
+                        treeCount = activeTreeCount,
+                        hasAudioPermission = hasAudioPerm,
+                        cachedAtMs = System.currentTimeMillis()
+                    )
                 }
 
-                collected.sortWith(compareBy({ it.folderPath.lowercase() }, { it.fileName.lowercase() }))
                 val page = buildPaginatedResponse(
-                    allTracks = collected,
+                    allTracks = allTracks,
                     offset = offset,
                     limit = limit,
                     sourceType = "saf",
                     treeCount = activeTreeCount,
-                    hasAudioPermission = hasAudioReadPermission(ctx)
+                    hasAudioPermission = hasAudioPerm
                 )
                 call.resolve(page)
             } catch (t: Throwable) {
@@ -1150,49 +1206,70 @@ class YMSNativePlugin : Plugin() {
         val offset = (call.getInt("offset") ?: 0).coerceAtLeast(0)
         val limit = (call.getInt("limit") ?: DEFAULT_SCAN_LIMIT).coerceIn(1, MAX_SCAN_LIMIT)
         val hasAudioPerm = hasAudioReadPermission(ctx)
+        val forceRefresh = call.getBoolean("refresh") ?: false
+        val cacheKey = "all:$hasAudioPerm"
 
         scanExecutor.execute {
             try {
-                val combined = mutableListOf<RawTrackDescriptor>()
-                val seenKeys = HashSet<String>()
-                val seenPhysical = HashSet<String>()
-                var treeCount = 0
+                val cached = getCachedScanIfValid(cacheKey, forceRefresh, offset)
+                val allTracks: List<RawTrackDescriptor>
+                val treeCount: Int
 
-                // 1. Persisted SAF trees & files first (user explicitly granted folders/files)
-                val persisted = ctx.contentResolver.persistedUriPermissions.filter { it.isReadPermission }
-                for (perm in persisted) {
-                    if (isTreeUri(perm.uri)) {
-                        treeCount++
-                        for (t in walkSafTreeLightweight(ctx, perm.uri)) {
+                if (cached != null) {
+                    allTracks = cached.tracks
+                    treeCount = cached.treeCount
+                } else {
+                    val combined = mutableListOf<RawTrackDescriptor>()
+                    val seenKeys = HashSet<String>()
+                    val seenPhysical = HashSet<String>()
+                    var treeCountTmp = 0
+
+                    // 1. Persisted SAF trees & files first (user explicitly granted folders/files)
+                    val persisted = ctx.contentResolver.persistedUriPermissions.filter { it.isReadPermission }
+                    for (perm in persisted) {
+                        if (isTreeUri(perm.uri)) {
+                            treeCountTmp++
+                            for (t in walkSafTreeLightweight(ctx, perm.uri)) {
+                                val sig = "${t.fileName.lowercase()}::${t.size}"
+                                if (seenKeys.add(t.key) && (t.size <= 0L || seenPhysical.add(sig))) {
+                                    combined.add(t)
+                                }
+                            }
+                        } else {
+                            val single = buildDescriptorFromSingleContentUri(ctx, perm.uri, "saf_file")
+                            if (single != null) {
+                                val sig = "${single.fileName.lowercase()}::${single.size}"
+                                if (seenKeys.add(single.key) && (single.size <= 0L || seenPhysical.add(sig))) {
+                                    combined.add(single)
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. MediaStore if READ_MEDIA_AUDIO / READ_EXTERNAL_STORAGE is granted
+                    if (hasAudioPerm) {
+                        for (t in queryMediaStoreDescriptors(ctx)) {
                             val sig = "${t.fileName.lowercase()}::${t.size}"
                             if (seenKeys.add(t.key) && (t.size <= 0L || seenPhysical.add(sig))) {
                                 combined.add(t)
                             }
                         }
-                    } else {
-                        val single = buildDescriptorFromSingleContentUri(ctx, perm.uri, "saf_file")
-                        if (single != null) {
-                            val sig = "${single.fileName.lowercase()}::${single.size}"
-                            if (seenKeys.add(single.key) && (single.size <= 0L || seenPhysical.add(sig))) {
-                                combined.add(single)
-                            }
-                        }
                     }
+
+                    combined.sortWith(compareBy({ it.folder.lowercase() }, { it.fileName.lowercase() }))
+                    allTracks = combined
+                    treeCount = treeCountTmp
+                    lastScanCache = ScanSessionCache(
+                        cacheKey = cacheKey,
+                        tracks = allTracks,
+                        treeCount = treeCount,
+                        hasAudioPermission = hasAudioPerm,
+                        cachedAtMs = System.currentTimeMillis()
+                    )
                 }
 
-                // 2. MediaStore if READ_MEDIA_AUDIO / READ_EXTERNAL_STORAGE is granted
-                if (hasAudioPerm) {
-                    for (t in queryMediaStoreDescriptors(ctx)) {
-                        val sig = "${t.fileName.lowercase()}::${t.size}"
-                        if (seenKeys.add(t.key) && (t.size <= 0L || seenPhysical.add(sig))) {
-                            combined.add(t)
-                        }
-                    }
-                }
-
-                combined.sortWith(compareBy({ it.folder.lowercase() }, { it.fileName.lowercase() }))
                 val page = buildPaginatedResponse(
-                    allTracks = combined,
+                    allTracks = allTracks,
                     offset = offset,
                     limit = limit,
                     sourceType = "all",
@@ -1270,7 +1347,15 @@ class YMSNativePlugin : Plugin() {
 
         scanExecutor.execute {
             try {
+                lastScanCache = null
                 val tracks = walkSafTreeLightweight(ctx, treeUri)
+                lastScanCache = ScanSessionCache(
+                    cacheKey = "saf:${treeUri}",
+                    tracks = tracks,
+                    treeCount = countPersistedSafTrees(ctx),
+                    hasAudioPermission = hasAudioReadPermission(ctx),
+                    cachedAtMs = System.currentTimeMillis()
+                )
                 val page = buildPaginatedResponse(
                     allTracks = tracks,
                     offset = offset,
@@ -1370,6 +1455,7 @@ class YMSNativePlugin : Plugin() {
             .let { if (it == 0) Intent.FLAG_GRANT_READ_URI_PERMISSION else it }
 
         scanExecutor.execute {
+            lastScanCache = null
             val descriptors = mutableListOf<RawTrackDescriptor>()
             val seen = HashSet<String>()
             for (uri in uris) {

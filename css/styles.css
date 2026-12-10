@@ -88,6 +88,9 @@
     /* Dynamic Blur Artwork Backdrop (GPU-friendly downscaled layer + live blur var) */
     .blur-backdrop {
       position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+      isolation: isolate;
+      contain: strict;
+      transform: translate3d(0, 0, 0);
     }
     .blur-image {
       width: 100%; height: 100%; object-fit: cover;
@@ -177,11 +180,10 @@
     .visualizer-canvas {
       position: fixed; bottom: calc(72px + var(--safe-bottom)); left: 0; width: 100%; height: 124px;
       pointer-events: none; z-index: 2; opacity: 0.88; background: transparent;
-      filter: blur(1.4px);
       -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       transform: translate3d(0, 0, 0);
-      will-change: transform;
+      contain: strict;
     }
 
     /* Top Status Bar */
@@ -382,9 +384,8 @@
         opacity 0.2s ease;
     }
     .wave-bar.wave-enter {
-      will-change: transform, opacity;
-      animation: waveBarRise 0.42s var(--ease-out-expo) backwards;
-      animation-delay: calc(var(--bar-i, 0) * 6ms);
+      animation: waveBarRise 0.36s var(--ease-out-expo) backwards;
+      animation-delay: calc(var(--bar-i, 0) * 5ms);
     }
     @keyframes waveBarRise {
       0% { transform: scaleY(0.22); opacity: 0.25; }
@@ -4557,11 +4558,28 @@
       box-shadow: none !important;
     }
     body.perf-tier-medium .visualizer-canvas {
-      filter: blur(0.8px);
-      will-change: auto;
+      filter: none !important;
+      will-change: auto !important;
     }
     body.perf-tier-medium .art-glow {
-      filter: blur(min(var(--art-glow-blur, 20px), 16px));
+      filter: none !important;
+      opacity: 0.38 !important;
+    }
+    body.perf-tier-medium .art-glow.playing {
+      animation: none !important;
+      opacity: 0.46 !important;
+    }
+    body.perf-tier-medium .lrc-line-card {
+      filter: none !important;
+      transition-property: transform, opacity;
+    }
+    body.perf-tier-medium #tonearm-pivot-base,
+    body.perf-tier-medium #tonearm-moving-assembly g[filter] {
+      filter: none !important;
+    }
+    body.perf-tier-medium .wave-bar.head,
+    body.perf-tier-medium .wave-seek-wrapper.scrubbing .wave-bar.head {
+      box-shadow: none !important;
     }
 
     body.perf-tier-low .visualizer-canvas {

@@ -315,6 +315,7 @@ function strokeSmoothLiquidCrest(ctx, points, count = points.length) {
   ctx.stroke();
 }
 
+let lastVizRawTs = 0;
 function drawVisualizer(now) {
   vizRafId = null;
   const vp = getVizPerf();
@@ -337,9 +338,14 @@ function drawVisualizer(now) {
   }
 
   const frameNow = now || performance.now();
-  const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.9;
+  if (lastVizRawTs > 0 && isPlaying && typeof window.YMSPerf !== 'undefined' && typeof window.YMSPerf.reportRuntimeFrame === 'function') {
+    window.YMSPerf.reportRuntimeFrame(frameNow - lastVizRawTs);
+  }
+  lastVizRawTs = frameNow;
+
+  const minFrameMs = vp.fps >= 60 ? 15.2 : (1000 / vp.fps) * 0.92;
   if (!isPlaying && vp.idleEnabled && visualizerStyle === 'liquid' && fluidState.activityMix < 0.02) {
-    const idleGap = Math.max(32, minFrameMs);
+    const idleGap = Math.max(42, minFrameMs);
     if (lastVizIdleDrawTs && (frameNow - lastVizIdleDrawTs) < idleGap) {
       visualizerRunning = true;
       vizRafId = requestAnimationFrame(drawVisualizer);
@@ -476,11 +482,11 @@ function drawVisualizer(now) {
       vizFrontPts[i].x = x; vizFrontPts[i].y = Math.max(16, Math.min(H - 2, y3));
     }
 
-    const actBucket = Math.round(act * 25);
+    const actBucket = Math.round(act * 10);
     const lKey = `${H}:${pR},${pG},${pB}:${sR},${sG},${sB}:${hlR},${hlG},${hlB}:${actBucket}`;
     if (vizGradCache.liquidKey !== lKey) {
       vizGradCache.liquidKey = lKey;
-      const qAct = actBucket / 25;
+      const qAct = actBucket / 10;
 
       const grad1 = canvasCtx.createLinearGradient(0, H * 0.25, 0, H);
       grad1.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, ${0.30 + qAct * 0.14})`);
@@ -502,13 +508,15 @@ function drawVisualizer(now) {
       vizGradCache.stroke3 = `rgba(${hlR}, ${hlG}, ${hlB}, ${0.42 + qAct * 0.24})`;
     }
 
-    canvasCtx.fillStyle = vizGradCache.grad1;
-    drawSmoothLiquidCurve(canvasCtx, vizBackPts, H, segments + 1);
-    canvasCtx.fill();
+    if (vp.tier === 'high') {
+      canvasCtx.fillStyle = vizGradCache.grad1;
+      drawSmoothLiquidCurve(canvasCtx, vizBackPts, H, segments + 1);
+      canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.2;
-    canvasCtx.strokeStyle = vizGradCache.stroke1;
-    strokeSmoothLiquidCrest(canvasCtx, vizBackPts, segments + 1);
+      canvasCtx.lineWidth = 1.2;
+      canvasCtx.strokeStyle = vizGradCache.stroke1;
+      strokeSmoothLiquidCrest(canvasCtx, vizBackPts, segments + 1);
+    }
 
     canvasCtx.fillStyle = vizGradCache.grad2;
     drawSmoothLiquidCurve(canvasCtx, vizMidPts, H, segments + 1);
@@ -547,6 +555,7 @@ function drawVisualizer(now) {
 
     const r = Math.min(barWidth * 0.5, 4);
     const useRoundRect = vp.tier !== 'low' && typeof canvasCtx.roundRect === 'function';
+    canvasCtx.beginPath();
     for (let i = 0; i < barCount; i++) {
       const targetVal = isPlaying ? (vizData[i] / 255) : 0;
       fluidState.smoothBars[i] += (targetVal - fluidState.smoothBars[i]) * barEase;
@@ -554,13 +563,12 @@ function drawVisualizer(now) {
       const x = startX + i * (barWidth + 3.5);
       const y = H - barHeight;
       if (useRoundRect) {
-        canvasCtx.beginPath();
         canvasCtx.roundRect(x, y, barWidth, barHeight, [r, r, 0, 0]);
-        canvasCtx.fill();
       } else {
-        canvasCtx.fillRect(x, y, barWidth, barHeight);
+        canvasCtx.rect(x, y, barWidth, barHeight);
       }
     }
+    canvasCtx.fill();
   } else if (visualizerStyle === 'waveform') {
     const sliceCount = Math.min(vp.wavePoints, vizLen);
     if (sliceCount < 2) return;

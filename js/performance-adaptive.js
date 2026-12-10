@@ -2,8 +2,10 @@
    YMS Adaptive Performance & Hardware Tier Engine (3-Tier Profile)
    - Classifies Android / WebView devices across 3 performance tiers:
        HIGH   (> 600,000 AnTuTu): Full 60fps animations, glass blur & lyric depth
-       MEDIUM (300k–600k AnTuTu): 30–45fps effects, light blur, card glass off
-       LOW    (< 300,000 AnTuTu): Complex visualizer off, minimal blur, low RAM caps
+       MEDIUM (300k–600k AnTuTu): Balanced 36–45fps effects, light blur, glass off
+       LOW    (< 300,000 AnTuTu): Reduced blur/decorations, 20fps viz, low RAM caps
+   - Combines static hardware signals (RAM, CPU cores, DPR, WebGL GPU probe)
+     with active runtime FPS monitoring in 'auto' mode.
    - Supports user override in Settings: Auto | Low | Medium | High
    ========================================================================== */
 (function (root) {
@@ -19,47 +21,47 @@
       visualizerEnabled: true,
       visualizerAllowComplex: false,
       visualizerIdleEnabled: false,
-      visualizerFps: 18,
+      visualizerFps: 20,
       visualizerDprCap: 1,
-      visualizerLiquidSegments: 16,
-      visualizerBarCount: 22,
-      visualizerWavePoints: 24,
-      backdropBlurCapPx: 18,
+      visualizerLiquidSegments: 14,
+      visualizerBarCount: 20,
+      visualizerWavePoints: 22,
+      backdropBlurCapPx: 14,
       uiBackdropFilter: 'none',
       lyricsBlurEnabled: false,
       lyricsBlurWindow: 0,
       lyricsSyncFps: 30,
-      lyricsDomWindowRadius: 16,
+      lyricsDomWindowRadius: 14,
       waveformTargetFps: 20,
       waveformAudioDecode: false,
       hqCoverMaxDim: 640,
-      coverThumbCacheMax: 72,
-      lyricsCacheMax: 60,
-      libraryChunkSize: 40,
-      maxCoverWorkers: 2
+      coverThumbCacheMax: 64,
+      lyricsCacheMax: 50,
+      libraryChunkSize: 36,
+      maxCoverWorkers: 1
     },
     medium: {
       tier: 'medium',
       visualizerEnabled: true,
       visualizerAllowComplex: true,
       visualizerIdleEnabled: false,
-      visualizerFps: 30,
-      visualizerDprCap: 1.5,
-      visualizerLiquidSegments: 24,
-      visualizerBarCount: 32,
-      visualizerWavePoints: 36,
-      backdropBlurCapPx: 36,
-      uiBackdropFilter: 'surfaces',
-      lyricsBlurEnabled: true,
-      lyricsBlurWindow: 4,
+      visualizerFps: 36,
+      visualizerDprCap: 1.25,
+      visualizerLiquidSegments: 16,
+      visualizerBarCount: 28,
+      visualizerWavePoints: 28,
+      backdropBlurCapPx: 20,
+      uiBackdropFilter: 'none',
+      lyricsBlurEnabled: false,
+      lyricsBlurWindow: 0,
       lyricsSyncFps: 45,
-      lyricsDomWindowRadius: 22,
+      lyricsDomWindowRadius: 18,
       waveformTargetFps: 30,
-      waveformAudioDecode: true,
+      waveformAudioDecode: false,
       hqCoverMaxDim: 768,
-      coverThumbCacheMax: 110,
-      lyricsCacheMax: 100,
-      libraryChunkSize: 50,
+      coverThumbCacheMax: 100,
+      lyricsCacheMax: 90,
+      libraryChunkSize: 48,
       maxCoverWorkers: 2
     },
     high: {
@@ -68,25 +70,93 @@
       visualizerAllowComplex: true,
       visualizerIdleEnabled: true,
       visualizerFps: 60,
-      visualizerDprCap: 2.25,
-      visualizerLiquidSegments: 44,
-      visualizerBarCount: 48,
-      visualizerWavePoints: 64,
-      backdropBlurCapPx: 90,
+      visualizerDprCap: 2.0,
+      visualizerLiquidSegments: 36,
+      visualizerBarCount: 44,
+      visualizerWavePoints: 52,
+      backdropBlurCapPx: 64,
       uiBackdropFilter: 'full',
       lyricsBlurEnabled: true,
-      lyricsBlurWindow: 6,
+      lyricsBlurWindow: 3,
       lyricsSyncFps: 60,
-      lyricsDomWindowRadius: 28,
+      lyricsDomWindowRadius: 24,
       waveformTargetFps: 60,
       waveformAudioDecode: true,
       hqCoverMaxDim: 1024,
-      coverThumbCacheMax: 160,
-      lyricsCacheMax: 150,
+      coverThumbCacheMax: 150,
+      lyricsCacheMax: 140,
       libraryChunkSize: 60,
       maxCoverWorkers: 3
     }
   };
+
+  var cachedGpuRenderer = null;
+  function probeWebGLRendererOnce() {
+    if (cachedGpuRenderer !== null) return cachedGpuRenderer;
+    cachedGpuRenderer = '';
+    if (typeof document === 'undefined' || typeof WebGLRenderingContext === 'undefined') {
+      return cachedGpuRenderer;
+    }
+    try {
+      var c = document.createElement('canvas');
+      c.width = 1;
+      c.height = 1;
+      var gl = c.getContext('webgl', {
+        failIfMajorPerformanceCaveat: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        alpha: false
+      }) || c.getContext('experimental-webgl');
+      if (gl) {
+        var dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        var renderer = dbg
+          ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
+          : String(gl.getParameter(gl.RENDERER) || '');
+        cachedGpuRenderer = renderer.trim();
+        var loseCtx = gl.getExtension('WEBGL_lose_context');
+        if (loseCtx && typeof loseCtx.loseContext === 'function') {
+          loseCtx.loseContext();
+        }
+      }
+      c.width = 0;
+      c.height = 0;
+    } catch (e) {}
+    return cachedGpuRenderer;
+  }
+
+  function classifyGpuRenderer(rendererRaw) {
+    var r = String(rendererRaw || '').toLowerCase();
+    if (!r) return '';
+
+    if (/(swiftshader|llvmpipe|softpipe|basic render)/i.test(r)) {
+      return 'low';
+    }
+
+    var adrenoMatch = r.match(/adreno(?:\s*\(tm\))?\s*(\d{3})/);
+    if (adrenoMatch) {
+      var num = parseInt(adrenoMatch[1], 10);
+      if (num < 600 || num === 610 || num === 612 || num === 616 || num === 618) return 'low';
+      if (num < 660) return 'medium';
+      if (num >= 710) return 'high';
+      return 'medium';
+    }
+
+    var maliGMatch = r.match(/mali-g(\d+)/);
+    if (maliGMatch) {
+      var gNum = parseInt(maliGMatch[1], 10);
+      if (gNum <= 57) return 'low';
+      if (gNum <= 77) return 'medium';
+      return 'high';
+    }
+    if (/mali-(t|4|mp)/i.test(r) || /powervr/i.test(r) || /videocore/i.test(r)) {
+      return 'low';
+    }
+    if (/immortalis/i.test(r) || /xclipse\s*9[245]\d/i.test(r)) {
+      return 'high';
+    }
+    return '';
+  }
 
   function getSavedMode() {
     try {
@@ -113,16 +183,21 @@
       Number(s.screenWidth || scr.width || 0),
       Number(s.screenHeight || scr.height || 0)
     );
+    var gpuHint = s.gpuRenderer !== undefined
+      ? classifyGpuRenderer(s.gpuRenderer)
+      : (signals ? '' : classifyGpuRenderer(probeWebGLRendererOnce()));
     var isAndroid = /Android/i.test(ua);
 
     if (mem > 0 && mem <= 3) return 'low';
     if (isAndroid && cores > 0 && cores <= 4) return 'low';
     if (isAndroid && mem > 0 && mem <= 4 && cores > 0 && cores <= 6 && dpr <= 2.2) return 'low';
     if (isAndroid && dpr > 0 && dpr <= 1.5 && cores > 0 && cores <= 6) return 'low';
+    if (isAndroid && gpuHint === 'low') return 'low';
 
     if (mem > 0 && mem <= 4) return 'medium';
     if (isAndroid && mem > 0 && mem <= 6) return 'medium';
     if (isAndroid && cores > 0 && cores <= 6) return 'medium';
+    if (gpuHint === 'medium' || (gpuHint === 'low' && !isAndroid)) return 'medium';
     if (isAndroid && !mem && dpr > 0 && dpr < 2.2 && maxScr > 0 && maxScr <= 960) return 'medium';
 
     return 'high';
@@ -217,9 +292,61 @@
     if (!silent && typeof root.vibrate === 'function') root.vibrate();
   }
 
+  function applyAutoDowngrade(nextHint) {
+    if (currentMode !== 'auto') return false;
+    var active = getActiveTier();
+    var rank = { low: 0, medium: 1, high: 2 };
+    if (rank[nextHint] >= rank[active]) return false;
+    autoRuntimeHint = nextHint;
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(SESSION_AUTO_HINT_KEY, nextHint);
+      }
+    } catch (e) {}
+    emitTierChange();
+    return true;
+  }
+
+  /* Continuous active-workload runtime FPS monitor (only triggers in 'auto' mode) */
+  var rtWindowSumMs = 0;
+  var rtWindowCount = 0;
+  var rtSlowWindows = 0;
+  var rtLastSwitchCooldownUntil = 0;
+
+  function reportRuntimeFrame(deltaMs) {
+    if (currentMode !== 'auto') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    var active = getActiveTier();
+    if (active === 'low') return;
+    if (!(deltaMs > 0 && deltaMs < 180)) return;
+
+    var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (now < rtLastSwitchCooldownUntil) return;
+
+    rtWindowSumMs += deltaMs;
+    rtWindowCount++;
+
+    if (rtWindowCount < 24) return;
+    var avgMs = rtWindowSumMs / rtWindowCount;
+    rtWindowSumMs = 0;
+    rtWindowCount = 0;
+
+    var slowThresholdMs = active === 'high' ? 28.5 : 39.0; // < ~35 FPS for high, < ~25.5 FPS for medium
+    if (avgMs > slowThresholdMs) {
+      rtSlowWindows++;
+      if (rtSlowWindows >= 2) {
+        rtSlowWindows = 0;
+        rtLastSwitchCooldownUntil = now + 4500;
+        applyAutoDowngrade(active === 'high' ? 'medium' : 'low');
+      }
+    } else {
+      rtSlowWindows = 0;
+    }
+  }
+
   var watchdogSampled = false;
   function runLightweightFrameWatchdog() {
-    if (watchdogSampled || currentMode !== 'auto' || detectedTier === 'low') return;
+    if (watchdogSampled || currentMode !== 'auto' || getActiveTier() === 'low') return;
     if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function' || typeof performance === 'undefined') return;
     if (typeof document !== 'undefined' && document.hidden) return;
     watchdogSampled = true;
@@ -233,24 +360,16 @@
       var delta = now - lastTs;
       lastTs = now;
       if (frameCount > 2) {
-        if (delta > 34) slowFrames++;
+        if (delta > 32) slowFrames++;
       }
       frameCount++;
       if (frameCount < 28) {
         requestAnimationFrame(step);
         return;
       }
-      if (slowFrames >= 12) {
-        var nextHint = detectedTier === 'high' ? 'medium' : 'low';
-        if (autoRuntimeHint !== nextHint) {
-          autoRuntimeHint = nextHint;
-          try {
-            if (typeof sessionStorage !== 'undefined') {
-              sessionStorage.setItem(SESSION_AUTO_HINT_KEY, nextHint);
-            }
-          } catch (e) {}
-          emitTierChange();
-        }
+      if (slowFrames >= 11) {
+        var active = getActiveTier();
+        applyAutoDowngrade(active === 'high' ? 'medium' : 'low');
       }
     }
 
@@ -259,7 +378,7 @@
         lastTs = performance.now();
         requestAnimationFrame(step);
       }
-    }, 1600);
+    }, 1500);
   }
 
   function init() {
@@ -279,7 +398,8 @@
     var mem = nav.deviceMemory ? nav.deviceMemory + ' GB RAM' : '';
     var cores = nav.hardwareConcurrency ? nav.hardwareConcurrency + ' nhân' : '';
     var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio.toFixed(1) + 'x' : '';
-    return [mem, cores, dpr].filter(Boolean).join(' · ') || 'WebView';
+    var gpu = cachedGpuRenderer ? cachedGpuRenderer.replace(/ANGLE\s*\([^,]*,\s*([^,)]+).*\)/i, '$1').trim() : '';
+    return [mem, cores, dpr, gpu].filter(Boolean).join(' · ') || 'WebView';
   }
 
   root.YMSPerf = {
@@ -292,6 +412,7 @@
     setMode: setMode,
     onChange: onChange,
     applyDOMTierClasses: applyDOMTierClasses,
+    reportRuntimeFrame: reportRuntimeFrame,
     getHardwareSummary: getHardwareSummary,
     TIER_PROFILES: TIER_PROFILES
   };

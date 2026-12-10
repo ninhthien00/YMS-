@@ -249,10 +249,16 @@ async function fetchNativeCoverForSong(song, maxDim = 256) {
 
       const comma = dataUrl.indexOf(',');
       if (comma <= 0) return defaultSvgCover;
-      const headerMime = dataUrl.slice(5, dataUrl.indexOf(';')) || 'image/jpeg';
-      const u8 = decodeBase64ToUint8Array(dataUrl.slice(comma + 1));
-      const rawBlob = new Blob([u8], { type: headerMime });
-      const thumbBlob = (await createCompressedThumbnail(rawBlob)) || rawBlob;
+      let rawBlob = null;
+      try {
+        rawBlob = await fetch(dataUrl).then(r => r.blob());
+      } catch (convErr) {
+        const headerMime = dataUrl.slice(5, dataUrl.indexOf(';')) || 'image/jpeg';
+        const u8 = decodeBase64ToUint8Array(dataUrl.slice(comma + 1));
+        rawBlob = new Blob([u8], { type: headerMime });
+      }
+      // Native YmsArtworkExtractor already scales and JPEG-compresses to <= maxDim
+      const thumbBlob = (maxDim <= 280) ? rawBlob : ((await createCompressedThumbnail(rawBlob)) || rawBlob);
       const blobUrl = registerCoverBlobUrl(thumbBlob);
 
       song.coverFp = genFp;

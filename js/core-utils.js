@@ -354,6 +354,7 @@
     });
   };
 
+  var lastAppliedBlurKey = '';
   root.setBlurIntensity = function (val, skipPersist) {
     var clamped = Math.max(0, Math.min(90, parseInt(val, 10) || 0));
     root.blurIntensity = clamped;
@@ -363,6 +364,8 @@
     var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
     var effectiveBlur = Math.min(clamped, capPx);
     var uiBlurDisabled = effectiveBlur === 0 || (perfProf && perfProf.uiBackdropFilter === 'none');
+    var tierName = perfProf ? perfProf.tier : 'high';
+    var blurKey = clamped + ':' + effectiveBlur + ':' + (uiBlurDisabled ? 1 : 0) + ':' + tierName;
 
     var slider = document.getElementById('blur-intensity-slider');
     var badge = document.getElementById('blur-val-badge');
@@ -373,19 +376,22 @@
         : (effectiveBlur < clamped ? effectiveBlur + 'px (Tối ưu)' : clamped + 'px');
     }
 
-    var scale = (1 + (effectiveBlur / 90) * 0.36).toFixed(3);
-    var glowBlur = Math.round(effectiveBlur * 0.35);
-    var uiGlassBlur = uiBlurDisabled ? 0 : Math.max(8, Math.min(20, Math.round(effectiveBlur * 0.28)));
+    if (lastAppliedBlurKey !== blurKey) {
+      lastAppliedBlurKey = blurKey;
+      var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
+      var glowBlur = tierName === 'high' ? Math.round(effectiveBlur * 0.32) : 0;
+      var uiGlassBlur = uiBlurDisabled ? 0 : Math.max(8, Math.min(18, Math.round(effectiveBlur * 0.24)));
 
-    var docRoot = document.documentElement;
-    docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
-    docRoot.style.setProperty('--backdrop-scale', scale);
-    docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
-    docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
+      var docRoot = document.documentElement;
+      docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
+      docRoot.style.setProperty('--backdrop-scale', scale);
+      docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
+      docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
 
-    var bgBlurEl = document.getElementById('bg-blur');
-    if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', effectiveBlur === 0);
-    if (document.body) document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
+      var bgBlurEl = document.getElementById('bg-blur');
+      if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', effectiveBlur === 0);
+      if (document.body) document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
+    }
     root.setSegmentedActive('seg-blur-presets', clamped);
   };
 

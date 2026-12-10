@@ -268,7 +268,6 @@
             coverSource: v.coverSource || null,
             coverFp: v.coverFp,
             coverUrl: v.coverUrl,
-            thumbBlob: v.thumbBlob,
             lrcUri: v.lrcUri || null,
             hasLrc: !!(v.lrcText || v.lrcUri),
             lrcText: !!v.lrcText,

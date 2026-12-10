@@ -611,29 +611,12 @@ function renderLyricsView(data, activeToken = playbackToken) {
   const perf = getLyricsPerfConfig();
   const useWindowing = data.length > (perf.windowRadius * 2 + 8);
   const initialEnd = useWindowing ? Math.min(data.length - 1, perf.windowRadius * 2) : (data.length - 1);
+  cachedLrcCards = new Array(data.length);
+  lrcStack.allowWordMode = allowWordMode;
   const vFrag = document.createDocumentFragment();
-  for (let i = 0; i < data.length; i++) {
-    const item = data[i];
-    const card = document.createElement('div');
-    card.className = i === 0 ? 'lrc-line-card lyric-line active' : 'lrc-line-card lyric-line';
-    card.dataset.lrcIdx = String(i);
-
-    const hasWords = allowWordMode && Array.isArray(item.words) && item.words.length > 0;
-    const isInterlude = !hasWords && isInstrumentalLyricText(item.text);
-    const lineHtml = hasWords
-      ? buildWordKaraokeHtml(item.words)
-      : (isInterlude
-          ? `<span class="lrc-interlude-dots" aria-label="Nhạc dạo"><span></span><span></span><span></span></span>`
-          : escapeHtml(item.text));
-
-    card.innerHTML = `
-      <div class="lrc-line">${lineHtml}</div>
-      <div class="lrc-sub-trans ${item.translatedText && isTranslationEnabled ? 'visible' : ''}">${escapeHtml(item.translatedText || '')}</div>
-    `;
-    cachedLrcCards.push(card);
-    if (i <= initialEnd) {
-      vFrag.appendChild(card);
-    }
+  for (let i = 0; i <= initialEnd; i++) {
+    const card = ensureLyricCard(i);
+    if (card) vFrag.appendChild(card);
   }
   trackMain.appendChild(vFrag);
   lrcStack.isWindowed = useWindowing;
@@ -661,46 +644,62 @@ function computeLineGap() {
   return Math.round(Math.max(12, Math.min(22, fz * 0.72)));
 }
 
+function estimateUnmountedCardHeight(idx, fz, vpWidth) {
+  const item = lrcData[idx];
+  const txtLen = item && item.text ? item.text.length : 18;
+  const usableW = Math.max(220, (vpWidth || 320) - 44);
+  const avgCharPx = fz * 0.54;
+  const charsPerLine = Math.max(14, Math.floor(usableW / avgCharPx));
+  const wrappedLines = Math.max(1, Math.min(4, Math.ceil(txtLen / charsPerLine)));
+  const mainH = Math.round(wrappedLines * fz * 1.44 + 20);
+  const hasTrans = !!(item && item.translatedText && isTranslationEnabled);
+  return mainH + (hasTrans ? Math.round(fz * 1.1 + 5) : 0);
+}
+
+function ensureLyricCard(i) {
+  if (cachedLrcCards[i]) return cachedLrcCards[i];
+  const item = lrcData[i];
+  if (!item) return null;
+  const card = document.createElement('div');
+  card.className = i === 0 ? 'lrc-line-card lyric-line active' : 'lrc-line-card lyric-line';
+  card.dataset.lrcIdx = String(i);
+  const allowWordMode = !!lrcStack.allowWordMode;
+  const hasWords = allowWordMode && Array.isArray(item.words) && item.words.length > 0;
+  const isInterlude = !hasWords && isInstrumentalLyricText(item.text);
+  const lineHtml = hasWords
+    ? buildWordKaraokeHtml(item.words)
+    : (isInterlude
+        ? `<span class="lrc-interlude-dots" aria-label="Nhạc dạo"><span></span><span></span><span></span></span>`
+        : escapeHtml(item.text));
+
+  card.innerHTML = `<div class="lrc-line">${lineHtml}</div><div class="lrc-sub-trans ${item.translatedText && isTranslationEnabled ? 'visible' : ''}">${escapeHtml(item.translatedText || '')}</div>`;
+  cachedLrcCards[i] = card;
+  return card;
+}
+
 function measureLyricMetrics() {
   const vp = lrcStack.viewport || document.getElementById('lyrics-view');
   const track = lrcStack.track || document.getElementById('lyrics-track');
   if (!vp) return false;
   const vpH = vp.clientHeight;
+  const vpW = vp.clientWidth || 320;
   const len = cachedLrcCards.length;
   if (vpH <= 0 || len === 0) return false;
 
   lrcStack.vpHeight = vpH;
+  lrcStack.vpWidth = vpW;
   lrcStack.lineGap = computeLineGap();
+  const fz = (typeof window.currentFontSize === 'number' && isFinite(window.currentFontSize)) ? window.currentFontSize : 20;
 
-  // Temporarily attach unmounted cards in one fragment if needed so every line gets its exact height in 1 read pass
-  let tempAttached = null;
-  if (track && lrcStack.isWindowed) {
-    const missingFrag = document.createDocumentFragment();
-    for (let i = 0; i < len; i++) {
-      const card = cachedLrcCards[i];
-      if (card.parentNode !== track) {
-        if (!tempAttached) tempAttached = [];
-        card.style.visibility = 'hidden';
-        tempAttached.push(card);
-        missingFrag.appendChild(card);
-      }
-    }
-    if (tempAttached && tempAttached.length) {
-      track.appendChild(missingFrag);
-    }
-  }
-
-  // Single batched DOM read pass (zero interleaved writes)
+  // Measure ONLY currently attached cards in one DOM read pass; analytically estimate unmounted cards
   const nextMetrics = new Array(len);
   for (let i = 0; i < len; i++) {
-    const h = cachedLrcCards[i].offsetHeight;
-    nextMetrics[i] = { height: h > 0 ? h : 44 };
-  }
-
-  if (tempAttached && track) {
-    for (let i = 0; i < tempAttached.length; i++) {
-      const c = tempAttached[i];
-      if (c.parentNode === track) track.removeChild(c);
+    const card = cachedLrcCards[i];
+    if (card && track && card.parentNode === track) {
+      const h = card.offsetHeight;
+      nextMetrics[i] = { height: h > 0 ? h : 44, measured: true };
+    } else {
+      nextMetrics[i] = { height: estimateUnmountedCardHeight(i, fz, vpW), measured: false };
     }
   }
 
@@ -752,7 +751,6 @@ function getFocusVisualProfile(absDist) {
 function sampleFluidEaseOut(progress) {
   if (progress <= 0) return 0;
   if (progress >= 1) return 1;
-  // Solve x(u) = 3*(1-u)^2*u*0.16 + 3*(1-u)*u^2*0.30 + u^3 = progress via Newton/bisection
   let lo = 0;
   let hi = 1;
   let u = progress;
@@ -765,7 +763,6 @@ function sampleFluidEaseOut(progress) {
     u = (lo + hi) * 0.5;
   }
   const invU = 1 - u;
-  // P1y = 1.0, P2y = 1.0 -> y(u) = 1 - (1 - u)^3 (zero overshoot)
   return 1 - invU * invU * invU;
 }
 
@@ -784,51 +781,54 @@ function syncMountedLyricWindow(centerIdx, winRadius) {
   const len = cachedLrcCards.length;
   if (!track || !len) return { start: 0, end: -1 };
 
-  if (len <= winRadius * 2 + 8) {
-    lrcStack.isWindowed = false;
-    lrcStack.windowStart = 0;
-    lrcStack.windowEnd = len - 1;
-    const frag = document.createDocumentFragment();
-    let needAppend = false;
+  const start = (len <= winRadius * 2 + 8) ? 0 : Math.max(0, centerIdx - winRadius);
+  const end = (len <= winRadius * 2 + 8) ? (len - 1) : Math.min(len - 1, centerIdx + winRadius);
+  lrcStack.isWindowed = !(start === 0 && end === len - 1);
+
+  if (lrcStack.isWindowed) {
     for (let i = 0; i < len; i++) {
-      if (cachedLrcCards[i].parentNode !== track) {
-        frag.appendChild(cachedLrcCards[i]);
-        needAppend = true;
+      if (i >= start && i <= end) continue;
+      const card = cachedLrcCards[i];
+      if (card && card.parentNode === track) {
+        card.style.willChange = 'auto';
+        card.style.filter = 'none';
+        track.removeChild(card);
       }
-    }
-    if (needAppend) track.appendChild(frag);
-    return { start: 0, end: len - 1 };
-  }
-
-  lrcStack.isWindowed = true;
-  const start = Math.max(0, centerIdx - winRadius);
-  const end = Math.min(len - 1, centerIdx + winRadius);
-
-  // Detach out-of-window cards without disturbing still-visible lines
-  for (let i = 0; i < len; i++) {
-    if (i >= start && i <= end) continue;
-    const card = cachedLrcCards[i];
-    if (card.parentNode === track) {
-      card.style.willChange = 'auto';
-      card.style.filter = 'none';
-      track.removeChild(card);
     }
   }
 
   const frag = document.createDocumentFragment();
-  let needAppend = false;
+  const newlyAppended = [];
   const positions = lrcStack.positions;
   for (let i = start; i <= end; i++) {
-    const card = cachedLrcCards[i];
-    if (card.parentNode !== track) {
+    const card = ensureLyricCard(i);
+    if (card && card.parentNode !== track) {
       const y = (positions && positions[i] !== undefined) ? positions[i] : 0;
       card.style.transitionDelay = '0ms, 0ms, 0ms';
       card.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
       frag.appendChild(card);
-      needAppend = true;
+      newlyAppended.push(i);
     }
   }
-  if (needAppend) track.appendChild(frag);
+  if (newlyAppended.length) {
+    track.appendChild(frag);
+    let heightChanged = false;
+    const metrics = lrcStack.metrics;
+    for (let k = 0; k < newlyAppended.length; k++) {
+      const idx = newlyAppended[k];
+      if (metrics[idx] && !metrics[idx].measured && cachedLrcCards[idx]) {
+        const realH = cachedLrcCards[idx].offsetHeight;
+        if (realH > 0) {
+          if (Math.abs(realH - metrics[idx].height) >= 1) heightChanged = true;
+          metrics[idx].height = realH;
+          metrics[idx].measured = true;
+        }
+      }
+    }
+    if (heightChanged) {
+      computePositionsForAnchor(centerIdx);
+    }
+  }
 
   lrcStack.windowStart = start;
   lrcStack.windowEnd = end;
@@ -954,12 +954,12 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
       const prof = getFocusVisualProfile(absDist);
       card.style.visibility = 'visible';
       card.style.opacity = String(prof.opacity);
-      if (withinBlurWindow) {
-        card.style.filter = prof.blur === 0 ? 'blur(0px)' : `blur(${prof.blur}px)`;
-        card.style.willChange = 'transform, opacity, filter';
+      if (withinBlurWindow && prof.blur > 0) {
+        card.style.filter = `blur(${prof.blur}px)`;
+        card.style.willChange = 'transform, opacity';
       } else {
         card.style.filter = 'none';
-        card.style.willChange = perf.blurEnabled ? 'transform, opacity' : 'auto';
+        card.style.willChange = (!instant && absDist <= 4 && perf.blurEnabled) ? 'transform, opacity' : 'auto';
       }
     }
   }
@@ -1457,6 +1457,7 @@ function ensurePlaybackSyncLoop() {
   playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
 }
 
+let _lastLyricsRafRawTs = 0;
 function update120fpsLoop(now) {
   playbackSyncRafId = null;
   const inSystemPip = document.body.classList.contains('yms-in-pip');
@@ -1471,10 +1472,15 @@ function update120fpsLoop(now) {
 
   if (!isPlaying || window.isSeekScrubbing || (!onPlayer && !onLyrics && !inSystemPip)) return;
 
+  const frameNow = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  if (_lastLyricsRafRawTs > 0 && typeof window.YMSPerf !== 'undefined' && typeof window.YMSPerf.reportRuntimeFrame === 'function') {
+    window.YMSPerf.reportRuntimeFrame(frameNow - _lastLyricsRafRawTs);
+  }
+  _lastLyricsRafRawTs = frameNow;
+
   const perf = getLyricsPerfConfig();
   const targetFps = onLyrics ? perf.syncFps : (inSystemPip ? Math.min(30, perf.syncFps) : perf.waveformFps);
-  const minFrameMs = targetFps >= 60 ? 0 : (1000 / targetFps) * 0.9;
-  const frameNow = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const minFrameMs = targetFps >= 60 ? 15.2 : (1000 / targetFps) * 0.92;
   if (minFrameMs > 0 && lastPlaybackSyncTickTs && (frameNow - lastPlaybackSyncTickTs) < minFrameMs) {
     playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
     return;

@@ -368,6 +368,9 @@ function setTab(name, el) {
   } else if (isPlayer) {
     if (typeof syncActiveWaveformProgress === 'function') syncActiveWaveformProgress();
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
+  } else if (name === 'folders' && window._libNeedsPlayingHighlightSync && typeof updateLibraryNowPlayingState === 'function') {
+    window._libNeedsPlayingHighlightSync = false;
+    updateLibraryNowPlayingState();
   } else if (name === 'settings' && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
   } else if (name === 'youtube' && typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.onTabActivated === 'function') {
@@ -393,6 +396,9 @@ function updateMiniPlayerVisibility() {
   document.body.classList.toggle('has-mini-player', showMini);
 }
 
+let _dynamicThemeCanvas = null;
+let _dynamicThemeCtx = null;
+
 function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   if (!imgEl || !imgEl.src) return;
   const imgSrc = imgEl.src;
@@ -409,10 +415,17 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   img.onload = () => {
     if (activeToken !== playbackToken) return;
     try {
-      const cvs = document.createElement('canvas'), ctx = cvs.getContext('2d');
-      cvs.width = 32; cvs.height = 32;
-      ctx.drawImage(img, 0, 0, 32, 32);
-      const data = ctx.getImageData(0, 0, 32, 32).data;
+      if (!_dynamicThemeCanvas) {
+        _dynamicThemeCanvas = document.createElement('canvas');
+        _dynamicThemeCanvas.width = 24;
+        _dynamicThemeCanvas.height = 24;
+        _dynamicThemeCtx = _dynamicThemeCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      const ctx = _dynamicThemeCtx;
+      if (!ctx) return;
+      ctx.clearRect(0, 0, 24, 24);
+      ctx.drawImage(img, 0, 0, 24, 24);
+      const data = ctx.getImageData(0, 0, 24, 24).data;
       let r = 0, g = 0, b = 0, count = 0;
       let bestSatR = 0, bestSatG = 0, bestSatB = 0, maxSat = -1;
       let secR = 0, secG = 0, secB = 0, secScoreMax = -1;
@@ -684,22 +697,37 @@ function getCurrentUnifiedTrackSnapshot() {
   return null;
 }
 
+let _lastWebViewBroadcastSig = '';
+let _lastWebViewBroadcastPayload = '';
 function broadcastPlaybackToNativeWebView(isPlaying) {
-  const snap = getCurrentUnifiedTrackSnapshot();
-  const payload = JSON.stringify({
-    isPlaying: !!isPlaying,
-    hasTrack: !!snap,
-    source: snap ? snap.source : 'none',
-    title: snap ? snap.title : '',
-    artist: snap ? snap.artist : '',
-    album: snap ? snap.album : '',
-    coverUrl: snap ? (snap.nativeCoverUrl || snap.coverUrl) : '',
-    duration: snap ? snap.duration : 0,
-    position: snap ? snap.position : 0,
-    isFavorite: snap ? snap.isFavorite : false
-  });
-
   const bridge = typeof getAndroidBridge === 'function' ? getAndroidBridge() : null;
+  const hasRn = !!(window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function');
+  const hasIos = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ymsBridge);
+  if (!bridge && !hasRn && !hasIos) return;
+
+  const snap = getCurrentUnifiedTrackSnapshot();
+  const sig = snap
+    ? `${isPlaying ? 1 : 0}|${snap.key}|${Math.floor(snap.position)}|${Math.floor(snap.duration)}|${snap.isFavorite ? 1 : 0}|${snap.artworkSig || ''}`
+    : `${isPlaying ? 1 : 0}|none`;
+
+  let payload = _lastWebViewBroadcastPayload;
+  if (sig !== _lastWebViewBroadcastSig || !payload) {
+    _lastWebViewBroadcastSig = sig;
+    payload = JSON.stringify({
+      isPlaying: !!isPlaying,
+      hasTrack: !!snap,
+      source: snap ? snap.source : 'none',
+      title: snap ? snap.title : '',
+      artist: snap ? snap.artist : '',
+      album: snap ? snap.album : '',
+      coverUrl: snap ? (snap.nativeCoverUrl || snap.coverUrl) : '',
+      duration: snap ? snap.duration : 0,
+      position: snap ? snap.position : 0,
+      isFavorite: snap ? snap.isFavorite : false
+    });
+    _lastWebViewBroadcastPayload = payload;
+  }
+
   if (bridge) {
     try {
       if (typeof bridge.onPlaybackStateChanged === 'function') bridge.onPlaybackStateChanged(payload);
@@ -707,11 +735,8 @@ function broadcastPlaybackToNativeWebView(isPlaying) {
     } catch (e) {}
   }
   try {
-    if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
-      window.ReactNativeWebView.postMessage(payload);
-    } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ymsBridge) {
-      window.webkit.messageHandlers.ymsBridge.postMessage(payload);
-    }
+    if (hasRn) window.ReactNativeWebView.postMessage(payload);
+    else if (hasIos) window.webkit.messageHandlers.ymsBridge.postMessage(payload);
   } catch (e) {}
 }
 
@@ -841,6 +866,7 @@ function registerMediaSessionHandlers() {
 }
 
 let playbackUIHooksInstalled = false;
+let _mediaSessionTimer = null;
 function registerPlaybackUIHooks() {
   if (playbackUIHooksInstalled) return;
   playbackUIHooksInstalled = true;
@@ -855,13 +881,14 @@ function registerPlaybackUIHooks() {
     window.syncPlaybackUI.__ymsWebViewHooked = true;
   }
 
-  setInterval(() => {
-    if (isAppPlayingNow() && wvMediaSessionEnabled) {
-      const now = Date.now();
-      if (now - lastMediaSessionPosUpdate >= 1000) {
-        lastMediaSessionPosUpdate = now;
-        syncWebViewMediaSession(true, false);
-      }
+  if (_mediaSessionTimer) clearInterval(_mediaSessionTimer);
+  _mediaSessionTimer = setInterval(() => {
+    if (!wvMediaSessionEnabled || !isAppPlayingNow()) return;
+    if (document.hidden && !isCapacitorAndroidMediaActive() && !document.body.classList.contains('yms-in-pip')) return;
+    const now = Date.now();
+    if (now - lastMediaSessionPosUpdate >= 950) {
+      lastMediaSessionPosUpdate = now;
+      syncWebViewMediaSession(true, false);
     }
   }, 1000);
 }
@@ -1117,8 +1144,36 @@ window.onBackPressed = window.androidGoBack = function() {
 };
 
 /* --------------------------------------------------------------------------
-   UP NEXT / CURRENT QUEUE DRAWER
+   UP NEXT / CURRENT QUEUE DRAWER (O(1) Indexed Lookup)
    -------------------------------------------------------------------------- */
+let _allSongsLookupCache = new Map();
+let _allSongsLookupLen = -1;
+let _allSongsLookupFirstKey = '';
+let _allSongsLookupLastKey = '';
+
+function getLocalSongsLookupMap() {
+  const list = Array.isArray(allSongs) ? allSongs : [];
+  const len = list.length;
+  const firstK = len > 0 && list[0] ? (list[0].key || list[0].fileName || '') : '';
+  const lastK = len > 0 && list[len - 1] ? (list[len - 1].key || list[len - 1].fileName || '') : '';
+  if (len !== _allSongsLookupLen || firstK !== _allSongsLookupFirstKey || lastK !== _allSongsLookupLastKey || window._ymsSongLookupDirty) {
+    const map = new Map();
+    for (let i = 0; i < len; i++) {
+      const s = list[i];
+      if (!s) continue;
+      if (s.key) map.set(s.key, s);
+      if (s.fileName && !map.has(s.fileName)) map.set(s.fileName, s);
+    }
+    _allSongsLookupCache = map;
+    _allSongsLookupLen = len;
+    _allSongsLookupFirstKey = firstK;
+    _allSongsLookupLastKey = lastK;
+    window._ymsSongLookupDirty = false;
+  }
+  return _allSongsLookupCache;
+}
+window.getLocalSongsLookupMap = getLocalSongsLookupMap;
+
 function getResolvedActiveQueueList() {
   const qState = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.getQueueState)
     ? UnifiedPlaybackController.getQueueState()
@@ -1126,29 +1181,29 @@ function getResolvedActiveQueueList() {
 
   if (qState.items && qState.items.length > 0) {
     const isYtPl = !!(qState.playlistId && String(qState.playlistId).startsWith('ytpl:'));
-    return {
-      mode: isYtPl ? 'yt_playlist' : (qState.playlistId ? 'playlist' : qState.source),
-      playlistId: qState.playlistId,
-      playlistTitle: qState.playlistTitle || '',
-      activeIdx: qState.index,
-      items: qState.items.map((it) => {
-        if (it.source === 'youtube' || (!it.source && it.videoId)) {
-          const vid = typeof extractYouTubeVideoId === 'function' ? extractYouTubeVideoId(it.videoId || '') : (it.videoId || '');
-          return {
-            source: 'youtube',
-            videoId: vid || it.videoId || '',
-            title: it.title || 'YouTube Track',
-            artist: it.channelTitle || it.artist || 'YouTube Music',
-            coverUrl: it.thumbnail || (vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : defaultSvgCover),
-            duration: it.duration || 0,
-            unplayable: !!(it.unavailable || it.embeddable === false || !vid),
-            raw: it
-          };
-        }
-        const localMatch = allSongs.find(s => s.key === it.key || s.fileName === it.fileName);
-        return {
+    const songLookup = getLocalSongsLookupMap();
+    const qLen = qState.items.length;
+    const mapped = new Array(qLen);
+    for (let i = 0; i < qLen; i++) {
+      const it = qState.items[i];
+      if (it.source === 'youtube' || (!it.source && it.videoId)) {
+        const vid = typeof extractYouTubeVideoId === 'function' ? extractYouTubeVideoId(it.videoId || '') : (it.videoId || '');
+        mapped[i] = {
+          source: 'youtube',
+          videoId: vid || it.videoId || '',
+          title: it.title || 'YouTube Track',
+          artist: it.channelTitle || it.artist || 'YouTube Music',
+          coverUrl: it.thumbnail || (vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : defaultSvgCover),
+          duration: it.duration || 0,
+          unplayable: !!(it.unavailable || it.embeddable === false || !vid),
+          raw: it
+        };
+      } else {
+        const localMatch = (it.key ? songLookup.get(it.key) : null) || (it.fileName ? songLookup.get(it.fileName) : null);
+        mapped[i] = {
           source: 'local',
           key: it.key || it.fileName,
+          songRef: localMatch || null,
           title: (localMatch && localMatch.title) || it.title || 'Local Track',
           artist: (localMatch && localMatch.artist) || it.artist || 'Nghệ sĩ chưa biết',
           coverUrl: (localMatch && localMatch.coverUrl) || defaultSvgCover,
@@ -1156,26 +1211,26 @@ function getResolvedActiveQueueList() {
           unplayable: !!(localMatch && localMatch.missing),
           raw: it
         };
-      })
+      }
+    }
+    return {
+      mode: isYtPl ? 'yt_playlist' : (qState.playlistId ? 'playlist' : qState.source),
+      playlistId: qState.playlistId,
+      playlistTitle: qState.playlistTitle || '',
+      activeIdx: qState.index,
+      items: mapped
     };
   }
 
+  const len = allSongs.length;
   return {
     mode: 'local_library',
     playlistId: null,
     playlistTitle: '',
     activeIdx: curIndex,
-    items: allSongs.map((s) => ({
-      source: 'local',
-      key: s.key,
-      songId: s.id,
-      title: s.title,
-      artist: s.artist,
-      coverUrl: s.coverUrl || defaultSvgCover,
-      duration: s.duration || 0,
-      unplayable: !!s.missing,
-      raw: s
-    }))
+    totalCount: len,
+    isDirectLocal: true,
+    items: null
   };
 }
 
@@ -1186,85 +1241,120 @@ function openQueueDrawer() {
   document.getElementById('queue-sheet')?.classList.add('active');
 }
 
+let _lastRenderedQueueState = null;
 function renderQueueDrawer(showAll = false) {
   const listEl = document.getElementById('queue-list-container');
   const subEl = document.getElementById('queue-sheet-sub');
   if (!listEl) return;
 
   const q = getResolvedActiveQueueList();
+  const totalItems = q.isDirectLocal ? q.totalCount : (q.items ? q.items.length : 0);
+
+  const QUEUE_WINDOW_MAX = 140;
+  const useWindow = !showAll && totalItems > QUEUE_WINDOW_MAX;
+  const startOffset = useWindow ? Math.max(0, Math.min(totalItems - QUEUE_WINDOW_MAX, (q.activeIdx >= 0 ? q.activeIdx - 32 : 0))) : 0;
+  const endOffset = useWindow ? Math.min(totalItems, startOffset + QUEUE_WINDOW_MAX) : totalItems;
+
+  if (q.isDirectLocal) {
+    q.items = allSongs;
+  }
+  _lastRenderedQueueState = q;
+
   const modeLabel = q.mode === 'yt_playlist'
     ? (q.playlistTitle ? `Playlist YouTube: ${q.playlistTitle}` : 'Playlist YouTube')
     : (q.mode === 'playlist'
       ? (q.playlistTitle ? `Playlist: ${q.playlistTitle}` : 'Playlist YMS')
       : (q.mode === 'youtube' ? 'Hàng đợi YouTube Music' : (q.playlistTitle || 'Thư viện nhạc trên máy')));
-  if (subEl) subEl.innerText = `${modeLabel} • ${q.items.length} bài hát`;
+  if (subEl) subEl.innerText = `${modeLabel} • ${totalItems} bài hát`;
 
-  if (!q.items.length) {
+  if (!totalItems) {
     listEl.innerHTML = '<div style="text-align:center; padding:24px; color:var(--outline); font-size:13px;">Chưa có bài hát nào trong hàng đợi.</div>';
     return;
   }
 
-  const QUEUE_WINDOW_MAX = 200;
-  const totalItems = q.items.length;
-  const useWindow = !showAll && totalItems > QUEUE_WINDOW_MAX;
-  const startOffset = useWindow ? Math.max(0, Math.min(totalItems - QUEUE_WINDOW_MAX, (q.activeIdx >= 0 ? q.activeIdx - 40 : 0))) : 0;
-  const endOffset = useWindow ? Math.min(totalItems, startOffset + QUEUE_WINDOW_MAX) : totalItems;
-
-  const frag = document.createDocumentFragment();
-  for (let idx = startOffset; idx < endOffset; idx++) {
-    const item = q.items[idx];
-    const isCurrent = (idx === q.activeIdx);
-    const row = document.createElement('div');
-    row.className = `queue-item-row ${isCurrent ? 'active' : ''}${item.unplayable ? ' is-unplayable' : ''}`;
-    if (item.unplayable) row.style.opacity = '0.55';
-    const badge = item.source === 'youtube'
-      ? '<span class="source-badge yt">YT</span>'
-      : '<span class="source-badge local">LOCAL</span>';
-    const durText = item.duration > 0 ? ` • ${fmtTime(item.duration)}` : '';
-
-    row.innerHTML = `
-      <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-        <span style="width:22px; text-align:center; font-size:11px; font-weight:800; color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? '▶' : (idx + 1)}</span>
-        <img src="${escapeHtml(item.coverUrl || defaultSvgCover)}" loading="lazy" onerror="this.onerror=null;this.src='${defaultSvgCover}'" style="width:38px; height:38px; border-radius:9px; object-fit:cover; background:#000; flex-shrink:0;" alt="">
-        <div style="min-width:0; flex:1;">
-          <div style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:${isCurrent ? 'var(--primary)' : 'var(--on-surface)'};">${escapeHtml(item.title)}</div>
-          <div style="font-size:11px; color:var(--outline); display:flex; align-items:center; gap:5px; margin-top:2px;">
-            ${badge}
-            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.artist)}${durText}</span>
-          </div>
-        </div>
-      </div>
-    `;
-    if (item.source === 'local' && typeof bindSongCoverImg === 'function') {
-      const rowImg = row.querySelector('img');
-      const localMatch = allSongs.find(s => s && (s.key === item.key || s.fileName === item.key));
-      if (rowImg && localMatch) bindSongCoverImg(rowImg, localMatch);
-    }
-    row.onclick = async () => {
+  if (listEl.dataset.queueDelegated !== '1') {
+    listEl.dataset.queueDelegated = '1';
+    listEl.addEventListener('click', async (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest('[data-queue-show-all]')) {
+        renderQueueDrawer(true);
+        return;
+      }
+      const row = ev.target && ev.target.closest ? ev.target.closest('.queue-item-row[data-q-idx]') : null;
+      if (!row || !_lastRenderedQueueState) return;
+      const idx = Number(row.dataset.qIdx);
+      const qStateNow = _lastRenderedQueueState;
+      const item = qStateNow.items[idx];
+      if (!item) return;
       vibrate();
       closeAllOverlays();
-      if (q.mode === 'local_library') {
-        if (typeof playByIndex === 'function') playByIndex(item.songId ?? idx);
+      if (qStateNow.mode === 'local_library') {
+        if (typeof playByIndex === 'function') playByIndex(item.id ?? idx);
       } else if (typeof UnifiedPlaybackController !== 'undefined') {
-        const rawList = q.items.map(x => x.raw);
-        await UnifiedPlaybackController.playUnifiedItem(item.raw, rawList, idx, q.playlistId, q.playlistTitle);
+        const rawList = qStateNow.items.map(x => x.raw);
+        await UnifiedPlaybackController.playUnifiedItem(item.raw, rawList, idx, qStateNow.playlistId, qStateNow.playlistTitle);
       }
-    };
-    frag.appendChild(row);
+    });
+  }
+
+  const songLookup = q.isDirectLocal ? null : getLocalSongsLookupMap();
+  const safeDefaultCover = escapeHtml(defaultSvgCover);
+  const htmlParts = [];
+  const bindList = [];
+
+  for (let idx = startOffset; idx < endOffset; idx++) {
+    const rawOrItem = q.items[idx];
+    const isDirect = q.isDirectLocal;
+    const isCurrent = (idx === q.activeIdx);
+    const title = rawOrItem.title || 'Local Track';
+    const artist = rawOrItem.artist || 'Nghệ sĩ chưa biết';
+    const dur = rawOrItem.duration || 0;
+    const unplayable = isDirect ? !!rawOrItem.missing : !!rawOrItem.unplayable;
+    const source = isDirect ? 'local' : rawOrItem.source;
+    const coverUrl = rawOrItem.coverUrl || defaultSvgCover;
+    const badge = source === 'youtube'
+      ? '<span class="source-badge yt">YT</span>'
+      : '<span class="source-badge local">LOCAL</span>';
+    const durText = dur > 0 ? ` • ${fmtTime(dur)}` : '';
+
+    htmlParts.push(
+      `<div class="queue-item-row ${isCurrent ? 'active' : ''}${unplayable ? ' is-unplayable' : ''}" data-q-idx="${idx}"${unplayable ? ' style="opacity:0.55"' : ''}>` +
+        `<div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">` +
+          `<span style="width:22px; text-align:center; font-size:11px; font-weight:800; color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? '▶' : (idx + 1)}</span>` +
+          `<img src="${escapeHtml(coverUrl)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${safeDefaultCover}'" style="width:38px; height:38px; border-radius:9px; object-fit:cover; background:#000; flex-shrink:0;" alt="">` +
+          `<div style="min-width:0; flex:1;">` +
+            `<div style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:${isCurrent ? 'var(--primary)' : 'var(--on-surface)'};">${escapeHtml(title)}</div>` +
+            `<div style="font-size:11px; color:var(--outline); display:flex; align-items:center; gap:5px; margin-top:2px;">` +
+              `${badge}` +
+              `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(artist)}${durText}</span>` +
+            `</div>` +
+          `</div>` +
+        `</div>` +
+      `</div>`
+    );
+
+    if (source === 'local') {
+      const localMatch = isDirect ? rawOrItem : (rawOrItem.songRef || (songLookup ? songLookup.get(rawOrItem.key) : null));
+      if (localMatch && (localMatch.coverFp || localMatch.uri)) {
+        bindList.push({ pos: idx - startOffset, song: localMatch });
+      }
+    }
   }
 
   if (useWindow && endOffset < totalItems) {
-    const showAllBtn = document.createElement('button');
-    showAllBtn.type = 'button';
-    showAllBtn.className = 'btn-tool';
-    showAllBtn.style.cssText = 'width:100%; padding:10px; margin-top:8px;';
-    showAllBtn.innerText = `Hiển thị toàn bộ hàng đợi (${totalItems} bài)`;
-    showAllBtn.onclick = () => renderQueueDrawer(true);
-    frag.appendChild(showAllBtn);
+    htmlParts.push(`<button type="button" class="btn-tool" data-queue-show-all="1" style="width:100%; padding:10px; margin-top:8px;">Hiển thị toàn bộ hàng đợi (${totalItems} bài)</button>`);
   }
 
-  listEl.innerHTML = '';
-  listEl.appendChild(frag);
+  listEl.innerHTML = htmlParts.join('');
+
+  if (bindList.length && typeof bindSongCoverImg === 'function') {
+    const children = listEl.children;
+    for (let k = 0; k < bindList.length; k++) {
+      const b = bindList[k];
+      const row = children[b.pos];
+      const rowImg = row && row.firstElementChild ? row.firstElementChild.children[1] : null;
+      if (rowImg) bindSongCoverImg(rowImg, b.song);
+    }
+  }
 
   setTimeout(() => {
     const activeRow = listEl.querySelector('.queue-item-row.active');

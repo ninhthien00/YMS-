@@ -1345,14 +1345,29 @@ function getLibDomRef(id) {
   }
   return document.getElementById(id);
 }
+const viCollator = (typeof Intl !== 'undefined' && Intl.Collator)
+  ? new Intl.Collator('vi', { sensitivity: 'base', numeric: true })
+  : null;
+const formatCollator = (typeof Intl !== 'undefined' && Intl.Collator)
+  ? new Intl.Collator('en', { sensitivity: 'base' })
+  : null;
+
+function compareVi(a, b) {
+  return viCollator ? viCollator.compare(a, b) : a.localeCompare(b, 'vi', { sensitivity: 'base' });
+}
+
+function getSongSearchBlob(song) {
+  const sig = `${song.title || ''}\0${song.artist || ''}\0${song.album || ''}\0${song.genre || ''}\0${song.folder || ''}`;
+  if (song._searchSig !== sig) {
+    song._searchSig = sig;
+    song._searchBlob = sig.toLowerCase();
+  }
+  return song._searchBlob;
+}
+
 function songMatchesKeyword(song, kw) {
   if (!kw) return true;
-  if (song.title && song.title.toLowerCase().includes(kw)) return true;
-  if (song.artist && song.artist.toLowerCase().includes(kw)) return true;
-  if (song.album && song.album.toLowerCase().includes(kw)) return true;
-  if (song.genre && song.genre.toLowerCase().includes(kw)) return true;
-  if (song.folder && song.folder.toLowerCase().includes(kw)) return true;
-  return false;
+  return getSongSearchBlob(song).includes(kw);
 }
 
 let activeLibGroupDetail = null;
@@ -1371,7 +1386,7 @@ function getFirstAlphaChar(str) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toUpperCase();
   const ch = cleaned.charAt(0);
-  return /[A-Z]/.test(ch) ? ch : '#';
+  return (ch >= 'A' && ch <= 'Z') ? ch : '#';
 }
 
 function isHiResSong(song) {
@@ -1404,22 +1419,24 @@ function sortSongsByMode(songs, mode = libTrackSortMode) {
   const list = [...songs];
   list.sort((a, b) => {
     if (mode === 'artist') {
-      const cmp = (a.artist || '').localeCompare(b.artist || '', 'vi', { sensitivity: 'base' });
-      return cmp !== 0 ? cmp : (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+      const cmp = compareVi(a.artist || '', b.artist || '');
+      return cmp !== 0 ? cmp : compareVi(a.title || '', b.title || '');
     }
     if (mode === 'album') {
-      const cmp = (a.album || '').localeCompare(b.album || '', 'vi', { sensitivity: 'base' });
+      const cmp = compareVi(a.album || '', b.album || '');
       if (cmp !== 0) return cmp;
       if ((a.trackNo || 0) !== (b.trackNo || 0)) return (a.trackNo || 9999) - (b.trackNo || 9999);
-      return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+      return compareVi(a.title || '', b.title || '');
     }
     if (mode === 'duration') return (b.duration || 0) - (a.duration || 0);
     if (mode === 'format') {
-      const cmp = (a.format || '').localeCompare(b.format || '');
-      return cmp !== 0 ? cmp : (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+      const cmp = formatCollator
+        ? formatCollator.compare(a.format || '', b.format || '')
+        : (a.format || '').localeCompare(b.format || '');
+      return cmp !== 0 ? cmp : compareVi(a.title || '', b.title || '');
     }
     if (mode === 'recent') return (b.addedAt || b.lastModified || 0) - (a.addedAt || a.lastModified || 0);
-    return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+    return compareVi(a.title || '', b.title || '');
   });
   return list;
 }
@@ -1429,7 +1446,7 @@ function sortGroupsByMode(groups, mode = libGroupSortMode) {
   list.sort((a, b) => {
     if (mode === 'count') return b.songs.length - a.songs.length;
     if (mode === 'duration') return b.totalSec - a.totalSec;
-    return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+    return compareVi(a.title || '', b.title || '');
   });
   return list;
 }
@@ -2334,6 +2351,33 @@ function saveMetadataChanges() {
   vibrate();
 }
 
+let _lastHighlightedLibSongId = -1;
+function updateLibraryNowPlayingState() {
+  const box = getLibDomRef('song-list');
+  if (!box) return;
+  const activeId = (typeof curIndex === 'number') ? curIndex : -1;
+  const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused);
+
+  const toggleCardHighlight = (id, on) => {
+    if (id < 0) return;
+    const card = box.querySelector(`.song-card[data-song-id="${id}"]`);
+    if (!card) return;
+    const key = card.dataset.songKey || '';
+    const isSel = selectedLocalSongKeys.has(key);
+    card.style.borderColor = on ? 'var(--primary)' : (isSel ? 'var(--primary)' : 'var(--glass-border)');
+    const titleEl = card.querySelector('.song-card-title');
+    if (titleEl) titleEl.style.color = on ? 'var(--primary)' : '';
+    const eq = card.querySelector('.eq-wave');
+    if (eq) eq.classList.toggle('playing', on && isLocalPlaying);
+  };
+
+  if (_lastHighlightedLibSongId !== activeId && _lastHighlightedLibSongId >= 0) {
+    toggleCardHighlight(_lastHighlightedLibSongId, false);
+  }
+  toggleCardHighlight(activeId, true);
+  _lastHighlightedLibSongId = activeId;
+}
+
 function initLibraryScanner() {
   configureLibraryPickerMode();
   initLibraryDelegatedEvents();
@@ -2342,3 +2386,4 @@ function initLibraryScanner() {
 }
 
 window.initLibraryScanner = initLibraryScanner;
+window.updateLibraryNowPlayingState = updateLibraryNowPlayingState;

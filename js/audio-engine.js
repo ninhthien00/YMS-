@@ -106,23 +106,41 @@ function generateWaveHeights(seedStr) {
   return bars;
 }
 
+let _waveEnterCleanupTimer = null;
 function renderWaveformBars(heights) {
   cachedWaveContainerEl = getCachedAudioEl(cachedWaveContainerEl, 'wave-bars-container');
   const container = cachedWaveContainerEl;
   if (!container) return;
-  const frag = document.createDocumentFragment();
-  cachedWaveBars = [];
   lastActiveWaveIdx = -1;
-  heights.forEach((h, i) => {
-    const bar = document.createElement('div');
-    bar.className = 'wave-bar wave-enter';
-    bar.style.setProperty('--bar-i', i);
-    bar.style.height = `${h}%`;
-    frag.appendChild(bar);
-    cachedWaveBars.push(bar);
-  });
-  container.innerHTML = '';
-  container.appendChild(frag);
+
+  if (cachedWaveBars.length === heights.length && container.children.length === heights.length) {
+    for (let i = 0; i < heights.length; i++) {
+      const bar = cachedWaveBars[i];
+      bar.style.height = `${heights[i]}%`;
+      bar.className = 'wave-bar wave-enter';
+    }
+  } else {
+    const frag = document.createDocumentFragment();
+    cachedWaveBars = [];
+    for (let i = 0; i < heights.length; i++) {
+      const bar = document.createElement('div');
+      bar.className = 'wave-bar wave-enter';
+      bar.style.setProperty('--bar-i', i);
+      bar.style.height = `${heights[i]}%`;
+      frag.appendChild(bar);
+      cachedWaveBars.push(bar);
+    }
+    container.innerHTML = '';
+    container.appendChild(frag);
+  }
+
+  if (_waveEnterCleanupTimer) clearTimeout(_waveEnterCleanupTimer);
+  _waveEnterCleanupTimer = setTimeout(() => {
+    _waveEnterCleanupTimer = null;
+    for (let i = 0; i < cachedWaveBars.length; i++) {
+      cachedWaveBars[i].classList.remove('wave-enter');
+    }
+  }, 560);
 }
 
 function rememberWaveformPeaks(key, heights) {
@@ -134,6 +152,18 @@ function rememberWaveformPeaks(key, heights) {
     if (oldest === undefined) break;
     waveformPeakCache.delete(oldest);
   }
+}
+
+let sharedWaveDecodeCtx = null;
+function getSharedWaveDecodeCtx() {
+  if (sharedWaveDecodeCtx && sharedWaveDecodeCtx.state !== 'closed') return sharedWaveDecodeCtx;
+  if (typeof audioCtx !== 'undefined' && audioCtx && audioCtx.state !== 'closed' && typeof audioCtx.decodeAudioData === 'function') {
+    return audioCtx;
+  }
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  sharedWaveDecodeCtx = new AudioCtx();
+  return sharedWaveDecodeCtx;
 }
 
 async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, peakCacheKey = '') {
@@ -155,14 +185,12 @@ async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, pe
     if (prof && prof.waveformAudioDecode === false) return;
   }
 
-  let tempCtx = null;
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
+    const decodeCtx = getSharedWaveDecodeCtx();
+    if (!decodeCtx) return;
     const arrayBuf = await fileObj.slice(0, Math.min(fileObj.size, 512 * 1024)).arrayBuffer();
     if (targetToken !== playbackToken) return;
-    tempCtx = new AudioCtx();
-    const audioBuf = await tempCtx.decodeAudioData(arrayBuf);
+    const audioBuf = await decodeCtx.decodeAudioData(arrayBuf);
     if (targetToken !== playbackToken) return;
     const rawData = audioBuf.getChannelData(0);
     const blockSize = Math.max(1, Math.floor(rawData.length / WAVE_BAR_COUNT));
@@ -183,12 +211,7 @@ async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, pe
     if (key) rememberWaveformPeaks(key, normalized);
     renderWaveformBars(normalized);
     syncActiveWaveformProgress();
-  } catch (e) {
-  } finally {
-    if (tempCtx && tempCtx.state !== 'closed') {
-      tempCtx.close().catch(() => {});
-    }
-  }
+  } catch (e) {}
 }
 
 function updateWaveformProgress(progressRatio) {
@@ -797,7 +820,16 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
 
   if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, myToken);
   updateFavUI(song.fileName);
-  if (typeof renderLibraryView === 'function') renderLibraryView();
+  if (typeof updateLibraryNowPlayingState === 'function') {
+    if (document.getElementById('tab-folders')?.classList.contains('active')) {
+      updateLibraryNowPlayingState();
+      window._libNeedsPlayingHighlightSync = false;
+    } else {
+      window._libNeedsPlayingHighlightSync = true;
+    }
+  } else if (typeof renderLibraryView === 'function') {
+    renderLibraryView();
+  }
   if (typeof updateMiniPlayerVisibility === 'function') updateMiniPlayerVisibility();
   if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
   if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
