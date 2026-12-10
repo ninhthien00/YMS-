@@ -180,10 +180,11 @@
     .visualizer-canvas {
       position: fixed; bottom: calc(72px + var(--safe-bottom)); left: 0; width: 100%; height: 124px;
       pointer-events: none; z-index: 2; opacity: 0.88; background: transparent;
+      filter: blur(1.4px);
       -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       transform: translate3d(0, 0, 0);
-      contain: strict;
+      will-change: transform;
     }
 
     /* Top Status Bar */
@@ -4558,8 +4559,8 @@
       box-shadow: none !important;
     }
     body.perf-tier-medium .visualizer-canvas {
-      filter: none !important;
-      will-change: auto !important;
+      filter: blur(0.8px);
+      will-change: auto;
     }
     body.perf-tier-medium .art-glow {
       filter: none !important;
