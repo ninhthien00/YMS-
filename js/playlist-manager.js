@@ -7,6 +7,7 @@
    ========================================================================== */
 
 const PLAYLISTS_STORAGE_KEY = 'yms_playlists_v1';
+const FAVORITES_PLAYLIST_ID = '__yms_favorites__';
 var ymsPlaylists = [];
 let pendingTrackForPlaylist = null;
 let pendingBatchTracksForPlaylist = null;
@@ -838,6 +839,124 @@ function setLibFormatFilter(mode) {
   vibrate();
 }
 
+function setLibGenreFilter(genreKey) {
+  libGenreFilter = genreKey || 'all';
+  safeSetStorage('yms_lib_genre_filter', libGenreFilter);
+  if (typeof closeAllOverlays === 'function') closeAllOverlays();
+  if (typeof renderLibraryView === 'function') renderLibraryView();
+  vibrate();
+}
+
+function clearAllLibFilters() {
+  libFormatFilter = 'all';
+  libGenreFilter = 'all';
+  safeSetStorage('yms_lib_format_filter', 'all');
+  safeSetStorage('yms_lib_genre_filter', 'all');
+  if (typeof closeAllOverlays === 'function') closeAllOverlays();
+  if (typeof renderLibraryView === 'function') renderLibraryView();
+  showToast('Đã xóa bộ lọc thư viện');
+  vibrate();
+}
+
+function getFavoritePlaylistSnapshot(kw = '') {
+  const query = String(kw || '').toLowerCase().trim();
+  const songs = Array.isArray(allSongs) ? allSongs : [];
+  const localSongs = [];
+  for (let i = 0; i < songs.length; i++) {
+    const s = songs[i];
+    if (!s || !favorites.has(s.fileName)) continue;
+    localSongs.push(s);
+  }
+
+  let ytFavAll = [];
+  try {
+    const ytFavMap = JSON.parse(safeGetStorage('yms_yt_fav_meta_v1', '{}'));
+    ytFavAll = Object.values(ytFavMap).filter(it => it && it.videoId && favorites.has(`yt:${it.videoId}`));
+  } catch (e) {
+    ytFavAll = [];
+  }
+
+  const allItems = [
+    ...localSongs.map(s => buildUnifiedTrackDescriptorFromLocal(s)),
+    ...ytFavAll.map(it => buildUnifiedTrackDescriptorFromYouTube(it))
+  ];
+
+  let totalSec = 0;
+  for (let i = 0; i < allItems.length; i++) {
+    totalSec += Number(allItems[i].duration || 0);
+  }
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = Math.floor(totalSec % 60);
+  const durLabel = totalSec > 0
+    ? (hrs > 0 ? `${hrs}g ${mins}p` : (mins > 0 ? `${mins} phút` : `${secs} giây`))
+    : '';
+
+  const filteredLocal = query
+    ? localSongs.filter(s => (`${s.title || ''} ${s.artist || ''} ${s.album || ''}`).toLowerCase().includes(query))
+    : localSongs;
+  const filteredYt = query
+    ? ytFavAll.filter(it => (`${it.title || ''} ${it.channelTitle || ''} ${it.artist || ''}`).toLowerCase().includes(query))
+    : ytFavAll;
+
+  return {
+    localSongs,
+    ytItems: ytFavAll,
+    filteredLocal,
+    filteredYt,
+    allItems,
+    totalCount: allItems.length,
+    totalSec,
+    durLabel
+  };
+}
+
+async function playFavoritesPlaylist(forceShuffle = false) {
+  const snap = getFavoritePlaylistSnapshot('');
+  if (!snap.allItems.length) {
+    showToast('Chưa có bài hát yêu thích nào');
+    return;
+  }
+  let startIdx = 0;
+  if (forceShuffle) {
+    if (!isShuffle) {
+      window.isShuffle = true;
+      safeSetStorage('yms_shuffle', 'true');
+      if (typeof btnShuffle !== 'undefined' && btnShuffle) btnShuffle.classList.add('active');
+    }
+    startIdx = Math.floor(Math.random() * snap.allItems.length);
+  } else if (isShuffle) {
+    window.isShuffle = false;
+    safeSetStorage('yms_shuffle', 'false');
+    if (typeof btnShuffle !== 'undefined' && btnShuffle) btnShuffle.classList.remove('active');
+  }
+  await UnifiedPlaybackController.playUnifiedItem(snap.allItems[startIdx], snap.allItems, startIdx, FAVORITES_PLAYLIST_ID, 'Bài hát yêu thích');
+  if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
+  showToast(forceShuffle ? 'Trộn phát Bài hát yêu thích' : 'Đang phát Bài hát yêu thích');
+  vibrate();
+}
+
+function removeTrackFromFavoritesInView(favKey, e) {
+  if (e) e.stopPropagation();
+  if (!favKey) return;
+  favorites.delete(favKey);
+  safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
+  if (favKey.startsWith('yt:')) {
+    try {
+      const vid = favKey.slice(3);
+      const map = JSON.parse(safeGetStorage('yms_yt_fav_meta_v1', '{}'));
+      delete map[vid];
+      safeSetStorage('yms_yt_fav_meta_v1', JSON.stringify(map));
+    } catch (err) {}
+  }
+  if (typeof curIndex !== 'undefined' && curIndex >= 0 && allSongs[curIndex] && allSongs[curIndex].fileName === favKey && typeof updateFavUI === 'function') {
+    updateFavUI(favKey);
+  }
+  if (typeof renderLibraryView === 'function') renderLibraryView();
+  showToast('Đã bỏ khỏi Yêu thích');
+  vibrate();
+}
+
 function setPlaylistListSort(mode) {
   playlistListSortMode = mode;
   safeSetStorage('yms_pl_list_sort', mode);
@@ -901,7 +1020,7 @@ function openLibOptionsSheet(mode = 'tracks') {
       <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(true)">🔀 Trộn tất cả</button>
       <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); togglePlaylistHubMultiSelectMode()">☑ Chọn nhiều Playlist</button>
     </div>`;
-  } else if (mode === 'playlist_detail' && activePlaylistDetailId) {
+  } else if (mode === 'playlist_detail' && activePlaylistDetailId && activePlaylistDetailId !== FAVORITES_PLAYLIST_ID) {
     const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
     if (titleEl) titleEl.innerText = 'Sắp xếp & Tùy chọn Playlist';
     if (subEl) subEl.innerText = pl ? pl.name : 'Playlist';
@@ -925,8 +1044,8 @@ function openLibOptionsSheet(mode = 'tracks') {
     </div>`;
   } else {
     const isGroupMode = (mode === 'groups');
-    if (titleEl) titleEl.innerText = isGroupMode ? 'Sắp xếp & Lọc Thư viện' : 'Sắp xếp & Lọc Bài hát';
-    if (subEl) subEl.innerText = activeLibGroupDetail ? activeLibGroupDetail.title : 'Thư viện nhạc Local Poweramp';
+    if (titleEl) titleEl.innerText = isGroupMode ? 'Sắp xếp & Bộ lọc' : 'Sắp xếp & Bộ lọc';
+    if (subEl) subEl.innerText = activeLibGroupDetail ? activeLibGroupDetail.title : 'Thư viện nhạc Local';
 
     if (isGroupMode) {
       const gSorts = [['alpha', 'Tên A-Z'], ['count', 'Nhiều bài nhất'], ['duration', 'Tổng thời lượng']];
@@ -942,7 +1061,7 @@ function openLibOptionsSheet(mode = 'tracks') {
         </div>`;
       }
     } else {
-      const tSorts = [['alpha', 'Tên A-Z'], ['artist', 'Ca sĩ'], ['album', 'Album / Số bài'], ['duration', 'Thời lượng'], ['format', 'Định dạng'], ['recent', 'Mới thêm']];
+      const tSorts = [['alpha', 'Tên A-Z'], ['artist', 'Nghệ sĩ'], ['album', 'Album / Số bài'], ['duration', 'Thời lượng'], ['format', 'Định dạng'], ['recent', 'Mới thêm']];
       html += `<div class="pa-opt-section-title">Sắp xếp bài hát theo</div><div class="pa-opt-chips">`;
       tSorts.forEach(([k, lbl]) => {
         html += `<button type="button" class="pa-opt-chip ${libTrackSortMode === k ? 'active' : ''}" onclick="setLibTrackSort('${k}')">${lbl}</button>`;
@@ -951,24 +1070,49 @@ function openLibOptionsSheet(mode = 'tracks') {
     }
 
     const filters = [
-      ['all', 'Tất cả định dạng'],
-      ['lossless', 'Lossless / Hi-Res'],
+      ['all', 'Tất cả'],
+      ['flac', 'FLAC'],
       ['mp3', 'MP3'],
-      ['aac', 'AAC / M4A'],
+      ['m4a', 'M4A'],
+      ['wav', 'WAV'],
+      ['aac', 'AAC'],
       ['ogg', 'OGG / Opus'],
-      ['available', 'Chỉ tệp khả dụng']
+      ['wma', 'WMA'],
+      ['lossless', 'Lossless'],
+      ['available', 'Khả dụng']
     ];
-    html += `<div class="pa-opt-section-title">Lọc định dạng &amp; trạng thái</div><div class="pa-opt-chips">`;
+    html += `<div class="pa-opt-section-title">Định dạng</div><div class="pa-opt-chips">`;
     filters.forEach(([k, lbl]) => {
       html += `<button type="button" class="pa-opt-chip ${libFormatFilter === k ? 'active' : ''}" onclick="setLibFormatFilter('${k}')">${lbl}</button>`;
     });
     html += `</div>`;
 
-    const missingCount = allSongs.filter(s => s && s.missing).length;
-    html += `<div class="pa-opt-section-title">Quản lý thư viện</div><div class="pa-opt-chips">
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); rescanLibraryIncremental();">↻ Quét lại thư mục</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); triggerAddMoreMusic();">+ Thêm thư mục / tệp nhạc</button>
-      ${missingCount > 0 ? `<button type="button" class="pa-opt-chip" style="color:#ff8a8a; border-color:rgba(255,92,92,0.4);" onclick="closeAllOverlays(); pruneMissingLibraryTracks();">🗑 Dọn ${missingCount} tệp lỗi</button>` : ''}
+    const genreMap = new Map();
+    const songArr = Array.isArray(allSongs) ? allSongs : [];
+    for (let i = 0; i < songArr.length; i++) {
+      const s = songArr[i];
+      if (!s) continue;
+      const gLabel = String(s.genre || 'Chưa phân loại').trim() || 'Chưa phân loại';
+      const gKey = gLabel.toLowerCase();
+      if (!genreMap.has(gKey)) genreMap.set(gKey, { key: gKey, label: gLabel, count: 0 });
+      genreMap.get(gKey).count++;
+    }
+    const genreList = Array.from(genreMap.values()).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'vi'));
+    if (genreList.length > 0) {
+      html += `<div class="pa-opt-section-title">Thể loại</div><div class="pa-opt-chips">`;
+      html += `<button type="button" class="pa-opt-chip ${libGenreFilter === 'all' ? 'active' : ''}" onclick="setLibGenreFilter('all')">Tất cả thể loại</button>`;
+      genreList.forEach(g => {
+        const isAct = String(libGenreFilter || '').toLowerCase() === g.key;
+        html += `<button type="button" class="pa-opt-chip ${isAct ? 'active' : ''}" data-genre="${escapeHtml(g.key)}" onclick="setLibGenreFilter(this.dataset.genre)">${escapeHtml(g.label)} (${g.count})</button>`;
+      });
+      html += `</div>`;
+    }
+
+    const filterActive = (typeof hasActiveLibFilters === 'function')
+      ? hasActiveLibFilters()
+      : (libFormatFilter !== 'all' || (typeof libGenreFilter !== 'undefined' && libGenreFilter !== 'all'));
+    html += `<div class="pa-opt-footer-actions">
+      <button type="button" class="pa-opt-clear-btn ${filterActive ? 'is-ready' : ''}" onclick="clearAllLibFilters()">✕ Xóa bộ lọc</button>
     </div>`;
   }
 
@@ -1163,7 +1307,7 @@ function getActiveMultiSelectContext() {
   const onLibTab = document.getElementById('tab-folders')?.classList.contains('active');
   if (!onLibTab) return 'none';
   if (currentLibCategory === 'playlists') {
-    if (activePlaylistDetailId && isPlaylistMultiSelectMode) return 'playlist_detail';
+    if (activePlaylistDetailId && activePlaylistDetailId !== FAVORITES_PLAYLIST_ID && isPlaylistMultiSelectMode) return 'playlist_detail';
     if (!activePlaylistDetailId && isPlaylistHubMultiSelectMode) return 'playlist_hub';
     return 'none';
   }
@@ -2018,18 +2162,17 @@ function ensurePlaylistLazyScrollListener() {
 const _origRenderLibraryView = (typeof renderLibraryView === 'function') ? renderLibraryView : null;
 renderLibraryView = function(expandAll = false) {
   updateLibrarySearchPlaceholderForCategory();
+  if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar();
 
   if (currentLibCategory === 'playlists') {
     const box = document.getElementById('song-list');
     const toolbarSlot = document.getElementById('pa-lib-toolbar-slot');
-    const statsBar = document.getElementById('lib-stats-bar');
     if (toolbarSlot) toolbarSlot.innerHTML = '';
-    if (statsBar) statsBar.classList.remove('visible');
     if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility();
     ensurePlaylistLazyScrollListener();
     if (!box) return;
 
-    if (activePlaylistDetailId && !ymsPlaylists.some(p => p.id === activePlaylistDetailId)) {
+    if (activePlaylistDetailId && activePlaylistDetailId !== FAVORITES_PLAYLIST_ID && !ymsPlaylists.some(p => p.id === activePlaylistDetailId)) {
       activePlaylistDetailId = null;
     }
 
@@ -2038,6 +2181,162 @@ renderLibraryView = function(expandAll = false) {
     const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
     const searchOpen = document.getElementById('lib-search-wrap')?.classList.contains('open');
     const lookup = buildPlaylistSongLookup();
+
+    if (activePlaylistDetailId === FAVORITES_PLAYLIST_ID) {
+      const favSnap = getFavoritePlaylistSnapshot(kw);
+      const animCls = lastPlaylistNavDirection === 'open' ? 'pa-view-enter-right' : '';
+      lastPlaylistNavDirection = 'none';
+
+      const wrap = document.createElement('div');
+      wrap.className = `pa-pl-shell${animCls ? ' ' + animCls : ''}`;
+
+      const backBar = document.createElement('div');
+      backBar.className = 'pa-pl-back-bar';
+      backBar.innerHTML = `
+        <button type="button" class="pa-pl-back-btn" onclick="closePlaylistDetailView()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>Playlist</span>
+        </button>
+        <span class="pa-fav-pin-badge">★ Ghim đầu danh sách</span>
+      `;
+      wrap.appendChild(backBar);
+
+      const metaSubParts = [`${favSnap.totalCount} bài hát`];
+      if (favSnap.durLabel) metaSubParts.push(favSnap.durLabel);
+
+      const hero = document.createElement('div');
+      hero.className = 'pa-pl-hero';
+      hero.innerHTML = `
+        <div class="pa-pl-hero-top">
+          <div class="pa-pl-mosaic is-fav-tile pa-pl-hero-art">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </div>
+          <div class="pa-pl-hero-meta">
+            <div class="pa-pl-hero-title">Yêu thích</div>
+            <div class="pa-pl-hero-desc">Tổng hợp các bài hát bạn đã thả tim từ Local &amp; YouTube</div>
+            <div class="pa-pl-hero-sub">${escapeHtml(metaSubParts.join(' · '))}</div>
+          </div>
+        </div>
+        <div class="pa-pl-actions-bar">
+          <div class="pa-pl-primary-cta-group">
+            <button type="button" class="pa-pl-cta-play" onclick="playFavoritesPlaylist(false)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              <span>Phát</span>
+            </button>
+            <button type="button" class="pa-pl-cta-shuffle ${isShuffle && qState.playlistId === FAVORITES_PLAYLIST_ID ? 'active' : ''}" onclick="playFavoritesPlaylist(true)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+              <span>Trộn bài</span>
+            </button>
+          </div>
+          <div class="pa-pl-secondary-icons">
+            <button type="button" class="pa-pl-icon-btn ${repeatMode > 0 ? 'active' : ''}" onclick="cycleRepeatFromPlaylist()" title="Chế độ lặp" aria-label="Chế độ lặp">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>${repeatMode === 2 ? '<circle cx="12" cy="12" r="2.6"/>' : ''}</svg>
+            </button>
+            <button type="button" class="pa-pl-icon-btn ${searchOpen ? 'active' : ''}" onclick="toggleLibrarySearchBar()" title="Tìm trong Yêu thích" aria-label="Tìm trong Yêu thích">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </button>
+          </div>
+        </div>
+      `;
+      wrap.appendChild(hero);
+
+      if (favSnap.totalCount === 0) {
+        const emptyBox = document.createElement('div');
+        emptyBox.className = 'pa-pl-empty-state';
+        emptyBox.innerHTML = `
+          <div class="pa-pl-empty-icon">♥</div>
+          <div class="pa-pl-empty-title">Chưa có bài hát yêu thích</div>
+          <div class="pa-pl-empty-desc">Chạm biểu tượng ♥ ở trình phát hoặc menu bài hát để ghim vào danh sách này.</div>
+        `;
+        wrap.appendChild(emptyBox);
+        box.innerHTML = '';
+        box.appendChild(wrap);
+        updateUnifiedMultiSelectBarUI();
+        return;
+      }
+
+      if (!favSnap.filteredLocal.length && !favSnap.filteredYt.length) {
+        const noMatch = document.createElement('div');
+        noMatch.style.cssText = 'text-align:center; padding:28px 16px; color:var(--outline); font-size:13px;';
+        noMatch.innerText = 'Không tìm thấy bài hát yêu thích phù hợp.';
+        wrap.appendChild(noMatch);
+        box.innerHTML = '';
+        box.appendChild(wrap);
+        updateUnifiedMultiSelectBarUI();
+        return;
+      }
+
+      const trackListEl = document.createElement('div');
+      trackListEl.className = 'pa-pl-track-list';
+
+      favSnap.filteredLocal.forEach((song, idx) => {
+        const isCurrent = (typeof curIndex === 'number' && song.id === curIndex);
+        const durLabel = song.duration > 0 ? ` · ${fmtTime(song.duration)}` : '';
+        const spec = (typeof formatAudioSpecShort === 'function') ? formatAudioSpecShort(song) : (song.format || 'LOCAL');
+        const firstChar = (typeof getFirstAlphaChar === 'function') ? getFirstAlphaChar(song.title) : '#';
+        const row = document.createElement('div');
+        row.className = `pa-pl-track-row${isCurrent ? ' is-playing' : ''}${song.missing ? ' is-missing' : ''}`;
+        row.setAttribute('data-firstchar', firstChar);
+        row.innerHTML = `
+          <span class="pa-pl-track-num">${isCurrent ? `<div class="eq-wave ${isAppPlaying ? 'playing' : ''}" style="display:flex; justify-content:center;"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>` : `${idx + 1}`}</span>
+          <img class="pa-pl-track-thumb" src="${escapeHtml(song.coverUrl || defaultSvgCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <div class="pa-pl-track-meta">
+            <span class="pa-pl-track-title">${escapeHtml(song.title)}</span>
+            <span class="pa-pl-track-sub">${escapeHtml(spec)} · ${escapeHtml(song.artist || 'Nghệ sĩ chưa biết')}${durLabel}</span>
+          </div>
+          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">♥</button>
+          <button type="button" class="pa-pl-track-more" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">⋮</button>
+        `;
+        const imgEl = row.querySelector('.pa-pl-track-thumb');
+        if (imgEl && typeof bindSongCoverImg === 'function') bindSongCoverImg(imgEl, song);
+        const heartBtn = row.querySelector('.pa-fav-heart-btn');
+        if (heartBtn) heartBtn.onclick = (ev) => removeTrackFromFavoritesInView(song.fileName, ev);
+        const moreBtns = row.querySelectorAll('.pa-pl-track-more');
+        if (moreBtns[1]) moreBtns[1].onclick = (ev) => { if (typeof openBottomSheet === 'function') openBottomSheet(song.id, ev); };
+        row.onclick = (ev) => {
+          if (ev.target && ev.target.closest('button')) return;
+          vibrate();
+          const allDescs = favSnap.filteredLocal.map(buildUnifiedTrackDescriptorFromLocal).concat(favSnap.filteredYt.map(buildUnifiedTrackDescriptorFromYouTube));
+          UnifiedPlaybackController.playUnifiedItem(allDescs[idx], allDescs, idx, FAVORITES_PLAYLIST_ID, 'Bài hát yêu thích');
+          if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
+        };
+        trackListEl.appendChild(row);
+      });
+
+      favSnap.filteredYt.forEach((it, yIdx) => {
+        const durLabel = it.duration > 0 ? ` · ${fmtTime(it.duration)}` : '';
+        const rowNum = favSnap.filteredLocal.length + yIdx;
+        const firstChar = (typeof getFirstAlphaChar === 'function') ? getFirstAlphaChar(it.title) : '#';
+        const row = document.createElement('div');
+        row.className = 'pa-pl-track-row';
+        row.setAttribute('data-firstchar', firstChar);
+        row.innerHTML = `
+          <span class="pa-pl-track-num">${rowNum + 1}</span>
+          <img class="pa-pl-track-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <div class="pa-pl-track-meta">
+            <span class="pa-pl-track-title">${escapeHtml(it.title)}</span>
+            <span class="pa-pl-track-sub"><span class="source-badge yt">YT</span> ${escapeHtml(it.channelTitle || it.artist || 'YouTube')}${durLabel}</span>
+          </div>
+          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">♥</button>
+        `;
+        const heartBtn = row.querySelector('.pa-fav-heart-btn');
+        if (heartBtn) heartBtn.onclick = (ev) => removeTrackFromFavoritesInView(`yt:${it.videoId}`, ev);
+        row.onclick = (ev) => {
+          if (ev.target && ev.target.closest('button')) return;
+          vibrate();
+          const allDescs = favSnap.filteredLocal.map(buildUnifiedTrackDescriptorFromLocal).concat(favSnap.filteredYt.map(buildUnifiedTrackDescriptorFromYouTube));
+          UnifiedPlaybackController.playUnifiedItem(allDescs[rowNum], allDescs, rowNum, FAVORITES_PLAYLIST_ID, 'Bài hát yêu thích');
+          if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
+        };
+        trackListEl.appendChild(row);
+      });
+
+      wrap.appendChild(trackListEl);
+      box.innerHTML = '';
+      box.appendChild(wrap);
+      updateUnifiedMultiSelectBarUI();
+      return;
+    }
 
     if (activePlaylistDetailId) {
       const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
@@ -2180,10 +2479,11 @@ renderLibraryView = function(expandAll = false) {
     const hubWrap = document.createElement('div');
     hubWrap.className = `pa-pl-shell${hubAnimCls ? ' ' + hubAnimCls : ''}`;
 
+    const favSnap = getFavoritePlaylistSnapshot('');
     const totalTracksAcross = ymsPlaylists.reduce((acc, p) => acc + (p.items?.length || 0), 0);
     const hubMetaText = ymsPlaylists.length > 0
       ? `${ymsPlaylists.length} playlist · ${totalTracksAcross} bài hát`
-      : 'Chưa có danh sách phát';
+      : `Yêu thích (${favSnap.totalCount} bài) · Chưa có playlist tự tạo`;
 
     const hubHead = document.createElement('div');
     hubHead.className = 'pa-pl-hub-head';
@@ -2209,23 +2509,6 @@ renderLibraryView = function(expandAll = false) {
     `;
     hubWrap.appendChild(hubHead);
 
-    if (!ymsPlaylists.length) {
-      const emptyHero = document.createElement('div');
-      emptyHero.className = 'pa-pl-empty-state';
-      emptyHero.innerHTML = `
-        <div class="pa-pl-empty-icon">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
-        </div>
-        <div class="pa-pl-empty-title">Chưa có playlist nào</div>
-        <div class="pa-pl-empty-desc">Tạo playlist đầu tiên để lưu trữ và phát nhanh nhạc Local hoặc YouTube Music.</div>
-        <button type="button" class="pa-pl-create-btn" style="margin-top:4px;" onclick="openPlaylistEditorModal(null)">+ Tạo playlist đầu tiên</button>
-      `;
-      hubWrap.appendChild(emptyHero);
-      box.innerHTML = '';
-      box.appendChild(hubWrap);
-      return;
-    }
-
     let visiblePlaylists = ymsPlaylists.filter(pl => {
       if (!kw) return true;
       return (`${pl.name} ${pl.description || ''}`).toLowerCase().includes(kw);
@@ -2250,7 +2533,9 @@ renderLibraryView = function(expandAll = false) {
       return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
     });
 
-    if (!visiblePlaylists.length) {
+    const showPinnedFav = !kw || 'yêu thích yeu thich favorites'.includes(kw);
+
+    if (!showPinnedFav && !visiblePlaylists.length) {
       const noRes = document.createElement('div');
       noRes.style.cssText = 'text-align:center; padding:28px 16px; color:var(--outline); font-size:13px;';
       noRes.innerText = 'Không tìm thấy playlist phù hợp.';
@@ -2262,6 +2547,48 @@ renderLibraryView = function(expandAll = false) {
 
     const listContainer = document.createElement('div');
     listContainer.className = `${playlistViewMode === 'grid' ? 'pa-pl-grid' : 'pa-pl-list'}${isPlaylistHubMultiSelectMode ? ' pa-hub-multiselect-active pa-pl-multiselect-active' : ''}`;
+
+    if (showPinnedFav) {
+      const favCard = document.createElement('div');
+      const isPlayingFav = (qState.playlistId === FAVORITES_PLAYLIST_ID);
+      favCard.className = `pa-pl-card is-pinned-fav${isPlayingFav ? ' is-playing-pl' : ''}`;
+      favCard.dataset.plId = FAVORITES_PLAYLIST_ID;
+      favCard.setAttribute('data-firstchar', 'Y');
+      const favMetaParts = [`${favSnap.totalCount} bài`];
+      if (favSnap.durLabel) favMetaParts.push(favSnap.durLabel);
+      if (playlistViewMode !== 'grid') favMetaParts.push('Ghim');
+
+      if (playlistViewMode === 'grid') {
+        favCard.innerHTML = `
+          <div class="pa-pl-mosaic is-fav-tile">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </div>
+          <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:2px;">
+            <div class="pa-pl-info">
+              <div class="pa-pl-name" style="${isPlayingFav ? 'color:var(--primary);' : ''}">Yêu thích</div>
+              <div class="pa-pl-sub-secondary">${escapeHtml(favMetaParts.join(' · '))}</div>
+            </div>
+            <button type="button" class="pa-pl-quick-play" style="width:30px; height:30px; flex-shrink:0;" onclick="event.stopPropagation(); playFavoritesPlaylist(false);" title="Phát Yêu thích" aria-label="Phát Yêu thích">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="margin-left:1px;"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+          </div>
+        `;
+      } else {
+        favCard.innerHTML = `
+          <div class="pa-pl-mosaic is-fav-tile">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </div>
+          <div class="pa-pl-info">
+            <div class="pa-pl-name" style="${isPlayingFav ? 'color:var(--primary);' : ''}">Yêu thích <span class="pa-fav-pin-badge">Ghim</span></div>
+            <div class="pa-pl-sub-secondary">${escapeHtml(`${favSnap.totalCount} bài${favSnap.durLabel ? ' · ' + favSnap.durLabel : ''}`)}</div>
+          </div>
+          <button type="button" class="pa-pl-quick-play" onclick="event.stopPropagation(); playFavoritesPlaylist(false);" title="Phát Yêu thích" aria-label="Phát Yêu thích">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px;"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+        `;
+      }
+      listContainer.appendChild(favCard);
+    }
 
     visiblePlaylists.forEach((pl, idx) => {
       const stats = getPlaylistStats(pl, lookup);
@@ -2312,7 +2639,7 @@ renderLibraryView = function(expandAll = false) {
     listContainer.addEventListener('pointerdown', (ev) => {
       if (ev.target && ev.target.closest('button')) return;
       const card = ev.target && ev.target.closest ? ev.target.closest('.pa-pl-card[data-pl-id]') : null;
-      if (!card) return;
+      if (!card || card.dataset.plId === FAVORITES_PLAYLIST_ID) return;
       clearHubLp();
       hubLpTriggered = false;
       const plId = card.dataset.plId;
@@ -2331,6 +2658,11 @@ renderLibraryView = function(expandAll = false) {
       const card = ev.target && ev.target.closest ? ev.target.closest('.pa-pl-card[data-pl-id]') : null;
       if (!card) return;
       const plId = card.dataset.plId;
+      if (plId === FAVORITES_PLAYLIST_ID) {
+        if (isPlaylistHubMultiSelectMode) exitPlaylistHubMultiSelectMode(true);
+        openPlaylistDetailView(FAVORITES_PLAYLIST_ID);
+        return;
+      }
       if (isPlaylistHubMultiSelectMode) {
         togglePlaylistHubSelection(plId);
         return;
@@ -2339,75 +2671,22 @@ renderLibraryView = function(expandAll = false) {
     });
 
     hubWrap.appendChild(listContainer);
+
+    if (!ymsPlaylists.length) {
+      const emptyHero = document.createElement('div');
+      emptyHero.className = 'pa-pl-empty-state';
+      emptyHero.style.marginTop = '12px';
+      emptyHero.innerHTML = `
+        <div class="pa-pl-empty-title">Chưa có playlist tự tạo</div>
+        <div class="pa-pl-empty-desc">Tạo playlist riêng để lưu trữ và phát nhanh nhạc Local hoặc YouTube Music.</div>
+        <button type="button" class="pa-pl-create-btn" style="margin-top:4px;" onclick="openPlaylistEditorModal(null)">+ Tạo playlist đầu tiên</button>
+      `;
+      hubWrap.appendChild(emptyHero);
+    }
+
     box.innerHTML = '';
     box.appendChild(hubWrap);
     return;
-  }
-
-  if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar();
-
-  const createYtFavBlock = (items) => {
-    const wrap = document.createElement('div');
-    const hdr = document.createElement('div');
-    hdr.className = 'folder-group-title';
-    hdr.innerText = `YouTube Yêu thích (${items.length})`;
-    wrap.appendChild(hdr);
-    items.forEach((it, idx) => {
-      const durLabel = it.duration > 0 ? ` • ${fmtTime(it.duration)}` : '';
-      const card = document.createElement('div');
-      card.className = 'song-card';
-      card.dataset.ytFavIdx = String(idx);
-      card.dataset.firstchar = (typeof getFirstAlphaChar === 'function') ? getFirstAlphaChar(it.title) : '#';
-      card.innerHTML = `
-        <div class="song-card-left">
-          <img class="lib-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" loading="lazy" decoding="async" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
-          <div class="song-info">
-            <span class="song-card-title">${escapeHtml(it.title)}</span>
-            <span class="song-card-sub"><span class="source-badge yt">YT</span><span>${escapeHtml(it.channelTitle || it.artist || 'YouTube')}${durLabel}</span></span>
-          </div>
-        </div>
-      `;
-      wrap.appendChild(card);
-    });
-    wrap.addEventListener('click', (ev) => {
-      const card = ev.target && ev.target.closest ? ev.target.closest('.song-card[data-yt-fav-idx]') : null;
-      if (!card) return;
-      const it = items[Number(card.dataset.ytFavIdx)];
-      if (!it) return;
-      vibrate();
-      UnifiedPlaybackController.playYouTubeTrack(it, null, -1, null);
-      if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-    });
-    return wrap;
-  };
-
-  let cachedYtFavItems = null;
-  let cachedYtFavAllCount = 0;
-  if (currentLibCategory === 'favs') {
-    try {
-      const ytFavMap = JSON.parse(safeGetStorage('yms_yt_fav_meta_v1', '{}'));
-      const kw = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
-      const ytFavAll = Object.values(ytFavMap).filter(it => it && favorites.has(`yt:${it.videoId}`));
-      cachedYtFavAllCount = ytFavAll.length;
-      cachedYtFavItems = kw
-        ? ytFavAll.filter(it => `${it.title || ''} ${it.channelTitle || ''} ${it.artist || ''}`.toLowerCase().includes(kw))
-        : ytFavAll;
-      if (cachedYtFavAllCount > 0 && !allSongs.some(s => favorites.has(s.fileName))) {
-        const box = document.getElementById('song-list');
-        const toolbarSlot = document.getElementById('pa-lib-toolbar-slot');
-        if (toolbarSlot) toolbarSlot.innerHTML = '';
-        if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility();
-        if (box) {
-          box.innerHTML = '';
-          if (cachedYtFavItems.length > 0) {
-            box.appendChild(createYtFavBlock(cachedYtFavItems));
-          } else {
-            box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Không tìm thấy bài hát yêu thích phù hợp.</div>`;
-          }
-        }
-        return;
-      }
-    } catch (e) {}
   }
 
   if (!allSongs.length && currentLibCategory !== 'playlists') {
@@ -2415,7 +2694,7 @@ renderLibraryView = function(expandAll = false) {
     if (toolbarSlot) toolbarSlot.innerHTML = '';
     const box = document.getElementById('song-list');
     if (box) {
-      box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Thêm nhạc</b> để chọn bài hoặc quét thư mục.</div>`;
+      box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Nguồn nhạc</b> để chọn bài hoặc quét thư mục.</div>`;
     }
     if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility();
     return;
@@ -2423,10 +2702,6 @@ renderLibraryView = function(expandAll = false) {
 
   const res = _origRenderLibraryView ? _origRenderLibraryView(expandAll) : undefined;
   updateUnifiedMultiSelectBarUI();
-  if (currentLibCategory === 'favs' && cachedYtFavItems && cachedYtFavItems.length > 0) {
-    const box = document.getElementById('song-list');
-    if (box) box.appendChild(createYtFavBlock(cachedYtFavItems));
-  }
   return res;
 };
 

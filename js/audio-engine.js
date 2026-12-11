@@ -482,6 +482,7 @@ function build10BandEqUI() {
       if (!isDraggingBand) return;
       isDraggingBand = false;
       scheduleEqStorageFlush(true);
+      if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
       if (zone.releasePointerCapture && e.pointerId !== undefined) { try { zone.releasePointerCapture(e.pointerId); } catch (err) {} }
     };
     zone.addEventListener('pointerup', endDrag);
@@ -512,6 +513,12 @@ function applyEqPreset(preset, silent = false) {
     vibrate();
   }
 }
+
+window.setEqEnabled = setEqEnabled;
+window.applyEqPreset = applyEqPreset;
+window.updateEqBand = updateEqBand;
+window.detectMatchingEqPreset = detectMatchingEqPreset;
+window.scheduleEqStorageFlush = scheduleEqStorageFlush;
 
 /* ==========================================
    LOCAL & UNIFIED PLAYBACK STATE SYNC
@@ -715,10 +722,9 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
         }
         return;
       }
-      const banner = document.getElementById('perm-banner');
-      const bannerText = document.getElementById('perm-banner-text');
-      if (bannerText) bannerText.innerText = 'Phiên đọc tệp đã hết hạn — chạm Cho phép để kết nối lại thư mục nhạc';
-      if (banner) banner.classList.add('active');
+      if (typeof setLibraryPermissionWarning === 'function') {
+        setLibraryPermissionWarning(true, 'Phiên đọc tệp đã hết hạn — chạm Cho phép để kết nối lại thư mục nhạc');
+      }
       showToast('Hãy cấp quyền hoặc chọn lại thư mục nhạc để phát trực tiếp');
       if (typeof setTab === 'function') setTab('folders', document.querySelectorAll('.nav-item')[2]);
       return;
@@ -906,6 +912,7 @@ function toggleFavoriteLocal() {
   added ? favorites.add(key) : favorites.delete(key);
   safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
   updateFavUI(key);
+  if (typeof currentLibCategory !== 'undefined' && currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
   showToast(added ? 'Đã thêm vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
 }
 
@@ -1374,7 +1381,7 @@ var UnifiedPlaybackController = (() => {
       safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
       saveYouTubeFavMeta(track, added);
       updateFavUI(key);
-      if (currentLibCategory === 'favs' && typeof renderLibraryView === 'function') renderLibraryView();
+      if (typeof currentLibCategory !== 'undefined' && (currentLibCategory === 'favs' || currentLibCategory === 'playlists') && typeof renderLibraryView === 'function') renderLibraryView();
       if (typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.refreshActiveHighlights === 'function') {
         window.YouTubeLibraryModule.refreshActiveHighlights();
       }
@@ -1570,7 +1577,8 @@ function bindAudioElementEvents() {
       if (!song.duration || Math.abs(song.duration - audio.duration) > 1.5) {
         song.duration = audio.duration;
         persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: null, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
-        if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar();
+        if (typeof markLibraryStatsDirty === 'function') markLibraryStatsDirty();
+        if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar(true);
       }
       if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), false);
     }
@@ -1585,9 +1593,8 @@ function bindAudioElementEvents() {
     let permissionRevoked = false;
     if (song && song.uri && typeof hasCapacitorLocalMusicBridge === 'function' && hasCapacitorLocalMusicBridge()) {
       Promise.resolve(window.YMSNative.hasPersistedMusicAccess()).then(pRes => {
-        if (pRes && !pRes.granted) {
-          const banner = document.getElementById('perm-banner');
-          if (banner) banner.classList.add('active');
+        if (pRes && !pRes.granted && typeof setLibraryPermissionWarning === 'function') {
+          setLibraryPermissionWarning(true);
         }
       }).catch(() => {});
     } else if (song && song.uri && typeof hasNativeMusicBridge === 'function' && hasNativeMusicBridge()) {
@@ -1597,8 +1604,7 @@ function bindAudioElementEvents() {
       }
     }
     if (permissionRevoked) {
-      const banner = document.getElementById('perm-banner');
-      if (banner) banner.classList.add('active');
+      if (typeof setLibraryPermissionWarning === 'function') setLibraryPermissionWarning(true);
       showToast('Quyền truy cập thư mục nhạc đã bị thu hồi — chạm Cho phép để kết nối lại');
       return;
     }

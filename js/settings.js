@@ -1,8 +1,8 @@
 /* ==========================================================================
    YMS Settings Controller & Preference Handlers
-   - 5-Group Settings Hub (Appearance, Lyrics, YouTube Music, Library, System)
+   - 4-Group Settings Hub (Appearance & Audio, Lyrics & Floating, Sources, System)
+   - Progressive Disclosure (EQ, Floating Sub-options, Conditional API Quota, Dev Mode)
    - Live Normalized Search, Bottom Sheet Pickers & Confirm Dialogs
-   - Theme Mode, Sleep Timer, Clear All Data & WebView Diagnostics
    ========================================================================== */
 'use strict';
 
@@ -141,63 +141,97 @@ async function copyWebViewBridgeSpec() {
 }
 
 /* ==========================================================================
-   MODULE: YMS SETTINGS CONTROLLER (5-GROUP HUB, SEARCH, SHEET PICKER, DIALOG)
+   MODULE: YMS SETTINGS CONTROLLER (4-GROUP HUB, SEARCH, PROGRESSIVE DISCLOSURE)
    ========================================================================== */
 var YMSSettings = (() => {
+  const DEV_MODE_STORAGE_KEY = 'yms_dev_mode';
+  const DEV_TAP_WINDOW_MS = 1500;
   let activeGroup = null;
   let currentQuery = '';
+  let versionTapTimestamps = [];
 
   const GROUPS = {
-    appearance: { vi: 'Giao diện', en: 'Appearance' },
-    lyrics: { vi: 'Lyrics', en: 'Lyrics' },
-    youtube: { vi: 'YouTube Music', en: 'YouTube Music' },
-    library: { vi: 'Thư viện', en: 'Library' },
-    system: { vi: 'Hệ thống', en: 'System' }
+    appearance: { vi: 'Giao diện & Âm thanh', en: 'Appearance & Audio' },
+    lyrics: { vi: 'Lời bài hát & Cửa sổ nổi', en: 'Lyrics & Floating Window' },
+    sources: { vi: 'Tài khoản & Nguồn nhạc', en: 'Accounts & Sources' },
+    system: { vi: 'Hệ thống & Sao lưu', en: 'System & Backup' }
   };
 
+  function isDeveloperMode() {
+    return safeGetStorage(DEV_MODE_STORAGE_KEY, 'false') === 'true';
+  }
+
+  function isQuotaExceeded() {
+    try {
+      if (typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getQuotaStatus === 'function') {
+        const qs = YouTubeEngine.getQuotaStatus();
+        return !!(qs && qs.exceeded);
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function isFloatingModeEnabled() {
+    if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.getSettings === 'function') {
+      const st = window.YMSFloatingPiP.getSettings();
+      if (st && typeof st.enabled === 'boolean') return st.enabled;
+    }
+    const chk = document.getElementById('toggle-fpip-enabled');
+    return !!(chk && chk.checked);
+  }
+
+  function isEqFeatureEnabled() {
+    if (typeof eqEnabled === 'boolean') return eqEnabled;
+    const chk = document.getElementById('toggle-eq-enabled');
+    return !!(chk && chk.checked);
+  }
+
   const SETTINGS_INDEX = [
-    { id: 'theme', group: 'appearance', rowId: 'set-row-theme', vi: 'Chủ đề màu (Tối / AMOLED / Sáng)', en: 'Theme Mode (Dark / AMOLED / Light)', sub: 'Giao diện', keywords: 'theme dark amoled light mau sac chu de toi sang' },
+    { id: 'theme', group: 'appearance', rowId: 'set-row-theme', vi: 'Chủ đề màu (Tối / AMOLED / Sáng)', en: 'Theme Mode (Dark / AMOLED / Light)', keywords: 'theme dark amoled light mau sac chu de toi sang' },
     { id: 'dynamic-art', group: 'appearance', rowId: 'set-row-dynamic-art', vi: 'Đổi màu nền theo ảnh bìa', en: 'Dynamic cover backdrop', toggleId: 'toggle-dynamic-art', keywords: 'dynamic art anh bia mau nen phoi mau' },
-    { id: 'layout', group: 'appearance', rowId: 'set-row-layout', vi: 'Kiểu trình phát (Poweramp / Đĩa than)', en: 'Player Layout', sub: 'Trình phát', keywords: 'layout trinh phat poweramp vinyl dia than' },
-    { id: 'cover-size', group: 'appearance', rowId: 'set-row-cover-size', vi: 'Kích thước ảnh cover (Poweramp / Đĩa tròn)', en: 'Cover Art Size (Poweramp / Vinyl)', sub: 'Trình phát', keywords: 'cover size kich thuoc anh bia to nho poweramp vinyl' },
-    { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Cường độ Blur nền', en: 'Backdrop Blur Intensity', sub: 'Hiệu ứng', keywords: 'blur mo nen cuong do hieu ung' },
-    { id: 'viz', group: 'appearance', rowId: 'set-row-viz', vi: 'Hiệu ứng sóng âm', en: 'Visualizer Style', sub: 'Hiệu ứng', keywords: 'visualizer song am liquid bars waveform' },
+    { id: 'layout', group: 'appearance', rowId: 'set-row-layout', vi: 'Kiểu trình phát (Poweramp / Đĩa than)', en: 'Player Layout', keywords: 'layout trinh phat poweramp vinyl dia than' },
+    { id: 'cover-size', group: 'appearance', rowId: 'set-row-cover-size', vi: 'Kích thước ảnh cover', en: 'Cover Art Size', keywords: 'cover size kich thuoc anh bia to nho poweramp vinyl' },
+    { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Cường độ Blur nền', en: 'Backdrop Blur Intensity', keywords: 'blur mo nen cuong do hieu ung' },
+    { id: 'viz', group: 'appearance', rowId: 'set-row-viz', vi: 'Sóng âm & Visualizer', en: 'Visualizer Style', keywords: 'visualizer song am liquid bars waveform' },
     { id: 'eq-enable', group: 'appearance', rowId: 'set-row-eq-toggle', vi: 'Bật Equalizer 10 dải', en: 'Enable 10-Band Equalizer', toggleId: 'toggle-eq-enabled', keywords: 'eq equalizer am thanh bass treble 10 band' },
-    { id: 'eq-preset', group: 'appearance', rowId: 'set-row-eq-preset-picker', vi: 'Preset & Tùy chỉnh Equalizer', en: 'Equalizer Presets & Faders', sub: 'Âm thanh', keywords: 'eq preset flat bass pop rock vocal equalizer 10 dai' },
+    { id: 'eq-preset', group: 'appearance', rowId: 'set-row-eq-preset-picker', vi: 'Preset & Tùy chỉnh Equalizer', en: 'Equalizer Presets & Faders', keywords: 'eq preset flat bass pop rock vocal equalizer 10 dai tuy chinh' },
 
     { id: 'lyric-anim', group: 'lyrics', rowId: 'set-row-lyric-anim', vi: 'Chế độ Spotify Lyric', en: 'Spotify Lyric Mode', toggleId: 'toggle-lyric-anim', keywords: 'spotify lyric animation cuon muot loi nhac' },
+    { id: 'word-sync', group: 'lyrics', rowId: 'set-row-word-sync', vi: 'Đồng bộ từng từ (Word-by-Word)', en: 'Word-by-Word Lyrics Sync', toggleId: 'toggle-word-sync', keywords: 'word by word karaoke tung tu dong bo loi' },
     { id: 'auto-trans', group: 'lyrics', rowId: 'set-row-auto-trans', vi: 'Dịch lời sang tiếng Việt', en: 'Translate lyrics to Vietnamese', toggleId: 'toggle-auto-trans', keywords: 'dich loi tieng viet translate lyrics' },
-    { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', sub: 'Hiển thị lời', keywords: 'co chu font size lyrics' },
-    { id: 'fpip-enabled', group: 'lyrics', rowId: 'set-row-fpip-enabled', vi: 'Floating Mode (Cửa sổ nổi)', en: 'Floating Mode Bubble', toggleId: 'toggle-fpip-enabled', keywords: 'floating bubble cua so noi bong bong overlay' },
-    { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời trên bong bóng', en: 'Show Floating Lyrics', toggleId: 'toggle-fpip-lyrics', keywords: 'floating lyrics bong bong noi' },
-    { id: 'fpip-anim', group: 'lyrics', rowId: 'set-row-fpip-lyric-anim', vi: 'Animation lời nổi', en: 'Floating Lyrics Animation', toggleId: 'toggle-fpip-lyric-anim', keywords: 'floating lyric animation chuyen dong' },
-    { id: 'fpip-style', group: 'lyrics', rowId: 'set-row-fpip-anim-style', vi: 'Kiểu animation & trạng thái mặc định', en: 'Floating Animation & Default State', sub: 'Floating', keywords: 'fade slide highlight bubble expanded' },
-    { id: 'fpip-autosnap', group: 'lyrics', rowId: 'set-row-fpip-autosnap', vi: 'Tự bám cạnh màn hình (Auto Snap)', en: 'Auto Snap Floating Bubble', toggleId: 'toggle-fpip-autosnap', keywords: 'auto snap bam canh bong bong' },
-    { id: 'fpip-restore', group: 'lyrics', rowId: 'set-row-fpip-restore', vi: 'Khôi phục trạng thái phát khi quay lại', en: 'Restore Playback State', toggleId: 'toggle-fpip-restore', keywords: 'restore playback state khoi phuc' },
+    { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics' },
+    { id: 'fpip-enabled', group: 'lyrics', rowId: 'set-row-fpip-enabled', vi: 'Chế độ cửa sổ nổi', en: 'Floating Window Mode', toggleId: 'toggle-fpip-enabled', keywords: 'floating bubble cua so noi bong bong overlay' },
+    { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời bài hát nổi', en: 'Show Floating Lyrics', toggleId: 'toggle-fpip-lyrics', isVisible: isFloatingModeEnabled, keywords: 'floating lyrics bong bong noi' },
+    { id: 'fpip-anim', group: 'lyrics', rowId: 'set-row-fpip-lyric-anim', vi: 'Hiệu ứng lời nổi', en: 'Floating Lyrics Animation', toggleId: 'toggle-fpip-lyric-anim', isVisible: isFloatingModeEnabled, keywords: 'floating lyric animation chuyen dong' },
+    { id: 'fpip-style', group: 'lyrics', rowId: 'set-row-fpip-anim-style', vi: 'Kiểu hiệu ứng chữ nổi', en: 'Floating Text Animation Style', isVisible: isFloatingModeEnabled, keywords: 'mo dan truot dong to sang fade slide highlight' },
+    { id: 'fpip-default-state', group: 'lyrics', rowId: 'set-row-fpip-default-state', vi: 'Trạng thái mặc định cửa sổ nổi', en: 'Floating Default State', isVisible: isFloatingModeEnabled, keywords: 'trang thai mac dinh bong bong mo rong bubble expanded' },
+    { id: 'fpip-autosnap', group: 'lyrics', rowId: 'set-row-fpip-autosnap', vi: 'Tự bám cạnh màn hình', en: 'Auto Snap to Edge', toggleId: 'toggle-fpip-autosnap', isVisible: isFloatingModeEnabled, keywords: 'auto snap bam canh bong bong' },
+    { id: 'fpip-restore', group: 'lyrics', rowId: 'set-row-fpip-restore', vi: 'Khôi phục trạng thái phát', en: 'Restore Playback State', toggleId: 'toggle-fpip-restore', isVisible: isFloatingModeEnabled, keywords: 'restore playback state khoi phuc' },
+    { id: 'sys-pip', group: 'lyrics', rowId: 'set-row-syspip', vi: 'Thu nhỏ cửa sổ (PiP)', en: 'Minimize Window (PiP)', toggleId: 'toggle-fpip-system-pip', keywords: 'pip picture in picture thu nho android' },
 
-    { id: 'yt-account', group: 'youtube', rowId: 'set-row-yt-account', vi: 'Tài khoản Google / YouTube Music', en: 'Google Account / YouTube Music', sub: 'Tài khoản', keywords: 'google oauth account dang nhap dang xuat tai khoan youtube' },
-    { id: 'yt-quota', group: 'youtube', rowId: 'set-row-yt-quota', vi: 'Trạng thái YouTube API & Đồng bộ', en: 'YouTube API Status & Sync', sub: 'Phát nhạc', keywords: 'youtube api quota dong bo sync playlist' },
-    { id: 'yt-cache', group: 'youtube', rowId: 'set-row-yt-clear-cache', vi: 'Xóa bộ nhớ đệm YouTube', en: 'Clear YouTube Cache', sub: 'Bộ nhớ đệm', keywords: 'cache bo nho dem xoa youtube metadata tim kiem' },
-    { id: 'yt-history', group: 'youtube', rowId: 'set-row-yt-clear-history', vi: 'Xóa lịch sử tìm kiếm YouTube', en: 'Clear YouTube Search History', sub: 'Bộ nhớ đệm', keywords: 'lich su tim kiem history youtube clear' },
+    { id: 'yt-account', group: 'sources', rowId: 'set-row-yt-account', vi: 'Tài khoản Google / YouTube Music', en: 'Google Account / YouTube Music', keywords: 'google oauth account dang nhap dang xuat tai khoan youtube' },
+    { id: 'yt-sync', group: 'sources', rowId: 'set-row-yt-sync', vi: 'Đồng bộ thư viện YouTube', en: 'Sync YouTube Library', keywords: 'youtube dong bo sync playlist liked' },
+    { id: 'yt-quota', group: 'sources', rowId: 'set-row-yt-quota', vi: 'Giới hạn YouTube API (Hết quota)', en: 'YouTube API Quota Limit', isVisible: isQuotaExceeded, keywords: 'youtube api quota gioi han thu lai' },
+    { id: 'yt-cache', group: 'sources', rowId: 'set-row-yt-clear-cache', vi: 'Xóa bộ nhớ đệm YouTube', en: 'Clear YouTube Cache', keywords: 'cache bo nho dem xoa youtube metadata tim kiem' },
+    { id: 'yt-history', group: 'sources', rowId: 'set-row-yt-clear-history', vi: 'Xóa lịch sử tìm kiếm YouTube', en: 'Clear YouTube Search History', keywords: 'lich su tim kiem history youtube clear' },
+    { id: 'lib-rescan', group: 'sources', rowId: 'set-row-lib-rescan', vi: 'Quét cập nhật thư viện', en: 'Rescan Music Library', keywords: 'quet nhac rescan thu vien cap nhat' },
+    { id: 'lib-mediastore', group: 'sources', rowId: 'set-row-lib-mediastore', vi: 'Quét MediaStore thiết bị', en: 'Scan Android MediaStore', keywords: 'mediastore bo nho android quet nhac' },
+    { id: 'lib-folder', group: 'sources', rowId: 'set-row-lib-folder', vi: 'Chọn thư mục nhạc (SAF)', en: 'Choose Music Folder', keywords: 'thu muc folder saf chon nhac' },
+    { id: 'lib-files', group: 'sources', rowId: 'set-row-lib-files', vi: 'Thêm tệp nhạc lẻ', en: 'Add Audio Files', keywords: 'tep nhac file mp3 flac wav m4a' },
+    { id: 'lib-storage-perm', group: 'sources', rowId: 'set-row-lib-storage-perm', vi: 'Quyền truy cập bộ nhớ', en: 'Storage Access Permission', keywords: 'quyen bo nho storage permission doc nhac' },
+    { id: 'lib-prune', group: 'sources', rowId: 'set-row-lib-prune', vi: 'Dọn bài hát mất đường dẫn', en: 'Prune Missing Tracks', keywords: 'don dep missing track metadata mat duong dan' },
 
-    { id: 'lib-rescan', group: 'library', rowId: 'set-row-lib-rescan', vi: 'Quét cập nhật thư viện nhạc', en: 'Rescan Music Library', sub: 'Quét nhạc', keywords: 'quet nhac rescan thu vien cap nhat' },
-    { id: 'lib-mediastore', group: 'library', rowId: 'set-row-lib-mediastore', vi: 'Quét MediaStore thiết bị', en: 'Scan Android MediaStore', sub: 'Quét nhạc', keywords: 'mediastore bo nho android quet nhac' },
-    { id: 'lib-folder', group: 'library', rowId: 'set-row-lib-folder', vi: 'Chọn thư mục nhạc (SAF)', en: 'Choose Music Folder', sub: 'Quản lý thư mục', keywords: 'thu muc folder saf chon nhac' },
-    { id: 'lib-files', group: 'library', rowId: 'set-row-lib-files', vi: 'Thêm tệp nhạc lẻ', en: 'Add Audio Files', sub: 'Quản lý thư mục', keywords: 'tep nhac file mp3 flac wav m4a' },
-    { id: 'lib-prune', group: 'library', rowId: 'set-row-lib-prune', vi: 'Dọn bài hát mất đường dẫn', en: 'Prune Missing Tracks', sub: 'Metadata', keywords: 'don dep missing track metadata mat duong dan' },
-    { id: 'lib-reset', group: 'library', rowId: 'set-row-lib-reset', vi: 'Đặt lại thư viện nhạc', en: 'Reset Music Library', sub: 'Metadata', keywords: 'dat lai reset thu vien xoa du lieu' },
-
-    { id: 'language', group: 'system', rowId: 'set-row-language', vi: 'Ngôn ngữ (Tiếng Việt / English)', en: 'Language', sub: 'Chung', keywords: 'ngon ngu language tieng viet english' },
-    { id: 'sleep-timer', group: 'system', rowId: 'set-row-sleep-timer', vi: 'Hẹn giờ tắt nhạc', en: 'Sleep Timer', sub: 'Chung', keywords: 'hen gio sleep timer tat nhac' },
-    { id: 'perf-mode', group: 'system', rowId: 'set-row-perf-mode', vi: 'Hiệu năng thích ứng (Thấp / TB / Cao)', en: 'Adaptive Performance Mode', sub: 'Chung', keywords: 'hieu nang performance fps pin ram low medium high antutu giat lag' },
+    { id: 'language', group: 'system', rowId: 'set-row-language', vi: 'Ngôn ngữ (Tiếng Việt / English)', en: 'Language', keywords: 'ngon ngu language tieng viet english' },
+    { id: 'sleep-timer', group: 'system', rowId: 'set-row-sleep-timer', vi: 'Hẹn giờ tắt nhạc', en: 'Sleep Timer', keywords: 'hen gio sleep timer tat nhac' },
+    { id: 'perf-mode', group: 'system', rowId: 'set-row-perf-mode', vi: 'Hiệu năng thích ứng (Thấp / TB / Cao)', en: 'Adaptive Performance Mode', keywords: 'hieu nang performance fps pin ram low medium high antutu giat lag' },
     { id: 'wv-mediasession', group: 'system', rowId: 'set-row-wv-mediasession', vi: 'Điều khiển màn hình khóa & Thông báo', en: 'Lock Screen & Media Notification', toggleId: 'toggle-wv-mediasession', keywords: 'mediasession thong bao notification man hinh khoa' },
     { id: 'wv-headset', group: 'system', rowId: 'set-row-wv-headset', vi: 'Tạm dừng khi rút tai nghe', en: 'Pause on Headset Disconnect', toggleId: 'toggle-wv-headset', keywords: 'tai nghe bluetooth tam dung pause disconnect' },
     { id: 'wv-wakelock', group: 'system', rowId: 'set-row-wv-wakelock', vi: 'Giữ sáng màn hình khi phát', en: 'Keep Screen On While Playing', toggleId: 'toggle-wv-wakelock', keywords: 'wake lock giu sang man hinh' },
-    { id: 'sys-pip', group: 'system', rowId: 'set-row-syspip', vi: 'Android System PiP', en: 'Android System PiP', toggleId: 'toggle-fpip-system-pip', keywords: 'pip picture in picture thu nho android' },
-    { id: 'sys-perms', group: 'system', rowId: 'fpip-permission-setup', vi: 'Quyền ứng dụng, Overlay & Pin (ColorOS)', en: 'App Permissions, Overlay & Battery', sub: 'Quyền', keywords: 'quyen permission overlay pin battery background coloros oneplus app info' },
-    { id: 'backup', group: 'system', rowId: 'set-row-backup', vi: 'Sao lưu & Khôi phục dữ liệu JSON', en: 'Backup & Restore JSON', sub: 'Dữ liệu', keywords: 'sao luu backup restore json xuat nhap du lieu' },
-    { id: 'clear-all', group: 'system', rowId: 'set-row-clear-all', vi: 'Xóa dữ liệu & Đặt lại ứng dụng', en: 'Clear All Data & Reset', sub: 'Dữ liệu', keywords: 'xoa du lieu dat lai clear reset' },
-    { id: 'wv-bridge', group: 'system', rowId: 'set-row-wv-bridge', vi: 'Trạng thái WebView Bridge & Phiên bản', en: 'WebView Bridge & App Version', sub: 'Hệ thống', keywords: 'webview bridge phien ban version api' }
+    { id: 'sys-perms', group: 'system', rowId: 'fpip-permission-setup', vi: 'Quyền hệ thống, Overlay & Pin (ColorOS)', en: 'System Permissions, Overlay & Battery', keywords: 'quyen permission overlay pin battery background coloros oneplus app info' },
+    { id: 'backup', group: 'system', rowId: 'set-row-backup', vi: 'Sao lưu & Khôi phục JSON', en: 'Backup & Restore JSON', keywords: 'sao luu backup restore json xuat nhap du lieu' },
+    { id: 'clear-all', group: 'system', rowId: 'set-row-clear-all', vi: 'Xóa dữ liệu & Đặt lại ứng dụng', en: 'Clear All Data & Reset', keywords: 'xoa du lieu dat lai clear reset thu vien' },
+    { id: 'app-version', group: 'system', rowId: 'set-row-version', vi: 'Phiên bản ứng dụng', en: 'App Version', keywords: 'phien ban version yms thong tin' },
+    { id: 'wv-bridge', group: 'system', rowId: 'set-row-wv-bridge', vi: 'Developer Mode · WebView Bridge', en: 'Developer Mode · WebView Bridge', isVisible: isDeveloperMode, keywords: 'webview bridge api developer mode debug' }
   ];
 
   function foldText(str) {
@@ -219,11 +253,36 @@ var YMSSettings = (() => {
     return getLang() === 'en' ? g.en : g.vi;
   }
 
+  function setElementProgressiveHidden(el, shouldHide) {
+    if (!el) return;
+    const hide = !!shouldHide;
+    el.classList.toggle('set-progressive-hidden', hide);
+    el.hidden = hide;
+    if (hide) {
+      el.setAttribute('aria-hidden', 'true');
+    } else {
+      el.removeAttribute('aria-hidden');
+    }
+  }
+
+  function syncProgressiveSettingGroups() {
+    const fpipOn = isFloatingModeEnabled();
+    setElementProgressiveHidden(document.getElementById('fpip-sub-group'), !fpipOn);
+
+    const quotaExceeded = isQuotaExceeded();
+    setElementProgressiveHidden(document.getElementById('set-row-yt-quota'), !quotaExceeded);
+
+    const devOn = isDeveloperMode();
+    setElementProgressiveHidden(document.getElementById('set-row-wv-bridge'), !devOn);
+    const devBadge = document.getElementById('set-version-dev-badge');
+    if (devBadge) devBadge.hidden = !devOn;
+  }
+
   function focusSettingRow(rowId) {
     if (!rowId) return;
     setTimeout(() => {
       const row = document.getElementById(rowId);
-      if (!row) return;
+      if (!row || row.hidden || row.classList.contains('set-progressive-hidden')) return;
       try { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
       row.classList.add('set-row-flash');
       setTimeout(() => row.classList.remove('set-row-flash'), 1100);
@@ -247,7 +306,9 @@ var YMSSettings = (() => {
     const tabEl = document.getElementById('tab-settings');
     if (tabEl && !opts.focusRowId) tabEl.scrollTop = 0;
 
-    if (groupId === 'system' && typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.syncSettingsUI === 'function') {
+    if ((groupId === 'lyrics' || groupId === 'system')
+      && typeof window.YMSFloatingPiP !== 'undefined'
+      && typeof window.YMSFloatingPiP.syncSettingsUI === 'function') {
       window.YMSFloatingPiP.syncSettingsUI({ skipNativeAsync: true });
     }
     refreshAll();
@@ -323,6 +384,7 @@ var YMSSettings = (() => {
     const tokens = qFold.split(/\s+/).filter(Boolean);
 
     const matches = SETTINGS_INDEX.filter(item => {
+      if (typeof item.isVisible === 'function' && !item.isVisible()) return false;
       const hay = foldText(`${item.vi} ${item.en} ${getGroupTitle(item.group)} ${item.keywords}`);
       return tokens.every(tok => hay.includes(tok));
     });
@@ -588,6 +650,9 @@ var YMSSettings = (() => {
     const eqChk = document.getElementById('toggle-eq-enabled');
     if (eqChk && typeof eqEnabled === 'boolean') eqChk.checked = !!eqEnabled;
 
+    const wordSyncChk = document.getElementById('toggle-word-sync');
+    if (wordSyncChk && typeof isWordSyncEnabled === 'boolean') wordSyncChk.checked = !!isWordSyncEnabled;
+
     const eqVal = document.getElementById('set-eq-preset-val');
     if (eqVal) {
       const preset = (typeof savedEqPreset === 'string' && savedEqPreset)
@@ -644,6 +709,8 @@ var YMSSettings = (() => {
       const titleEl = document.getElementById('settings-detail-title');
       if (titleEl) titleEl.innerText = getGroupTitle(activeGroup);
     }
+
+    syncProgressiveSettingGroups();
   }
 
   function refreshSummaries() {
@@ -653,19 +720,20 @@ var YMSSettings = (() => {
     const layoutNames = { poweramp: 'Poweramp', 'half-vinyl': lang === 'en' ? 'Half Vinyl' : 'Nửa đĩa', vinyl: lang === 'en' ? 'Vinyl' : 'Đĩa tròn' };
     const appSum = document.getElementById('set-sum-appearance');
     if (appSum) {
-      const eqTag = (typeof eqEnabled === 'boolean' && eqEnabled) ? 'EQ' : (lang === 'en' ? 'EQ Off' : 'Tắt EQ');
+      const eqTag = isEqFeatureEnabled() ? 'EQ' : (lang === 'en' ? 'EQ Off' : 'Tắt EQ');
       appSum.innerText = `${themeNames[theme] || theme} · ${layoutNames[playerLayout] || playerLayout} · ${eqTag}`;
     }
 
     const lrcSum = document.getElementById('set-sum-lyrics');
     if (lrcSum) {
       const modeTxt = (typeof isLyricAnimEnabled === 'boolean' && isLyricAnimEnabled) ? 'Spotify Lyric' : (lang === 'en' ? 'Standard' : 'Lời thường');
-      const fpipState = (typeof YMSFloatingPiP !== 'undefined' && typeof YMSFloatingPiP.getSettings === 'function') ? YMSFloatingPiP.getSettings() : null;
-      const floatTxt = fpipState && fpipState.enabled ? (lang === 'en' ? 'Floating On' : 'Bong bóng bật') : (lang === 'en' ? 'Floating Off' : 'Bong bóng tắt');
+      const floatTxt = isFloatingModeEnabled()
+        ? (lang === 'en' ? 'Floating On' : 'Cửa sổ nổi bật')
+        : (lang === 'en' ? 'Floating Off' : 'Cửa sổ nổi tắt');
       lrcSum.innerText = `${modeTxt} · ${currentFontSize || 20}px · ${floatTxt}`;
     }
 
-    // YouTube group summary & detail rows
+    // Accounts & Music Sources summary + detail rows
     let ytAccConnected = false;
     let ytDisplay = '';
     let ytEmail = '';
@@ -679,14 +747,7 @@ var YMSSettings = (() => {
     const cacheStats = (typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getCacheStats === 'function')
       ? YouTubeEngine.getCacheStats()
       : { searchCount: 0, metaCount: 0, historyCount: 0 };
-    const totalCache = (cacheStats.searchCount || 0) + (cacheStats.metaCount || 0);
 
-    const ytSum = document.getElementById('set-sum-youtube');
-    if (ytSum) {
-      ytSum.innerText = ytAccConnected
-        ? `${ytDisplay || 'Google'} · ${totalCache} cache`
-        : `${lang === 'en' ? 'Not signed in' : 'Chưa đăng nhập'} · ${totalCache} cache`;
-    }
     const ytAccTitle = document.getElementById('set-yt-acc-title');
     const ytAccSub = document.getElementById('set-yt-acc-sub');
     const ytAccBtn = document.getElementById('btn-set-yt-account-action');
@@ -698,14 +759,11 @@ var YMSSettings = (() => {
 
     const ytQuotaSub = document.getElementById('set-yt-quota-sub');
     const ytRetryBtn = document.getElementById('btn-set-yt-retry-quota');
-    if (ytQuotaSub && typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getQuotaStatus === 'function') {
-      const qs = YouTubeEngine.getQuotaStatus();
-      if (qs && qs.exceeded) {
-        ytQuotaSub.innerText = 'API tạm hết quota — đang dùng cache & IFrame player';
+    if (ytQuotaSub) {
+      if (isQuotaExceeded()) {
+        ytQuotaSub.innerText = 'API tạm hết quota — đang dùng cache & trình phát nhúng';
         if (ytRetryBtn) ytRetryBtn.style.display = 'inline-flex';
       } else {
-        const units = qs ? (qs.dailyUnitsUsed || 0) : 0;
-        ytQuotaSub.innerText = `Hoạt động bình thường · ${units} đơn vị API hôm nay`;
         if (ytRetryBtn) ytRetryBtn.style.display = 'none';
       }
     }
@@ -714,23 +772,28 @@ var YMSSettings = (() => {
     const ytHistSub = document.getElementById('set-yt-history-sub');
     if (ytHistSub) ytHistSub.innerText = `${cacheStats.historyCount || 0} từ khóa đã lưu`;
 
-    // Library summary
     const songCount = Array.isArray(allSongs) ? allSongs.length : 0;
-    const folderCount = new Set((allSongs || []).map(s => s && (s.folder || s.folderPath)).filter(Boolean)).size;
-    const libSum = document.getElementById('set-sum-library');
     const libSub = document.getElementById('set-lib-stats-sub');
-    const libText = songCount > 0
-      ? `${songCount} bài hát · ${folderCount || 1} thư mục`
-      : (lang === 'en' ? 'Scan music, folders, metadata' : 'Quét nhạc, quản lý thư mục, metadata');
-    if (libSum) libSum.innerText = libText;
     if (libSub) libSub.innerText = `${songCount} bài hát trong thư viện · Giữ nguyên playlist & metadata`;
+
+    const sourcesSum = document.getElementById('set-sum-sources');
+    if (sourcesSum) {
+      const ytPart = ytAccConnected
+        ? (ytDisplay || 'Google')
+        : (lang === 'en' ? 'Google: Off' : 'Chưa đăng nhập');
+      const libPart = songCount > 0
+        ? (lang === 'en' ? `${songCount} tracks` : `${songCount} bài hát`)
+        : (lang === 'en' ? 'No local tracks' : 'Chưa quét nhạc');
+      sourcesSum.innerText = `${ytPart} · ${libPart}`;
+    }
 
     // System summary
     const sysSum = document.getElementById('set-sum-system');
     if (sysSum) {
       const langLabel = lang === 'en' ? 'English' : 'Tiếng Việt';
       const tierTxt = window.YMSPerf ? window.YMSPerf.getTier().toUpperCase() : 'HIGH';
-      sysSum.innerText = `${langLabel} · ${tierTxt} · v1.0`;
+      const devSuffix = isDeveloperMode() ? ' · Dev' : '';
+      sysSum.innerText = `${langLabel} · ${tierTxt} · v1.0${devSuffix}`;
     }
   }
 
@@ -740,6 +803,44 @@ var YMSSettings = (() => {
     if (currentQuery && currentQuery.trim()) {
       renderSearchResults();
     }
+  }
+
+  function toggleDeveloperMode() {
+    const next = !isDeveloperMode();
+    safeSetStorage(DEV_MODE_STORAGE_KEY, next ? 'true' : 'false');
+    refreshAll();
+    if (typeof showToast === 'function') {
+      showToast(next ? 'Đã bật Chế độ nhà phát triển' : 'Đã tắt Chế độ nhà phát triển');
+    }
+    if (typeof vibrate === 'function') vibrate();
+    if (next && activeGroup === 'system') {
+      focusSettingRow('set-row-wv-bridge');
+    }
+    return next;
+  }
+
+  function bindDeveloperModeTrigger() {
+    const versionRow = document.getElementById('set-row-version');
+    if (!versionRow || versionRow.dataset.devTapBound === '1') return;
+    versionRow.dataset.devTapBound = '1';
+
+    const handleTap = () => {
+      const now = Date.now();
+      versionTapTimestamps = versionTapTimestamps.filter(ts => now - ts <= DEV_TAP_WINDOW_MS);
+      versionTapTimestamps.push(now);
+      if (versionTapTimestamps.length >= 5) {
+        versionTapTimestamps = [];
+        toggleDeveloperMode();
+      }
+    };
+
+    versionRow.addEventListener('click', handleTap);
+    versionRow.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleTap();
+      }
+    });
   }
 
   function handleBack() {
@@ -772,6 +873,9 @@ var YMSSettings = (() => {
     confirmClearYouTubeCache,
     confirmClearYouTubeHistory,
     scanDeviceMediaStore,
+    syncProgressiveSettingGroups,
+    isDeveloperMode,
+    bindDeveloperModeTrigger,
     refreshControlStates,
     refreshSummaries,
     refreshAll,
@@ -781,6 +885,7 @@ var YMSSettings = (() => {
 
 function initSettingsModule() {
   initWebViewSettingsDiagnostics();
+  YMSSettings.bindDeveloperModeTrigger();
   YMSSettings.refreshAll();
 }
 
@@ -793,5 +898,6 @@ window.initWebViewSettingsDiagnostics = initWebViewSettingsDiagnostics;
 window.requestNativeStoragePermissionFromSettings = requestNativeStoragePermissionFromSettings;
 window.openWebViewBridgeSpecModal = openWebViewBridgeSpecModal;
 window.copyWebViewBridgeSpec = copyWebViewBridgeSpec;
+window.syncProgressiveSettingGroups = YMSSettings.syncProgressiveSettingGroups;
 window.YMSSettings = YMSSettings;
 window.initSettingsModule = initSettingsModule;

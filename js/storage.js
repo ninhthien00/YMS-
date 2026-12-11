@@ -115,9 +115,8 @@
           try {
             var pRes = await root.YMSNativeBridge.hasPersistedMusicAccess();
             var hasPerm = !!(pRes && pRes.granted);
-            var banner = document.getElementById('perm-banner');
             if (!hasPerm && root.allSongs.some(function (s) { return s && s.uri; })) {
-              if (banner) banner.classList.add('active');
+              if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
             } else if (hasPerm && typeof root.syncNativeLibrary === 'function') {
               root.syncNativeLibrary(true);
             }
@@ -128,9 +127,8 @@
           if (b && typeof b.hasPersistedAccess === 'function') {
             try { legacyPerm = !!b.hasPersistedAccess(); } catch (err) {}
           }
-          var legacyBanner = document.getElementById('perm-banner');
           if (!legacyPerm && root.allSongs.length > 0) {
-            if (legacyBanner) legacyBanner.classList.add('active');
+            if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
           } else if (typeof root.syncNativeLibrary === 'function') {
             root.syncNativeLibrary(true);
           }
@@ -283,8 +281,7 @@
           try {
             var perm = await root.currentDirHandle.queryPermission({ mode: 'read' });
             if (perm !== 'granted') {
-              var banner = document.getElementById('perm-banner');
-              if (banner) banner.classList.add('active');
+              if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
             }
           } catch (e) {}
         }
@@ -296,10 +293,10 @@
           root.allSongs = records.map(mapPersistedSongRecord);
         } else {
           root.allSongs = [];
-          var permBanner = document.getElementById('perm-banner');
-          if (permBanner) permBanner.classList.remove('active');
+          if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
         }
-        if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar();
+        if (typeof root.markLibraryStatsDirty === 'function') root.markLibraryStatsDirty();
+        if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar(true);
         if (typeof root.updateMissingFilesBanner === 'function') root.updateMissingFilesBanner();
         if (typeof root.renderLibraryView === 'function') root.renderLibraryView();
         if (typeof root.updateMiniPlayerVisibility === 'function') root.updateMiniPlayerVisibility();
@@ -311,8 +308,7 @@
 
   root.reconnectDirectoryPermission = async function () {
     if (typeof root.hasNativeMusicBridge === 'function' && root.hasNativeMusicBridge()) {
-      var banner = document.getElementById('perm-banner');
-      if (banner) banner.classList.remove('active');
+      if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
       if (typeof root.requestNativeSafFolder === 'function' && !root.requestNativeSafFolder()) {
         if (typeof root.syncNativeLibrary === 'function') await root.syncNativeLibrary(false);
       }
@@ -325,8 +321,7 @@
     try {
       var perm = await root.currentDirHandle.requestPermission({ mode: 'read' });
       if (perm === 'granted') {
-        var pb = document.getElementById('perm-banner');
-        if (pb) pb.classList.remove('active');
+        if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
         root.showToast('Đã khôi phục quyền truy cập thư mục');
         if (typeof root.rescanLibraryIncremental === 'function') root.rescanLibraryIncremental();
       }
@@ -412,11 +407,14 @@
   root.updateMissingFilesBanner = function () {
     var banner = document.getElementById('missing-files-banner');
     var txt = document.getElementById('missing-files-banner-text');
-    if (!banner) return;
     var missingCount = root.allSongs.filter(function (s) { return s && s.missing; }).length;
-    banner.classList.toggle('active', missingCount > 0);
     if (txt && missingCount > 0) {
       txt.innerText = 'Phát hiện ' + missingCount + ' bài hát bị mất đường dẫn hoặc đã bị xóa khỏi thiết bị';
+    }
+    if (typeof root.updateLibraryStatusBanner === 'function') {
+      root.updateLibraryStatusBanner();
+    } else if (banner) {
+      banner.classList.toggle('active', missingCount > 0);
     }
   };
 
@@ -442,8 +440,9 @@
     }
 
     root.deleteSongMetaKeys(Array.from(keySet));
+    if (typeof root.markLibraryStatsDirty === 'function') root.markLibraryStatsDirty();
     root.updateMissingFilesBanner();
-    if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar();
+    if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar(true);
     if (typeof root.updateMiniPlayerVisibility === 'function') root.updateMiniPlayerVisibility();
     if (typeof root.renderLibraryView === 'function') root.renderLibraryView();
     return removedCount;
@@ -955,6 +954,8 @@
         if (typeof s.wvWakeLock === 'boolean' && typeof root.setWebViewWakeLockEnabled === 'function') root.setWebViewWakeLockEnabled(s.wvWakeLock);
       }
 
+      if (typeof root.markLibraryStatsDirty === 'function') root.markLibraryStatsDirty();
+      if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar(true);
       if (typeof root.renderLibraryView === 'function') root.renderLibraryView();
       if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshAll === 'function') root.YMSSettings.refreshAll();
       if (typeof root.YouTubeLibraryModule !== 'undefined' && typeof root.YouTubeLibraryModule.refreshActiveHighlights === 'function') {

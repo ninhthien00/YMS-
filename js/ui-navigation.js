@@ -58,7 +58,7 @@ function initBottomSheetSwipe() {
     sheet.addEventListener('touchstart', e => {
       if (!sheet.classList.contains('active')) return;
       if (e.target && e.target.closest('input, textarea, select')) return;
-      const scroller = sheet.querySelector('.pa-pl-sheet-scroll, .pa-batch-list, #lib-options-body, .queue-list-scroll, #yms-settings-sheet-body') || sheet;
+      const scroller = sheet.querySelector('.pa-pl-sheet-scroll, .pa-batch-list, #lib-options-body, .queue-list-scroll, #yms-settings-sheet-body, .yt-account-sheet-scroll') || sheet;
       if ((scroller.scrollTop || 0) > 2 && !(e.target && e.target.closest('.sheet-drag-handle'))) return;
       startY = e.touches[0].clientY; currY = 0; dragging = true;
     }, { passive: true });
@@ -239,8 +239,44 @@ function initVisualViewportKeyboardListener() {
 }
 
 let overlayHistoryCount = 0;
+let pendingProgrammaticPopCount = 0;
+let pendingOverlayHistoryTimer = null;
+
+function hasAnyActiveOverlayDom() {
+  return !!document.querySelector('.bottom-sheet.active, .modal-dialog.active');
+}
+
+function scheduleOverlayHistorySync() {
+  if (pendingOverlayHistoryTimer) {
+    clearTimeout(pendingOverlayHistoryTimer);
+    pendingOverlayHistoryTimer = null;
+  }
+  pendingOverlayHistoryTimer = setTimeout(() => {
+    pendingOverlayHistoryTimer = null;
+    if (!hasAnyActiveOverlayDom() && overlayHistoryCount > 0) {
+      overlayHistoryCount = 0;
+      pendingProgrammaticPopCount++;
+      try { history.back(); } catch (e) { pendingProgrammaticPopCount = Math.max(0, pendingProgrammaticPopCount - 1); }
+      setTimeout(() => {
+        if (pendingProgrammaticPopCount > 0) pendingProgrammaticPopCount--;
+      }, 320);
+    }
+  }, 0);
+}
+
 function pushOverlayState(tag) {
-  try { history.pushState({ ymsOverlay: tag }, ''); overlayHistoryCount++; } catch (e) {}
+  if (pendingOverlayHistoryTimer) {
+    clearTimeout(pendingOverlayHistoryTimer);
+    pendingOverlayHistoryTimer = null;
+  }
+  try {
+    if (overlayHistoryCount > 0) {
+      history.replaceState({ ymsOverlay: tag }, '');
+    } else {
+      history.pushState({ ymsOverlay: tag }, '');
+      overlayHistoryCount = 1;
+    }
+  } catch (e) {}
 }
 
 function checkTitleMarquee(titleText) {
@@ -267,6 +303,7 @@ function checkTitleMarquee(titleText) {
 }
 
 const TAB_ORDER = ['player', 'lyrics', 'folders', 'youtube', 'settings'];
+const tabHistory = [];
 let _cachedTabContents = null;
 let _cachedNavItems = null;
 let _cachedAppContainerEl = null;
@@ -307,7 +344,7 @@ function applyCachedDynamicPalette(pal) {
   }
 }
 
-function setTab(name, el) {
+function setTab(name, el, opts = {}) {
   const targetTab = document.getElementById('tab-' + name);
   if (targetTab && targetTab.classList.contains('active')) return;
 
@@ -320,6 +357,15 @@ function setTab(name, el) {
   const slideDirClass = (prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx)
     ? (nextIdx > prevIdx ? 'slide-from-right' : 'slide-from-left')
     : '';
+
+  if (!opts.isBackNav && prevName && prevName !== name && TAB_ORDER.includes(prevName)) {
+    if (name === 'player') {
+      tabHistory.length = 0;
+    } else if (tabHistory[tabHistory.length - 1] !== prevName) {
+      tabHistory.push(prevName);
+      if (tabHistory.length > 8) tabHistory.shift();
+    }
+  }
 
   if (!el) {
     el = document.querySelector(`.nav-item[data-tab="${name}"]`) ||
@@ -340,6 +386,7 @@ function setTab(name, el) {
 
   const isPlayer = (name === 'player');
   document.body.classList.toggle('on-player-tab', isPlayer);
+  document.body.classList.toggle('on-youtube-tab', name === 'youtube');
   if (isPlayer) {
     if (typeof updateYouTubeDockGeometry === 'function') {
       updateYouTubeDockGeometry();
@@ -490,6 +537,7 @@ function openBottomSheet(songIdx, e) {
   if (e) e.stopPropagation();
   const s = allSongs[songIdx];
   if (!s) return;
+  closeAllOverlays();
   window.selectedSheetSongIdx = songIdx;
   const titleEl = document.getElementById('sheet-song-title');
   if (titleEl) titleEl.innerText = s.title;
@@ -505,40 +553,55 @@ function openBottomSheet(songIdx, e) {
   vibrate();
 }
 
+const YMS_OVERLAY_IDS = [
+  'sheet-backdrop',
+  'bottom-sheet',
+  'metadata-modal',
+  'file-info-modal',
+  'queue-sheet',
+  'yms-settings-sheet',
+  'yms-confirm-modal',
+  'webview-bridge-modal',
+  'coloros-pip-guide-modal',
+  'fpip-overlay-permission-modal',
+  'playlist-picker-modal',
+  'playlist-context-sheet',
+  'playlist-editor-modal',
+  'playlist-batch-add-modal',
+  'yt-account-sheet',
+  'yt-playlist-add-modal',
+  'lib-options-sheet',
+  'pl-track-context-sheet'
+];
+
 function closeAllOverlays(fromPopState = false) {
   const fpipModalEl = document.getElementById('fpip-overlay-permission-modal');
   const wasFpipModalActive = !!(fpipModalEl && fpipModalEl.classList.contains('active'));
 
-  [
-    'sheet-backdrop',
-    'bottom-sheet',
-    'metadata-modal',
-    'file-info-modal',
-    'queue-sheet',
-    'yms-settings-sheet',
-    'yms-confirm-modal',
-    'webview-bridge-modal',
-    'coloros-pip-guide-modal',
-    'fpip-overlay-permission-modal',
-    'playlist-picker-modal',
-    'playlist-context-sheet',
-    'playlist-editor-modal',
-    'playlist-batch-add-modal',
-    'yt-playlist-add-modal',
-    'lib-options-sheet',
-    'pl-track-context-sheet'
-  ].forEach(id => {
+  YMS_OVERLAY_IDS.forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.remove('active');
+    if (el) {
+      el.classList.remove('active');
+      if (el.classList.contains('bottom-sheet')) el.style.transform = '';
+    }
+  });
+  document.querySelectorAll('.bottom-sheet.active, .modal-dialog.active').forEach(el => {
+    el.classList.remove('active');
+    if (el.classList.contains('bottom-sheet')) el.style.transform = '';
   });
 
   if (wasFpipModalActive && typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.handleOverlayModalDismissed === 'function') {
     window.YMSFloatingPiP.handleOverlayModalDismissed();
   }
 
-  if (!fromPopState && overlayHistoryCount > 0) {
-    overlayHistoryCount--;
-    try { history.back(); } catch (e) {}
+  if (fromPopState) {
+    overlayHistoryCount = 0;
+    if (pendingOverlayHistoryTimer) {
+      clearTimeout(pendingOverlayHistoryTimer);
+      pendingOverlayHistoryTimer = null;
+    }
+  } else if (overlayHistoryCount > 0) {
+    scheduleOverlayHistorySync();
   }
 }
 
@@ -992,8 +1055,12 @@ function initWebViewAudioDevicesAndUnlock() {
   }, { passive: true });
 
   window.addEventListener('popstate', () => {
+    if (pendingProgrammaticPopCount > 0) {
+      pendingProgrammaticPopCount--;
+      return;
+    }
     if (overlayHistoryCount > 0) overlayHistoryCount--;
-    window.handleAndroidBack();
+    window.handleAndroidBack(true);
   });
 
   if (typeof savePlaybackStateNow === 'function') {
@@ -1065,30 +1132,33 @@ window.onWebViewLowMemory = function() {
   }
 };
 
-window.handleAndroidBack = function() {
-  const activeOverlays = [
-    'queue-sheet',
-    'yms-settings-sheet',
-    'yms-confirm-modal',
-    'playlist-picker-modal',
-    'playlist-context-sheet',
-    'playlist-editor-modal',
-    'playlist-batch-add-modal',
-    'webview-bridge-modal',
-    'coloros-pip-guide-modal',
-    'fpip-overlay-permission-modal',
-    'yt-playlist-add-modal',
-    'lib-options-sheet',
-    'pl-track-context-sheet',
-    'metadata-modal',
-    'file-info-modal',
-    'bottom-sheet'
-  ];
-  if (activeOverlays.some(id => document.getElementById(id)?.classList.contains('active')) || document.querySelector('.bottom-sheet.active, .modal-dialog.active')) {
-    closeAllOverlays(true);
+window.handleAndroidBack = function(fromPopState = false) {
+  const activeSheets = Array.from(document.querySelectorAll('.bottom-sheet.active'));
+  const activeDialogs = Array.from(document.querySelectorAll('.modal-dialog.active'));
+
+  // 1 & 2. Overlays: Bottom Sheet & Dialog / Popup
+  // If a Dialog is layered over a Bottom Sheet (e.g. Sign-Out confirm over YT Account Sheet), close only the Dialog first
+  if (activeDialogs.length > 0 && activeSheets.length > 0) {
+    let dismissedFpip = false;
+    activeDialogs.forEach(d => {
+      if (d.id === 'fpip-overlay-permission-modal') dismissedFpip = true;
+      d.classList.remove('active');
+    });
+    if (dismissedFpip && typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.handleOverlayModalDismissed === 'function') {
+      window.YMSFloatingPiP.handleOverlayModalDismissed();
+    }
+    return true;
+  }
+  if (activeSheets.length > 0) {
+    closeAllOverlays(fromPopState === true);
+    return true;
+  }
+  if (activeDialogs.length > 0) {
+    closeAllOverlays(fromPopState === true);
     return true;
   }
 
+  // 3 & 4. Search Overlay / Tab Sub-views & 5. Multi-select
   const settingsTab = document.getElementById('tab-settings');
   if (settingsTab && settingsTab.classList.contains('active') && typeof YMSSettings !== 'undefined') {
     if (YMSSettings.handleBack()) return true;
@@ -1101,6 +1171,9 @@ window.handleAndroidBack = function() {
 
   const libTab = document.getElementById('tab-folders');
   if (libTab && libTab.classList.contains('active')) {
+    const searchWrap = document.getElementById('lib-search-wrap');
+    // Step 5 (Multi-select inside active view) is checked before leaving detail/search view so user doesn't lose selection context unexpectedly,
+    // while Search Overlay closes before leaving category/tab
     if (typeof currentLibCategory !== 'undefined' && currentLibCategory === 'playlists') {
       if (typeof isPlaylistMultiSelectMode !== 'undefined' && isPlaylistMultiSelectMode && typeof exitPlaylistMultiSelectMode === 'function') {
         exitPlaylistMultiSelectMode(false);
@@ -1108,6 +1181,10 @@ window.handleAndroidBack = function() {
       }
       if (typeof isPlaylistHubMultiSelectMode !== 'undefined' && isPlaylistHubMultiSelectMode && typeof exitPlaylistHubMultiSelectMode === 'function') {
         exitPlaylistHubMultiSelectMode(false);
+        return true;
+      }
+      if (searchWrap && searchWrap.classList.contains('open') && typeof clearLibrarySearch === 'function') {
+        clearLibrarySearch(true);
         return true;
       }
       if (typeof activePlaylistDetailId !== 'undefined' && activePlaylistDetailId && typeof closePlaylistDetailView === 'function') {
@@ -1119,23 +1196,34 @@ window.handleAndroidBack = function() {
         exitLocalMultiSelectMode(false);
         return true;
       }
+      if (searchWrap && searchWrap.classList.contains('open') && typeof clearLibrarySearch === 'function') {
+        clearLibrarySearch(true);
+        return true;
+      }
       if (typeof activeLibGroupDetail !== 'undefined' && activeLibGroupDetail && typeof closeLocalCategoryDetail === 'function') {
         closeLocalCategoryDetail();
         return true;
       }
     }
-    const searchWrap = document.getElementById('lib-search-wrap');
-    if (searchWrap && searchWrap.classList.contains('open') && typeof clearLibrarySearch === 'function') {
-      clearLibrarySearch(true);
-      return true;
-    }
   }
 
+  // 6. Quay lại tab trước (falling back to 'player' root)
   const activeTab = document.querySelector('.tab-content.active');
-  if (activeTab && activeTab.id !== 'tab-player') {
-    setTab('player', document.querySelectorAll('.nav-item')[0]);
+  const activeTabName = activeTab ? activeTab.id.replace('tab-', '') : 'player';
+  if (activeTabName !== 'player') {
+    let prevTab = 'player';
+    while (tabHistory.length > 0) {
+      const candidate = tabHistory.pop();
+      if (candidate && candidate !== activeTabName && document.getElementById('tab-' + candidate)) {
+        prevTab = candidate;
+        break;
+      }
+    }
+    setTab(prevTab, null, { isBackNav: true });
     return true;
   }
+
+  // 7. Thoát ứng dụng
   return false;
 };
 
@@ -1235,6 +1323,7 @@ function getResolvedActiveQueueList() {
 }
 
 function openQueueDrawer() {
+  closeAllOverlays();
   renderQueueDrawer();
   pushOverlayState('sheet');
   document.getElementById('sheet-backdrop')?.classList.add('active');
