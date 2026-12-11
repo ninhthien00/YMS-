@@ -200,6 +200,7 @@ var YMSSettings = (() => {
     { id: 'word-sync', group: 'lyrics', rowId: 'set-row-word-sync', vi: 'Đồng bộ từng từ (Word-by-Word)', en: 'Word-by-Word Lyrics Sync', toggleId: 'toggle-word-sync', keywords: 'word by word karaoke tung tu dong bo loi' },
     { id: 'auto-trans', group: 'lyrics', rowId: 'set-row-auto-trans', vi: 'Dịch lời sang tiếng Việt', en: 'Translate lyrics to Vietnamese', toggleId: 'toggle-auto-trans', keywords: 'dich loi tieng viet translate lyrics' },
     { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics' },
+    { id: 'lrc-anim-speed', group: 'lyrics', rowId: 'set-row-lrc-anim-speed', vi: 'Tốc độ animation lời bài hát', en: 'Lyrics Animation Speed', keywords: 'toc do speed animation hieu ung cuon nhanh cham lyric' },
     { id: 'fpip-enabled', group: 'lyrics', rowId: 'set-row-fpip-enabled', vi: 'Chế độ cửa sổ nổi', en: 'Floating Window Mode', toggleId: 'toggle-fpip-enabled', keywords: 'floating bubble cua so noi bong bong overlay' },
     { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời bài hát nổi', en: 'Show Floating Lyrics', toggleId: 'toggle-fpip-lyrics', isVisible: isFloatingModeEnabled, keywords: 'floating lyrics bong bong noi' },
     { id: 'fpip-anim', group: 'lyrics', rowId: 'set-row-fpip-lyric-anim', vi: 'Hiệu ứng lời nổi', en: 'Floating Lyrics Animation', toggleId: 'toggle-fpip-lyric-anim', isVisible: isFloatingModeEnabled, keywords: 'floating lyric animation chuyen dong' },
@@ -675,6 +676,10 @@ var YMSSettings = (() => {
       lrcSizeEl.innerText = `${currentFontSize}px`;
     }
 
+    if (typeof applyLyricAnimSpeedUI === 'function') {
+      applyLyricAnimSpeedUI(typeof lyricAnimSpeed === 'number' ? lyricAnimSpeed : 1.0);
+    }
+
     const perfValEl = document.getElementById('set-perf-mode-val');
     const perfSubEl = document.getElementById('set-perf-mode-sub');
     if (window.YMSPerf) {
@@ -727,10 +732,12 @@ var YMSSettings = (() => {
     const lrcSum = document.getElementById('set-sum-lyrics');
     if (lrcSum) {
       const modeTxt = (typeof isLyricAnimEnabled === 'boolean' && isLyricAnimEnabled) ? 'Spotify Lyric' : (lang === 'en' ? 'Standard' : 'Lời thường');
+      const spdVal = (typeof lyricAnimSpeed === 'number' && isFinite(lyricAnimSpeed)) ? Math.max(0.5, Math.min(2.0, Math.round(lyricAnimSpeed * 20) / 20)) : 1.0;
+      const spdTag = Math.abs(spdVal - 1.0) > 0.01 ? ` · ${(Math.round(spdVal * 100) % 10 === 0 ? spdVal.toFixed(1) : spdVal.toFixed(2))}x` : '';
       const floatTxt = isFloatingModeEnabled()
         ? (lang === 'en' ? 'Floating On' : 'Cửa sổ nổi bật')
         : (lang === 'en' ? 'Floating Off' : 'Cửa sổ nổi tắt');
-      lrcSum.innerText = `${modeTxt} · ${currentFontSize || 20}px · ${floatTxt}`;
+      lrcSum.innerText = `${modeTxt} · ${currentFontSize || 20}px${spdTag} · ${floatTxt}`;
     }
 
     // Accounts & Music Sources summary + detail rows

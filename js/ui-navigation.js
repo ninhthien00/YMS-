@@ -369,7 +369,7 @@ function setTab(name, el, opts = {}) {
 
   if (!el) {
     el = document.querySelector(`.nav-item[data-tab="${name}"]`) ||
-         navItems.find(b => (b.getAttribute('onclick') || '').includes(`'${name}'`));
+         navItems.find(b => b.dataset && b.dataset.tab === name);
   }
 
   for (let i = 0; i < tabs.length; i++) {
@@ -1463,6 +1463,342 @@ window.YMSWebView = {
   getPlaybackState: () => getCurrentUnifiedTrackSnapshot()
 };
 
+/* --------------------------------------------------------------------------
+   STATIC TEMPLATE HYDRATION & CENTRALIZED EVENT DELEGATION
+   -------------------------------------------------------------------------- */
+function mountStaticTemplates() {
+  const artZone = document.getElementById('art-touch-zone');
+  const tonearmTpl = document.getElementById('tpl-tonearm-svg');
+  if (artZone && tonearmTpl && tonearmTpl.content && !artZone.querySelector('.vinyl-arm')) {
+    const frag = document.importNode(tonearmTpl.content, true);
+    const armBase = artZone.querySelector('.vinyl-arm-base');
+    if (armBase && armBase.parentNode === artZone) {
+      armBase.insertAdjacentElement('afterend', frag.firstElementChild);
+    } else {
+      artZone.appendChild(frag);
+    }
+  }
+}
+
+const YMS_DELEGATED_ACTIONS = {
+  // Player & YouTube Dock
+  confirmYouTubeInteractiveFrame: () => { if (typeof confirmYouTubeInteractiveFrame === 'function') confirmYouTubeInteractiveFrame(); },
+  addCurrentToPlaylist: () => { if (typeof openAddCurrentToPlaylist === 'function') openAddCurrentToPlaylist(); },
+  openQueueDrawer: () => { if (typeof openQueueDrawer === 'function') openQueueDrawer(); },
+  toggleFavorite: () => { if (typeof toggleFavorite === 'function') toggleFavorite(); },
+  playPrev: () => { if (typeof playPrev === 'function') playPrev(); },
+  togglePlay: () => { if (typeof togglePlay === 'function') togglePlay(); },
+  playNext: () => { if (typeof playNext === 'function') playNext(); },
+  openEqSettings: () => { if (typeof openEqSettings === 'function') openEqSettings(); },
+  toggleRepeat: () => { if (typeof toggleRepeat === 'function') toggleRepeat(); },
+  toggleShuffle: () => { if (typeof toggleShuffle === 'function') toggleShuffle(); },
+  expandToFullPlayer: (_el, _p, event) => { if (typeof expandToFullPlayer === 'function') expandToFullPlayer(event); },
+  setTab: (el, param) => {
+    const navTarget = el && el.classList && el.classList.contains('nav-item') ? el : null;
+    if (typeof setTab === 'function') setTab(param, navTarget);
+  },
+
+  // Lyrics
+  toggleLyricAnimButton: () => {
+    const cur = (typeof isLyricAnimEnabled !== 'undefined') ? !!isLyricAnimEnabled : false;
+    if (typeof toggleLyricAnim === 'function') toggleLyricAnim(!cur);
+  },
+  adjustOffset: (_el, param) => { if (typeof adjustOffset === 'function') adjustOffset(parseFloat(param)); },
+  resetOffset: () => { if (typeof resetOffset === 'function') resetOffset(); },
+  toggleTranslation: () => { if (typeof toggleTranslation === 'function') toggleTranslation(); },
+  changeFontSize: (_el, param) => { if (typeof changeFontSize === 'function') changeFontSize(parseInt(param, 10)); },
+  resumeAutoScroll: () => { if (typeof resumeAutoScroll === 'function') resumeAutoScroll(false); },
+
+  // Library
+  toggleLibrarySearchBar: () => { if (typeof toggleLibrarySearchBar === 'function') toggleLibrarySearchBar(); },
+  openLibrarySourceSheet: () => { if (typeof openLibrarySourceSheet === 'function') openLibrarySourceSheet(); },
+  reconnectDirectoryPermission: () => { if (typeof reconnectDirectoryPermission === 'function') reconnectDirectoryPermission(); },
+  rescanLibraryIncremental: () => { if (typeof rescanLibraryIncremental === 'function') rescanLibraryIncremental(); },
+  pruneMissingLibraryTracks: () => { if (typeof pruneMissingLibraryTracks === 'function') pruneMissingLibraryTracks(); },
+  cancelActiveScan: () => { if (typeof cancelActiveScan === 'function') cancelActiveScan(); },
+  setLibCategory: (el, param) => { if (typeof setLibCategory === 'function') setLibCategory(param, el); },
+  debouncedFilterSongs: () => { if (typeof debouncedFilterSongs === 'function') debouncedFilterSongs(); },
+  clearLibrarySearch: (_el, param) => { if (typeof clearLibrarySearch === 'function') clearLibrarySearch(param === 'true'); },
+  handleFallbackLocalFiles: (el) => { if (typeof handleFallbackLocalFiles === 'function') handleFallbackLocalFiles(el.files); },
+
+  // Settings
+  settingsSearchInput: (el) => { if (typeof YMSSettings !== 'undefined' && YMSSettings.onSearchInput) YMSSettings.onSearchInput(el.value); },
+  settingsSearchClearBlur: (el) => {
+    if (typeof YMSSettings !== 'undefined' && YMSSettings.clearSearch) YMSSettings.clearSearch();
+    if (el && typeof el.blur === 'function') el.blur();
+  },
+  settingsClearSearch: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.clearSearch) YMSSettings.clearSearch(); },
+  settingsOpenGroup: (_el, param) => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openGroup) YMSSettings.openGroup(param); },
+  settingsCloseGroup: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.closeGroup) YMSSettings.closeGroup(); },
+  setThemeMode: (_el, param) => { if (typeof setThemeMode === 'function') setThemeMode(param); },
+  toggleDynamicArt: (el) => { if (typeof toggleDynamicArt === 'function') toggleDynamicArt(!!el.checked); },
+  setPlayerLayout: (_el, param) => { if (typeof setPlayerLayout === 'function') setPlayerLayout(param); },
+  setPlayerCoverSize: (el, param) => {
+    if (typeof setPlayerCoverSize === 'function') {
+      setPlayerCoverSize(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setBlurIntensity: (el, param) => {
+    if (typeof setBlurIntensity === 'function') {
+      setBlurIntensity(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setVisualizerStyle: (_el, param) => { if (typeof setVisualizerStyle === 'function') setVisualizerStyle(param); },
+  setEqEnabled: (el) => { if (typeof setEqEnabled === 'function') setEqEnabled(!!el.checked); },
+  settingsOpenEqPresetSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openEqPresetSheet) YMSSettings.openEqPresetSheet(); },
+  applyEqPreset: (_el, param) => { if (typeof applyEqPreset === 'function') applyEqPreset(param); },
+  toggleLyricAnimCheckbox: (el) => { if (typeof toggleLyricAnim === 'function') toggleLyricAnim(!!el.checked); },
+  setLyricAnimSpeed: (el, param) => {
+    if (typeof setLyricAnimSpeed === 'function') {
+      setLyricAnimSpeed(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  toggleWordByWordSync: (el) => { if (typeof toggleWordByWordSync === 'function') toggleWordByWordSync(!!el.checked); },
+  setAutoTranslate: (el) => { if (typeof setAutoTranslate === 'function') setAutoTranslate(!!el.checked); },
+  settingsOpenFontSizeSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openFontSizeSheet) YMSSettings.openFontSizeSheet(); },
+  fpipUpdateSetting: (el, param) => {
+    if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.updateSetting === 'function') {
+      window.YMSFloatingPiP.updateSetting(param, !!el.checked);
+    }
+  },
+  fpipUpdateSettingVal: (_el, param) => {
+    if (!param) return;
+    const colonIdx = param.indexOf(':');
+    if (colonIdx === -1) return;
+    const key = param.slice(0, colonIdx);
+    const val = param.slice(colonIdx + 1);
+    if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.updateSetting === 'function') {
+      window.YMSFloatingPiP.updateSetting(key, val);
+    }
+  },
+  fpipRequestOverlayPermission: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.requestOverlayPermission) window.YMSFloatingPiP.requestOverlayPermission(); },
+  fpipEnterSystemPipNow: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.enterSystemPipNow) window.YMSFloatingPiP.enterSystemPipNow(); },
+  fpipLaunchExternalDocPiP: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.launchExternalDocPiP) window.YMSFloatingPiP.launchExternalDocPiP(); },
+  fpipToggleSystemPip: (el) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.toggleSystemPip) window.YMSFloatingPiP.toggleSystemPip(!!el.checked); },
+  settingsYouTubePrimaryAction: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.handleYouTubePrimaryAction) YMSSettings.handleYouTubePrimaryAction(); },
+  settingsManageYouTubeAccount: () => {
+    if (typeof setTab === 'function') setTab('youtube');
+    if (typeof openYouTubeAccountSheet === 'function') openYouTubeAccountSheet();
+  },
+  settingsConfirmYouTubeSignOut: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.confirmYouTubeSignOut) YMSSettings.confirmYouTubeSignOut(); },
+  settingsSyncYouTubeNow: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.syncYouTubeNow) YMSSettings.syncYouTubeNow(); },
+  settingsRetryYouTubeQuota: () => {
+    const p = typeof retryYouTubeQuotaRecovery === 'function' ? retryYouTubeQuotaRecovery() : Promise.resolve();
+    Promise.resolve(p).finally(() => { if (typeof YMSSettings !== 'undefined' && YMSSettings.refreshAll) YMSSettings.refreshAll(); });
+  },
+  settingsConfirmClearYouTubeCache: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.confirmClearYouTubeCache) YMSSettings.confirmClearYouTubeCache(); },
+  settingsConfirmClearYouTubeHistory: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.confirmClearYouTubeHistory) YMSSettings.confirmClearYouTubeHistory(); },
+  settingsScanDeviceMediaStore: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.scanDeviceMediaStore) YMSSettings.scanDeviceMediaStore(); },
+  settingsSelectMusicFolder: () => {
+    const handled = typeof requestNativeSafFolder === 'function' ? requestNativeSafFolder() : false;
+    if (!handled && typeof triggerAddMoreMusic === 'function') triggerAddMoreMusic();
+  },
+  settingsSelectMusicFiles: () => {
+    const handled = typeof requestNativeMusicFiles === 'function' ? requestNativeMusicFiles() : false;
+    if (!handled) document.getElementById('files-picker')?.click();
+  },
+  requestNativeStoragePermissionFromSettings: () => { if (typeof requestNativeStoragePermissionFromSettings === 'function') requestNativeStoragePermissionFromSettings(); },
+  settingsPruneMissingAndRefresh: () => {
+    if (typeof pruneMissingLibraryTracks === 'function') pruneMissingLibraryTracks();
+    if (typeof YMSSettings !== 'undefined' && YMSSettings.refreshSummaries) YMSSettings.refreshSummaries();
+  },
+  setLanguage: (_el, param) => { if (typeof setLanguage === 'function') setLanguage(param); },
+  settingsOpenSleepTimerSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openSleepTimerSheet) YMSSettings.openSleepTimerSheet(); },
+  settingsOpenPerformanceModeSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openPerformanceModeSheet) YMSSettings.openPerformanceModeSheet(); },
+  setWebViewMediaSessionEnabled: (el) => { if (typeof setWebViewMediaSessionEnabled === 'function') setWebViewMediaSessionEnabled(!!el.checked); },
+  setWebViewHeadsetPauseEnabled: (el) => { if (typeof setWebViewHeadsetPauseEnabled === 'function') setWebViewHeadsetPauseEnabled(!!el.checked); },
+  setWebViewWakeLockEnabled: (el) => { if (typeof setWebViewWakeLockEnabled === 'function') setWebViewWakeLockEnabled(!!el.checked); },
+  fpipCheckAllPermissions: () => {
+    if (window.YMSFloatingPiP && window.YMSFloatingPiP.checkAllPermissions) {
+      window.YMSFloatingPiP.checkAllPermissions({ interactive: true, source: 'button' });
+    }
+  },
+  fpipTogglePermissionDetails: () => {
+    if (window.YMSFloatingPiP && window.YMSFloatingPiP.togglePermissionDetails) window.YMSFloatingPiP.togglePermissionDetails();
+  },
+  fpipOpenColorOsGuideModal: () => {
+    if (window.YMSFloatingPiP && window.YMSFloatingPiP.openColorOsGuideModal) window.YMSFloatingPiP.openColorOsGuideModal();
+  },
+  exportYmsBackupJson: () => { if (typeof exportYmsBackupJson === 'function') exportYmsBackupJson(); },
+  triggerClickTarget: (_el, param) => { if (param) document.getElementById(param)?.click(); },
+  importYmsBackupJson: (el) => { if (typeof importYmsBackupJson === 'function' && el.files) importYmsBackupJson(el.files[0]); },
+  clearAllData: () => { if (typeof clearAllData === 'function') clearAllData(); },
+  openWebViewBridgeSpecModal: () => { if (typeof openWebViewBridgeSpecModal === 'function') openWebViewBridgeSpecModal(); },
+
+  // YouTube Music
+  openYouTubeAccountSheet: () => { if (typeof openYouTubeAccountSheet === 'function') openYouTubeAccountSheet(); },
+  ytOAuthReconnect: () => { if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.reconnect) YouTubeOAuthModule.reconnect(); },
+  retryYouTubeQuotaRecovery: () => { if (typeof retryYouTubeQuotaRecovery === 'function') retryYouTubeQuotaRecovery(); },
+  ytSearchEnterMode: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.enterSearchMode) YouTubeLibraryModule.enterSearchMode();
+  },
+  ytSearchInput: (el) => { if (typeof onYouTubeSearchInput === 'function') onYouTubeSearchInput(el.value); },
+  ytSearchEnterSubmit: (el) => {
+    if (el && typeof el.blur === 'function') el.blur();
+    if (typeof executeYouTubeSearch === 'function') executeYouTubeSearch(el.value, true);
+  },
+  ytSearchEscExit: (el) => {
+    if (el && typeof el.blur === 'function') el.blur();
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.exitSearchMode) YouTubeLibraryModule.exitSearchMode();
+  },
+  clearYouTubeSearch: () => { if (typeof clearYouTubeSearch === 'function') clearYouTubeSearch(); },
+  ytSearchSubmitClick: () => {
+    const inp = document.getElementById('yt-search-input');
+    if (typeof executeYouTubeSearch === 'function') executeYouTubeSearch(inp ? inp.value : '', true);
+  },
+  switchYouTubeSubTab: (el, param) => { if (typeof switchYouTubeSubTab === 'function') switchYouTubeSubTab(param, el); },
+  ytLibSetMode: (el, param) => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.setLibraryMode) YouTubeLibraryModule.setLibraryMode(param, el);
+  },
+  ytLibFilterInput: (el) => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.setLibraryFilterQuery) YouTubeLibraryModule.setLibraryFilterQuery(el.value);
+  },
+  ytLibCycleSort: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.cycleLibrarySort) YouTubeLibraryModule.cycleLibrarySort();
+  },
+  openYouTubePlaylistsShortcut: () => { if (typeof openYouTubePlaylistsShortcut === 'function') openYouTubePlaylistsShortcut(); },
+  ytLibSyncPlaylists: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.syncPlaylists) YouTubeLibraryModule.syncPlaylists(true);
+  },
+  ytLibClearHistory: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.clearPlayHistory) YouTubeLibraryModule.clearPlayHistory();
+  },
+  ytLibSyncLibrary: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.syncLibrary) YouTubeLibraryModule.syncLibrary(true);
+  },
+  ytSearchSetType: (el, param) => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.setSearchType) YouTubeLibraryModule.setSearchType(param, el);
+  },
+
+  // Sheets, Modals & Multi-select
+  closeAllOverlays: () => { if (typeof closeAllOverlays === 'function') closeAllOverlays(); },
+  closeYouTubeAccountSheet: () => { if (typeof closeYouTubeAccountSheet === 'function') closeYouTubeAccountSheet(); },
+  sheetPlayNext: () => { if (typeof sheetPlayNext === 'function') sheetPlayNext(); },
+  sheetEnqueueNext: () => { if (typeof sheetEnqueueNext === 'function') sheetEnqueueNext(); },
+  sheetEnqueueLast: () => { if (typeof sheetEnqueueLast === 'function') sheetEnqueueLast(); },
+  sheetToggleFav: () => { if (typeof sheetToggleFav === 'function') sheetToggleFav(); },
+  sheetAddToPlaylist: () => { if (typeof sheetAddToPlaylist === 'function') sheetAddToPlaylist(); },
+  openMetadataEditor: () => { if (typeof openMetadataEditor === 'function') openMetadataEditor(); },
+  sheetViewLyrics: () => { if (typeof sheetViewLyrics === 'function') sheetViewLyrics(); },
+  sheetViewInfo: () => { if (typeof sheetViewInfo === 'function') sheetViewInfo(); },
+  sheetRemoveFromLibrary: () => { if (typeof sheetRemoveFromLibrary === 'function') sheetRemoveFromLibrary(); },
+  saveMetadataChanges: () => { if (typeof saveMetadataChanges === 'function') saveMetadataChanges(); },
+  ytOAuthConnect: () => { if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.connect) YouTubeOAuthModule.connect(); },
+  syncYouTubeAccountNow: () => { if (typeof syncYouTubeAccountNow === 'function') syncYouTubeAccountNow(); },
+  confirmYouTubeSignOutAction: () => { if (typeof confirmYouTubeSignOutAction === 'function') confirmYouTubeSignOutAction(); },
+  ytOAuthSubmitAndroidClientId: () => {
+    if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.submitAndroidClientIdFromUI) YouTubeOAuthModule.submitAndroidClientIdFromUI();
+  },
+  ytOAuthRevokeAccess: () => {
+    if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.revokeAccess) YouTubeOAuthModule.revokeAccess();
+  },
+  ytCreateAndInsertPlaylist: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.createAndInsertYouTubePlaylist) {
+      YouTubeLibraryModule.createAndInsertYouTubePlaylist();
+    }
+  },
+  createPlaylistAndAddPending: () => { if (typeof createPlaylistAndAddPending === 'function') createPlaylistAndAddPending(); },
+  queueToggleShuffle: () => {
+    if (typeof toggleShuffle === 'function') toggleShuffle();
+    if (typeof renderQueueDrawer === 'function') renderQueueDrawer();
+  },
+  toggleMultiSelectAll: () => { if (typeof toggleMultiSelectAll === 'function') toggleMultiSelectAll(); },
+  exitAnyMultiSelectMode: () => { if (typeof exitAnyMultiSelectMode === 'function') exitAnyMultiSelectMode(); },
+  handleMultiSelectAction: (_el, param) => { if (typeof handleMultiSelectAction === 'function') handleMultiSelectAction(param); },
+  plTrackCtxAction: (_el, param) => { if (typeof plTrackCtxAction === 'function') plTrackCtxAction(param); },
+  plCtxAction: (_el, param) => { if (typeof plCtxAction === 'function') plCtxAction(param); },
+  savePlaylistEditorModal: () => { if (typeof savePlaylistEditorModal === 'function') savePlaylistEditorModal(); },
+  handleCustomPlaylistCoverUpload: (el) => { if (typeof handleCustomPlaylistCoverUpload === 'function') handleCustomPlaylistCoverUpload(el); },
+  renderPlaylistBatchAddList: () => { if (typeof renderPlaylistBatchAddList === 'function') renderPlaylistBatchAddList(); },
+  setBatchAddFilter: (el, param) => { if (typeof setBatchAddFilter === 'function') setBatchAddFilter(param, el); },
+  toggleSelectAllBatchCandidates: () => { if (typeof toggleSelectAllBatchCandidates === 'function') toggleSelectAllBatchCandidates(); },
+  confirmBatchAddTracksToPlaylist: () => { if (typeof confirmBatchAddTracksToPlaylist === 'function') confirmBatchAddTracksToPlaylist(); },
+  copyWebViewBridgeSpec: () => { if (typeof copyWebViewBridgeSpec === 'function') copyWebViewBridgeSpec(); },
+  fpipOpenAppSettings: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openAppSettings) window.YMSFloatingPiP.openAppSettings(); },
+  fpipRecheckPermissions: (_el, param) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.recheckPermissions) window.YMSFloatingPiP.recheckPermissions(param); },
+  fpipDeclineOverlayPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.declineOverlayPermissionPrompt) window.YMSFloatingPiP.declineOverlayPermissionPrompt(); },
+  fpipOpenOverlaySettingsFromPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openOverlaySettingsFromPrompt) window.YMSFloatingPiP.openOverlaySettingsFromPrompt(); }
+};
+
+function runDelegatedAction(actionName, el, event) {
+  const fn = YMS_DELEGATED_ACTIONS[actionName];
+  if (typeof fn !== 'function') return false;
+  const param = el && el.dataset ? el.dataset.param : undefined;
+  if (typeof window.YMSSafeRun === 'function') {
+    window.YMSSafeRun(`Action:${actionName}`, () => fn(el, param, event));
+  } else {
+    fn(el, param, event);
+  }
+  return true;
+}
+
+function initDelegatedEventHandlers() {
+  if (window.__ymsDelegatedEventsBound) return;
+  window.__ymsDelegatedEventsBound = true;
+
+  document.addEventListener('click', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const actionEl = target.closest('[data-action]');
+    if (!actionEl) return;
+    const stopEl = target.closest('[data-stop-prop="1"]');
+    if (stopEl && stopEl !== actionEl && actionEl.contains(stopEl)) return;
+    const actionName = actionEl.dataset.action;
+    if (!actionName) return;
+    if (actionEl.dataset.vibrate === '1' && typeof vibrate === 'function') vibrate();
+    runDelegatedAction(actionName, actionEl, event);
+  });
+
+  document.addEventListener('input', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const el = target.closest('[data-input-action]');
+    if (!el || !el.dataset.inputAction) return;
+    runDelegatedAction(el.dataset.inputAction, el, event);
+  });
+
+  document.addEventListener('change', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const el = target.closest('[data-change-action]');
+    if (!el || !el.dataset.changeAction) return;
+    runDelegatedAction(el.dataset.changeAction, el, event);
+  });
+
+  document.addEventListener('focusin', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const el = target.closest('[data-focus-action]');
+    if (!el || !el.dataset.focusAction) return;
+    runDelegatedAction(el.dataset.focusAction, el, event);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    if (event.key === 'Enter') {
+      const el = target.closest('[data-enter-action]');
+      if (el && el.dataset.enterAction) {
+        event.preventDefault();
+        runDelegatedAction(el.dataset.enterAction, el, event);
+      }
+    } else if (event.key === 'Escape') {
+      const el = target.closest('[data-esc-action]');
+      if (el && el.dataset.escAction) {
+        event.preventDefault();
+        runDelegatedAction(el.dataset.escAction, el, event);
+      }
+    }
+  });
+}
+
+window.mountStaticTemplates = mountStaticTemplates;
+window.initDelegatedEventHandlers = initDelegatedEventHandlers;
 window.initGestures = initGestures;
 window.initBottomSheetSwipe = initBottomSheetSwipe;
 window.initMainTabSwipeNavigation = initMainTabSwipeNavigation;

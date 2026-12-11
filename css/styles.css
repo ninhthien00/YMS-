@@ -786,6 +786,12 @@
       --lrc-move-dur: 800ms;
       --lrc-opacity-dur: 430ms;
       --lrc-blur-dur: 400ms;
+      --lrc-color-dur: 420ms;
+      --lrc-shadow-dur: 440ms;
+      --lrc-color-delay: 45ms;
+      --lrc-sub-dur: 400ms;
+      --lrc-word-op-dur: 220ms;
+      --lrc-word-tf-dur: 280ms;
     }
 
     /* Virtual Transform Stack stage: children positioned absolutely via translate3d(0, Y, 0) */
@@ -880,9 +886,9 @@
       word-break: break-word;
       overflow-wrap: break-word;
       transition-property: color, text-shadow;
-      transition-duration: 420ms, 440ms;
+      transition-duration: var(--lrc-color-dur, 420ms), var(--lrc-shadow-dur, 440ms);
       transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1), ease-out;
-      transition-delay: 45ms, 45ms;
+      transition-delay: var(--lrc-color-delay, 45ms), var(--lrc-color-delay, 45ms);
     }
     body.theme-light .lrc-line {
       color: var(--on-surface);
@@ -908,7 +914,7 @@
       display: inline-block;
       color: rgba(255, 255, 255, 0.56);
       transition-property: opacity, transform;
-      transition-duration: 220ms, 280ms;
+      transition-duration: var(--lrc-word-op-dur, 220ms), var(--lrc-word-tf-dur, 280ms);
       transition-timing-function: ease-out, cubic-bezier(0.16, 1, 0.3, 1);
       transition-delay: 0ms, 0ms;
     }
@@ -970,9 +976,9 @@
       line-height: 1.4;
       word-break: break-word;
       transition-property: color, opacity;
-      transition-duration: 400ms, 400ms;
+      transition-duration: var(--lrc-sub-dur, 400ms), var(--lrc-sub-dur, 400ms);
       transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1), ease-out;
-      transition-delay: 45ms, 45ms;
+      transition-delay: var(--lrc-color-delay, 45ms), var(--lrc-color-delay, 45ms);
     }
     .lrc-sub-trans.visible { display: block; }
     .lrc-line-card.active .lrc-sub-trans.visible {
@@ -1549,12 +1555,6 @@
       from { opacity: 0; transform: translate3d(-12px, 0, 0); }
       to { opacity: 1; transform: translate3d(0, 0, 0); }
     }
-    @media (prefers-reduced-motion: reduce) {
-      .settings-subpage-view.active,
-      .settings-home-view.entering {
-        animation: none !important;
-      }
-    }
 
     .settings-sub-header {
       position: sticky;
@@ -1938,14 +1938,6 @@
       touch-action: pan-y;
       max-height: 88dvh;
       overflow-y: auto;
-    }
-    @media (min-width: 640px) {
-      .bottom-sheet {
-        max-width: 560px;
-        margin: 0 auto;
-        border-left: 1px solid var(--glass-border);
-        border-right: 1px solid var(--glass-border);
-      }
     }
     .bottom-sheet.active { transform: translate3d(0, 0, 0); }
     .sheet-drag-handle {
@@ -3386,6 +3378,12 @@
       transition: transform 0.24s var(--ease-out-expo), opacity 0.18s ease, bottom 0.22s ease;
     }
     @media (min-width: 640px) {
+      .bottom-sheet {
+        max-width: 560px;
+        margin: 0 auto;
+        border-left: 1px solid var(--glass-border);
+        border-right: 1px solid var(--glass-border);
+      }
       .pa-multiselect-bar {
         max-width: 560px;
         margin: 0 auto;
@@ -3497,12 +3495,6 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .pa-view-enter-right, .pa-view-enter-left, .pa-search-wrap, .pa-pl-card, .pa-pl-track-row, .bottom-sheet {
-        animation: none !important;
-        transition: none !important;
-      }
     }
 
     /* Poweramp Local Category Cards (Folders, Albums, Artists, Genres) */
@@ -3653,25 +3645,6 @@
       background: rgba(220, 38, 38, 0.1);
       border-color: rgba(220, 38, 38, 0.34);
       color: #b91c1c;
-    }
-    .pa-pl-track-more {
-      width: 28px;
-      height: 36px;
-      min-width: 28px;
-      border-radius: 9px;
-      background: transparent;
-      border: none;
-      color: var(--outline);
-      font-size: 18px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-    .pa-pl-track-more:active {
-      background: var(--surface-glass);
-      color: var(--on-surface);
     }
 
     /* ============================================================
@@ -4256,10 +4229,6 @@
     body:not(.on-youtube-tab) .yt-sentinel-spinner {
       animation: none !important;
     }
-    @media (prefers-reduced-motion: reduce) {
-      .yt-skeleton-card,
-      .yt-sentinel-spinner { animation: none !important; }
-    }
 
     /* ============================================================
        FLOATING PIP SETTINGS CAPABILITY & PERMISSION SETUP
@@ -4725,7 +4694,7 @@
     }
     body.yms-in-pip .bottom-nav,
     body.yms-in-pip #mini-player,
-    body.yms-in-pip .toast,
+    body.yms-in-pip .android-toast,
     body.yms-in-pip .sheet-backdrop,
     body.yms-in-pip .bottom-sheet,
     body.yms-in-pip .yt-pip-expand-chip,
@@ -4917,11 +4886,11 @@
     }
     body.perf-tier-medium .art-glow {
       filter: none !important;
-      opacity: 0.38 !important;
+      opacity: 0.2 !important;
     }
     body.perf-tier-medium .art-glow.playing {
       animation: none !important;
-      opacity: 0.46 !important;
+      opacity: 0.24 !important;
     }
     body.perf-tier-medium .lrc-line-card {
       filter: none !important;
@@ -4941,13 +4910,10 @@
       will-change: auto !important;
       opacity: 0.78;
     }
-    body.perf-tier-low .art-glow {
-      filter: none !important;
-      opacity: 0.26 !important;
-    }
+    body.perf-tier-low .art-glow,
     body.perf-tier-low .art-glow.playing {
+      display: none !important;
       animation: none !important;
-      opacity: 0.34 !important;
     }
     body.perf-tier-low #tonearm-pivot-base,
     body.perf-tier-low #tonearm-moving-assembly g[filter] {
@@ -4987,5 +4953,23 @@
     body.perf-tier-low .tab-content.active.slide-from-right,
     body.perf-tier-low .tab-content.active.slide-from-left {
       animation-duration: 0.16s !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .settings-subpage-view.active,
+      .settings-home-view.entering,
+      .yt-skeleton-card,
+      .yt-sentinel-spinner {
+        animation: none !important;
+      }
+      .pa-view-enter-right,
+      .pa-view-enter-left,
+      .pa-search-wrap,
+      .pa-pl-card,
+      .pa-pl-track-row,
+      .bottom-sheet {
+        animation: none !important;
+        transition: none !important;
+      }
     }
 

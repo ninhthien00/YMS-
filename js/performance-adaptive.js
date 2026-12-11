@@ -183,9 +183,10 @@
       Number(s.screenWidth || scr.width || 0),
       Number(s.screenHeight || scr.height || 0)
     );
+    var shouldProbeGpu = !signals || (!signals.skipGpuProbe && signals.gpuRenderer === undefined);
     var gpuHint = s.gpuRenderer !== undefined
       ? classifyGpuRenderer(s.gpuRenderer)
-      : (signals ? '' : classifyGpuRenderer(probeWebGLRendererOnce()));
+      : (shouldProbeGpu ? classifyGpuRenderer(probeWebGLRendererOnce()) : '');
     var isAndroid = /Android/i.test(ua);
 
     if (mem > 0 && mem <= 3) return 'low';
@@ -204,7 +205,7 @@
   }
 
   var currentMode = getSavedMode();
-  var detectedTier = detectHardwareTier();
+  var detectedTier = detectHardwareTier({ skipGpuProbe: true });
   var autoRuntimeHint = null;
   try {
     if (typeof sessionStorage !== 'undefined') {
@@ -240,6 +241,11 @@
     body.classList.remove('perf-tier-low', 'perf-tier-medium', 'perf-tier-high');
     body.classList.add('perf-tier-' + prof.tier);
 
+    var forceUiBlur = !!(root.userPrefs && root.userPrefs.forceUiBlur);
+    var blurOffByUser = typeof root.blurIntensity === 'number' && root.blurIntensity === 0;
+    var disableUiBlur = blurOffByUser || (!forceUiBlur && prof.uiBackdropFilter === 'none');
+    body.classList.toggle('no-ui-blur', disableUiBlur);
+
     var docRoot = document.documentElement;
     if (docRoot && docRoot.style) {
       docRoot.style.setProperty('--perf-blur-cap', prof.backdropBlurCapPx + 'px');
@@ -272,10 +278,21 @@
     } else {
       try { localStorage.setItem(STORAGE_KEY_MODE, normalized); } catch (e) {}
     }
-    if (normalized !== 'auto') {
+    if (normalized === 'auto') {
+      if (cachedGpuRenderer === null) {
+        detectedTier = detectHardwareTier();
+      }
+    } else {
       autoRuntimeHint = null;
       try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(SESSION_AUTO_HINT_KEY); } catch (e) {}
     }
+    rtWindowSumMs = 0;
+    rtWindowCount = 0;
+    rtSlowWindows = 0;
+    rtSmoothWindows = 0;
+    rtSmoothMs = 0;
+    rtLastSwitchCooldownUntil = 0;
+    rtSessionUpgradeCount = 0;
     emitTierChange();
     if (!silent && typeof root.showToast === 'function') {
       var labels = {
@@ -307,17 +324,40 @@
     return true;
   }
 
+  var MAX_SESSION_UPGRADES = 2;
+  var rtSessionUpgradeCount = 0;
+
+  function applyAutoUpgrade(nextHint) {
+    if (currentMode !== 'auto') return false;
+    if (rtSessionUpgradeCount >= MAX_SESSION_UPGRADES) return false;
+    var active = getActiveTier();
+    var rank = { low: 0, medium: 1, high: 2 };
+    if (rank[nextHint] <= rank[active]) return false;
+    if (rank[nextHint] > rank[detectedTier]) return false;
+    autoRuntimeHint = (nextHint === detectedTier) ? null : nextHint;
+    rtSessionUpgradeCount++;
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (autoRuntimeHint) sessionStorage.setItem(SESSION_AUTO_HINT_KEY, autoRuntimeHint);
+        else sessionStorage.removeItem(SESSION_AUTO_HINT_KEY);
+      }
+    } catch (e) {}
+    emitTierChange();
+    return true;
+  }
+
   /* Continuous active-workload runtime FPS monitor (only triggers in 'auto' mode) */
   var rtWindowSumMs = 0;
   var rtWindowCount = 0;
   var rtSlowWindows = 0;
+  var rtSmoothWindows = 0;
+  var rtSmoothMs = 0;
   var rtLastSwitchCooldownUntil = 0;
 
   function reportRuntimeFrame(deltaMs) {
     if (currentMode !== 'auto') return;
     if (typeof document !== 'undefined' && document.hidden) return;
     var active = getActiveTier();
-    if (active === 'low') return;
     if (!(deltaMs > 0 && deltaMs < 180)) return;
 
     var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -327,20 +367,44 @@
     rtWindowCount++;
 
     if (rtWindowCount < 24) return;
-    var avgMs = rtWindowSumMs / rtWindowCount;
+    var windowSum = rtWindowSumMs;
+    var avgMs = windowSum / rtWindowCount;
     rtWindowSumMs = 0;
     rtWindowCount = 0;
 
-    var slowThresholdMs = active === 'high' ? 28.5 : 39.0; // < ~35 FPS for high, < ~25.5 FPS for medium
-    if (avgMs > slowThresholdMs) {
+    var slowThresholdMs = active === 'high' ? 28.5 : (active === 'medium' ? 39.0 : Infinity);
+    if (avgMs > slowThresholdMs && active !== 'low') {
+      rtSmoothWindows = 0;
+      rtSmoothMs = 0;
       rtSlowWindows++;
       if (rtSlowWindows >= 2) {
         rtSlowWindows = 0;
-        rtLastSwitchCooldownUntil = now + 4500;
+        rtLastSwitchCooldownUntil = now + 8000;
         applyAutoDowngrade(active === 'high' ? 'medium' : 'low');
       }
+      return;
+    }
+
+    rtSlowWindows = 0;
+    var tierRank = { low: 0, medium: 1, high: 2 };
+    if (active !== 'high' && tierRank[active] < tierRank[detectedTier] && rtSessionUpgradeCount < MAX_SESSION_UPGRADES) {
+      var smoothThresholdMs = active === 'low' ? 25.0 : 22.0;
+      if (avgMs <= smoothThresholdMs) {
+        rtSmoothWindows++;
+        rtSmoothMs += windowSum;
+        if (rtSmoothWindows >= 10 && rtSmoothMs >= 8500) {
+          rtSmoothWindows = 0;
+          rtSmoothMs = 0;
+          rtLastSwitchCooldownUntil = now + 10000;
+          applyAutoUpgrade(active === 'low' ? 'medium' : 'high');
+        }
+      } else {
+        rtSmoothWindows = 0;
+        rtSmoothMs = 0;
+      }
     } else {
-      rtSlowWindows = 0;
+      rtSmoothWindows = 0;
+      rtSmoothMs = 0;
     }
   }
 
@@ -382,7 +446,7 @@
   }
 
   function init() {
-    detectedTier = detectHardwareTier();
+    detectedTier = detectHardwareTier({ skipGpuProbe: currentMode !== 'auto' });
     applyDOMTierClasses();
     runLightweightFrameWatchdog();
   }

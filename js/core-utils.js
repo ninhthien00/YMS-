@@ -181,6 +181,7 @@
       viz_style: 'Sóng âm & Visualizer', grp_audio_eq: 'Equalizer 10 dải',
       eq_title: 'Tùy chỉnh 10 dải tần', grp_lyrics_sys: 'Lời nhạc & Hệ thống',
       auto_trans: 'Dịch lời sang tiếng Việt', lyric_anim: 'Chế độ Spotify Lyric',
+      lyric_anim_speed: 'Tốc độ animation lời',
       language: 'Ngôn ngữ', sleep_timer: 'Hẹn giờ tắt nhạc',
       perf_mode: 'Hiệu năng thích ứng',
       grp_floating_pip: 'Cửa sổ nổi & PiP', fpip_enable: 'Chế độ cửa sổ nổi',
@@ -207,6 +208,7 @@
       viz_style: 'Visualizer Style', grp_audio_eq: '10-Band Equalizer',
       eq_title: '10-Band Faders', grp_lyrics_sys: 'Lyrics & System',
       auto_trans: 'Translate lyrics to Vietnamese', lyric_anim: 'Spotify Lyric Mode',
+      lyric_anim_speed: 'Lyrics Animation Speed',
       language: 'Language', sleep_timer: 'Sleep Timer',
       perf_mode: 'Adaptive Performance',
       grp_floating_pip: 'Floating Window & PiP', fpip_enable: 'Floating Window Mode',
@@ -273,6 +275,10 @@
 
   root.isDynamicArtEnabled = safeGetStorage('yms_dynamic_art', 'true') !== 'false';
   root.isLyricAnimEnabled = safeGetStorage('yms_lyric_anim', 'true') !== 'false';
+  var parsedAnimSpeed = parseFloat(safeGetStorage('yms_lrc_anim_speed', '1'));
+  root.lyricAnimSpeed = isFinite(parsedAnimSpeed)
+    ? Math.max(0.5, Math.min(2.0, Math.round(parsedAnimSpeed * 20) / 20))
+    : 1.0;
   root.playerLayout = safeGetStorage('yms_player_layout', 'poweramp');
   root.savedLocalLayout = root.playerLayout;
   root.visualizerStyle = safeGetStorage('yms_viz_style', 'liquid');
@@ -365,9 +371,10 @@
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
     var effectiveBlur = Math.min(clamped, capPx);
-    var uiBlurDisabled = effectiveBlur === 0 || (perfProf && perfProf.uiBackdropFilter === 'none');
+    var forceUiBlur = !!(root.userPrefs && root.userPrefs.forceUiBlur);
+    var uiBlurDisabled = effectiveBlur === 0 || (!forceUiBlur && !!(perfProf && perfProf.uiBackdropFilter === 'none'));
     var tierName = perfProf ? perfProf.tier : 'high';
-    var blurKey = clamped + ':' + effectiveBlur + ':' + (uiBlurDisabled ? 1 : 0) + ':' + tierName;
+    var blurKey = clamped + ':' + effectiveBlur + ':' + (uiBlurDisabled ? 1 : 0) + ':' + tierName + ':' + (forceUiBlur ? 1 : 0);
 
     var slider = document.getElementById('blur-intensity-slider');
     var badge = document.getElementById('blur-val-badge');

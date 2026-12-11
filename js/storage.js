@@ -864,6 +864,7 @@
             fontSize: root.currentFontSize,
             dynamicArt: root.isDynamicArtEnabled,
             lyricAnim: root.isLyricAnimEnabled,
+            lyricAnimSpeed: root.lyricAnimSpeed,
             autoTrans: root.isTranslationEnabled,
             wvMediaSession: root.wvMediaSessionEnabled,
             wvHeadsetPause: root.wvHeadsetPauseEnabled,
@@ -943,6 +944,9 @@
           var cb2 = document.getElementById('toggle-lyric-anim');
           if (cb2) cb2.checked = s.lyricAnim;
           root.toggleLyricAnim(s.lyricAnim);
+        }
+        if (typeof s.lyricAnimSpeed === 'number' && isFinite(s.lyricAnimSpeed) && typeof root.setLyricAnimSpeed === 'function') {
+          root.setLyricAnimSpeed(s.lyricAnimSpeed, false);
         }
         if (typeof s.autoTrans === 'boolean' && typeof root.setAutoTranslate === 'function') {
           var cb3 = document.getElementById('toggle-auto-trans');

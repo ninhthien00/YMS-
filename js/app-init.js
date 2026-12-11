@@ -23,7 +23,9 @@
     if (booted) return;
     booted = true;
 
-    // 1. Bind core DOM references & initialize Adaptive Performance tier
+    // 1. Mount deferred SVG templates, bind delegated events, DOM refs & Adaptive Performance
+    safeCall('mountStaticTemplates');
+    safeCall('initDelegatedEventHandlers');
     safeCall('initCoreDOMRefs');
     if (root.YMSPerf && typeof root.YMSPerf.init === 'function') {
       if (typeof root.YMSSafeRun === 'function') {
@@ -69,6 +71,7 @@
     safeCall('setSegmentedActive', ['seg-viz-style', root.visualizerStyle]);
     safeCall('setBlurIntensity', [root.blurIntensity, true]);
     safeCall('setPlayerCoverSize', [root.playerCoverSize]);
+    safeCall('setLyricAnimSpeed', [root.lyricAnimSpeed, true]);
     safeCall('applyLanguage', [root.currentLang]);
     if (typeof root.setThemeMode === 'function') {
       var savedTheme = typeof root.safeGetStorage === 'function' ? root.safeGetStorage('yms_theme_mode', 'dark') : 'dark';
