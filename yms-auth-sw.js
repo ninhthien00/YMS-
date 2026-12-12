@@ -31,6 +31,7 @@ let memIdentity = null;       // { sub, email, name, picture, verifiedAt, source
 let memYoutubeAuth = null;    // { authorized, grantedScopes, tokenIssuedAt, tokenExpiresAt, lastValidatedAt, requiresReauth, reauthReason }
 let memExplicitlySignedOut = false;
 let memHydrated = false;
+let hydratePromise = null;
 let dbPromise = null;
 let sealKeyPromise = null;
 let inFlightRefreshPromise = null;
@@ -252,84 +253,98 @@ async function persistSessionRecord(sealedTokenOverride = undefined, sealedRefre
 
 async function hydrateFromIDB(force = false) {
   if (memHydrated && !force) return;
-  try {
-    const rec = await idbGet(STORE_AUTH, AUTH_RECORD_ID);
-    if (!rec) {
-      memAccessToken = null;
-      memTokenExpiresAt = 0;
-      memRefreshToken = null;
-      memRefreshClientId = '';
-      memRefreshFlow = '';
-      memIdentity = null;
-      memYoutubeAuth = null;
-      memExplicitlySignedOut = false;
-      memHydrated = true;
-      return;
-    }
+  if (hydratePromise && !force) return hydratePromise;
+  if (hydratePromise && force) {
+    try { await hydratePromise; } catch (_e) {}
+  }
 
-    memExplicitlySignedOut = !!rec.explicitlySignedOut;
-    memIdentity = rec.identity ? { ...rec.identity } : null;
-    memYoutubeAuth = rec.youtubeAuth ? { ...rec.youtubeAuth } : null;
+  const currentHydrate = (async () => {
+    try {
+      const rec = await idbGet(STORE_AUTH, AUTH_RECORD_ID);
+      if (!rec) {
+        memAccessToken = null;
+        memTokenExpiresAt = 0;
+        memRefreshToken = null;
+        memRefreshClientId = '';
+        memRefreshFlow = '';
+        memIdentity = null;
+        memYoutubeAuth = null;
+        memExplicitlySignedOut = false;
+        memHydrated = true;
+        return;
+      }
 
-    if (memExplicitlySignedOut) {
-      memAccessToken = null;
-      memTokenExpiresAt = 0;
-      memRefreshToken = null;
-      memRefreshClientId = '';
-      memRefreshFlow = '';
-      memHydrated = true;
-      return;
-    }
+      memExplicitlySignedOut = !!rec.explicitlySignedOut;
+      memIdentity = rec.identity ? { ...rec.identity } : null;
+      memYoutubeAuth = rec.youtubeAuth ? { ...rec.youtubeAuth } : null;
 
-    if (rec.sealedRefreshToken) {
-      const restoredRefresh = await unsealSecret(rec.sealedRefreshToken);
-      if (restoredRefresh) {
-        memRefreshToken = restoredRefresh;
-        memRefreshClientId = String(rec.sealedRefreshToken.clientId || '');
-        memRefreshFlow = String(rec.sealedRefreshToken.flow || 'capacitor_pkce');
+      if (memExplicitlySignedOut) {
+        memAccessToken = null;
+        memTokenExpiresAt = 0;
+        memRefreshToken = null;
+        memRefreshClientId = '';
+        memRefreshFlow = '';
+        memHydrated = true;
+        return;
+      }
+
+      if (rec.sealedRefreshToken) {
+        const restoredRefresh = await unsealSecret(rec.sealedRefreshToken);
+        if (restoredRefresh) {
+          memRefreshToken = restoredRefresh;
+          memRefreshClientId = String(rec.sealedRefreshToken.clientId || '');
+          memRefreshFlow = String(rec.sealedRefreshToken.flow || 'capacitor_pkce');
+        } else {
+          memRefreshToken = null;
+          memRefreshClientId = '';
+          memRefreshFlow = '';
+        }
       } else {
         memRefreshToken = null;
         memRefreshClientId = '';
         memRefreshFlow = '';
       }
-    } else {
-      memRefreshToken = null;
-      memRefreshClientId = '';
-      memRefreshFlow = '';
-    }
 
-    if (!isTokenFreshInRam() && rec.sealedToken) {
-      const restoredToken = await unsealToken(rec.sealedToken);
-      if (restoredToken) {
-        memAccessToken = restoredToken;
-        memTokenExpiresAt = Number(rec.sealedToken.expiresAt || 0);
-      } else {
+      if (!isTokenFreshInRam() && rec.sealedToken) {
+        const restoredToken = await unsealToken(rec.sealedToken);
+        if (restoredToken) {
+          memAccessToken = restoredToken;
+          memTokenExpiresAt = Number(rec.sealedToken.expiresAt || 0);
+        } else {
+          memAccessToken = null;
+          memTokenExpiresAt = 0;
+          if (memYoutubeAuth) {
+            memYoutubeAuth.authorized = false;
+            if (hasUsableRefreshGrant()) {
+              // Keep session seamless when a refresh token can silently renew the access token
+              memYoutubeAuth.requiresReauth = false;
+              memYoutubeAuth.reauthReason = '';
+            } else {
+              memYoutubeAuth.requiresReauth = !!memIdentity;
+              if (!memYoutubeAuth.reauthReason && memIdentity) {
+                memYoutubeAuth.reauthReason = 'Phiên tạm đã hết hạn sau khi đóng ứng dụng — chạm để làm mới.';
+              }
+            }
+            await persistSessionRecord(null);
+          }
+        }
+      } else if (!isTokenFreshInRam()) {
         memAccessToken = null;
         memTokenExpiresAt = 0;
-        if (memYoutubeAuth) {
-          memYoutubeAuth.authorized = false;
-          if (hasUsableRefreshGrant()) {
-            // Keep session seamless when a refresh token can silently renew the access token
-            memYoutubeAuth.requiresReauth = false;
-            memYoutubeAuth.reauthReason = '';
-          } else {
-            memYoutubeAuth.requiresReauth = !!memIdentity;
-            if (!memYoutubeAuth.reauthReason && memIdentity) {
-              memYoutubeAuth.reauthReason = 'Phiên tạm đã hết hạn sau khi đóng ứng dụng — chạm để làm mới.';
-            }
-          }
-          await persistSessionRecord(null);
-        }
       }
-    } else if (!isTokenFreshInRam()) {
-      memAccessToken = null;
-      memTokenExpiresAt = 0;
-    }
 
-    memHydrated = true;
-  } catch (err) {
-    memHydrated = true;
-  }
+      memHydrated = true;
+    } catch (err) {
+      memHydrated = true;
+    } finally {
+      if (hydratePromise === currentHydrate) {
+        hydratePromise = null;
+      }
+    }
+  })();
+
+  hydratePromise = currentHydrate;
+  return currentHydrate;
 }
 
 async function broadcastState(isOnline = true, excludeClientId = null) {

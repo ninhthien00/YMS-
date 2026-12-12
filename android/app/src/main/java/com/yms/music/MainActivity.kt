@@ -44,7 +44,10 @@ class MainActivity : BridgeActivity() {
     private var noisyReceiverRegistered = false
     private var webViewListenerAttached = false
     private var observerRegistered = false
+    private var wakeListenerRegistered = false
     private var idleSuspendRunnable: Runnable? = null
+    @Volatile
+    private var pendingMediaWakeUntilMs: Long = 0L
     private lateinit var backPressedCallback: OnBackPressedCallback
 
     private val pipMediaReceiver = object : BroadcastReceiver() {
@@ -91,6 +94,12 @@ class MainActivity : BridgeActivity() {
         }
     }
 
+    private val activityCommandWakeListener = object : PlaybackStateStore.CommandWakeListener {
+        override fun onMediaCommandReceived(command: String, source: String) {
+            wakeWebViewForMediaCommand(command)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(YMSNativePlugin::class.java)
         super.onCreate(savedInstanceState)
@@ -114,6 +123,10 @@ class MainActivity : BridgeActivity() {
         if (!observerRegistered) {
             PlaybackStateStore.addObserver(activityPlaybackObserver)
             observerRegistered = true
+        }
+        if (!wakeListenerRegistered) {
+            PlaybackStateStore.addCommandWakeListener(activityCommandWakeListener)
+            wakeListenerRegistered = true
         }
         volumeControlStream = AudioManager.STREAM_MUSIC
 
@@ -147,19 +160,15 @@ class MainActivity : BridgeActivity() {
     }
 
     private fun handleFallbackHardwareBack() {
-        if (isBackgroundAudioOrPipActive()) {
-            moveTaskToBack(true)
+        val wv = try { bridge?.webView } catch (_: Throwable) { null }
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
             return
         }
-        if (::backPressedCallback.isInitialized) {
-            backPressedCallback.isEnabled = false
-        }
-        try {
-            onBackPressedDispatcher.onBackPressed()
-        } finally {
-            if (::backPressedCallback.isInitialized && !isFinishing && !isDestroyed) {
-                backPressedCallback.isEnabled = true
-            }
+        if (isBackgroundAudioOrPipActive()) {
+            moveTaskToBack(true)
+        } else {
+            finish()
         }
     }
 
@@ -262,10 +271,36 @@ class MainActivity : BridgeActivity() {
         }
     }
 
+    fun wakeWebViewForMediaCommand(command: String) {
+        val norm = command.lowercase().trim()
+        if (norm !in setOf("play", "toggle", "next", "prev", "seek")) return
+        pendingMediaWakeUntilMs = SystemClock.elapsedRealtime() + 3500L
+        val wakeTask = Runnable {
+            if (isFinishing || isDestroyed || !PlaybackStateStore.isWebViewAlive()) return@Runnable
+            cancelIdleSuspend()
+            keepWebViewAlive("media_command:$norm")
+            val actPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
+            val isForeground = actPhase == PlaybackStateStore.ActivityLifecyclePhase.RESUMED ||
+                actPhase == PlaybackStateStore.ActivityLifecyclePhase.STARTED
+            if (!isForeground) {
+                PlaybackStateStore.updateWebViewLifecycle(
+                    PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
+                    "media_command:$norm"
+                )
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            wakeTask.run()
+        } else {
+            mainHandler.post(wakeTask)
+        }
+    }
+
     private fun isBackgroundAudioOrPipActive(): Boolean {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         val isPlaying = PlaybackStateStore.getState(applicationContext).isPlaying
-        return (isPlaying && PlaybackStateStore.isWebViewAlive()) || inPip
+        val withinWakeWindow = SystemClock.elapsedRealtime() < pendingMediaWakeUntilMs
+        return ((isPlaying || withinWakeWindow) && PlaybackStateStore.isWebViewAlive()) || inPip
     }
 
     private fun cancelIdleSuspend() {
@@ -545,6 +580,10 @@ class MainActivity : BridgeActivity() {
         if (observerRegistered) {
             PlaybackStateStore.removeObserver(activityPlaybackObserver)
             observerRegistered = false
+        }
+        if (wakeListenerRegistered) {
+            PlaybackStateStore.removeCommandWakeListener(activityCommandWakeListener)
+            wakeListenerRegistered = false
         }
         PipManager.attachActivity(null)
 

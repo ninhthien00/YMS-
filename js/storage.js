@@ -330,68 +330,77 @@
     }
   };
 
-  root.persistSongMetaBatch = function (records) {
+  root.persistSongMetaBatch = async function (records) {
     if (!root.idb || !records || !records.length) return;
     var CHUNK_SIZE = 200;
     var hasThumbsStore = root.idb.objectStoreNames.contains('cover_thumbs');
     for (var start = 0; start < records.length; start += CHUNK_SIZE) {
       var slice = records.slice(start, start + CHUNK_SIZE);
-      try {
-        var tx = root.idb.transaction(hasThumbsStore ? ['songs_meta', 'cover_thumbs'] : ['songs_meta'], 'readwrite');
-        var metaStore = tx.objectStore('songs_meta');
-        var thumbStore = hasThumbsStore ? tx.objectStore('cover_thumbs') : null;
+      await new Promise(function (resolve) {
+        try {
+          var tx = root.idb.transaction(hasThumbsStore ? ['songs_meta', 'cover_thumbs'] : ['songs_meta'], 'readwrite');
+          var metaStore = tx.objectStore('songs_meta');
+          var thumbStore = hasThumbsStore ? tx.objectStore('cover_thumbs') : null;
 
-        slice.forEach(function (r) {
-          if (thumbStore && r.coverFp && r._newThumbBlob instanceof Blob) {
-            thumbStore.put({ fp: r.coverFp, blob: r._newThumbBlob });
-          }
-          var writeRecord = function (preservedLrc) {
-            var finalLrc = r.lrcText ? String(r.lrcText).slice(0, 65536) : (preservedLrc || null);
-            var cleanRecord = {
-              key: r.key,
-              uri: r.uri || null,
-              sourceType: r.sourceType || null,
-              order: r.order,
-              path: r.path,
-              folderPath: r.folderPath || r.folder || '',
-              size: r.size,
-              lastModified: r.lastModified,
-              addedAt: r.addedAt || r.lastModified || Date.now(),
-              format: r.format,
-              sampleRate: r.sampleRate,
-              bitrate: r.bitrate,
-              bitDepth: r.bitDepth,
-              duration: r.duration,
-              title: r.title,
-              artist: r.artist,
-              album: r.album,
-              genre: r.genre || 'Chưa phân loại',
-              year: r.year || null,
-              trackNo: r.trackNo || 0,
-              folder: r.folder,
-              fileName: r.fileName,
-              missing: !!r.missing,
-              albumId: (typeof r.albumId === 'number' && r.albumId > 0) ? r.albumId : -1,
-              coverUri: r.coverUri || null,
-              coverSource: r.coverSource || null,
-              coverFp: r.coverFp || null,
-              coverUrl: (r.coverUrl && !String(r.coverUrl).startsWith('blob:')) ? r.coverUrl : null,
-              lrcUri: r.lrcUri || null,
-              lrcText: finalLrc,
-              nativeMetaHydrated: !!r._nativeMetaHydrated
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { resolve(); };
+          tx.onabort = function () { resolve(); };
+
+          slice.forEach(function (r) {
+            if (!r || !r.key) return;
+            if (thumbStore && r.coverFp && r._newThumbBlob instanceof Blob) {
+              thumbStore.put({ fp: r.coverFp, blob: r._newThumbBlob });
+            }
+            var writeRecord = function (preservedLrc) {
+              var finalLrc = r.lrcText ? String(r.lrcText).slice(0, 65536) : (preservedLrc || null);
+              var cleanRecord = {
+                key: r.key,
+                uri: r.uri || null,
+                sourceType: r.sourceType || null,
+                order: r.order,
+                path: r.path,
+                folderPath: r.folderPath || r.folder || '',
+                size: r.size,
+                lastModified: r.lastModified,
+                addedAt: r.addedAt || r.lastModified || Date.now(),
+                format: r.format,
+                sampleRate: r.sampleRate,
+                bitrate: r.bitrate,
+                bitDepth: r.bitDepth,
+                duration: r.duration,
+                title: r.title,
+                artist: r.artist,
+                album: r.album,
+                genre: r.genre || 'Chưa phân loại',
+                year: r.year || null,
+                trackNo: r.trackNo || 0,
+                folder: r.folder,
+                fileName: r.fileName,
+                missing: !!r.missing,
+                albumId: (typeof r.albumId === 'number' && r.albumId > 0) ? r.albumId : -1,
+                coverUri: r.coverUri || null,
+                coverSource: r.coverSource || null,
+                coverFp: r.coverFp || null,
+                coverUrl: (r.coverUrl && !String(r.coverUrl).startsWith('blob:')) ? r.coverUrl : null,
+                lrcUri: r.lrcUri || null,
+                lrcText: finalLrc,
+                nativeMetaHydrated: !!r._nativeMetaHydrated
+              };
+              metaStore.put(cleanRecord);
             };
-            metaStore.put(cleanRecord);
-          };
 
-          if (r._preserveExistingLrc && !r.lrcText) {
-            var getReq = metaStore.get(r.key);
-            getReq.onsuccess = function () { writeRecord(getReq.result ? getReq.result.lrcText : null); };
-            getReq.onerror = function () { writeRecord(null); };
-          } else {
-            writeRecord(null);
-          }
-        });
-      } catch (e) {}
+            if (!r._clearLrc && !r.lrcText) {
+              var getReq = metaStore.get(r.key);
+              getReq.onsuccess = function () { writeRecord(getReq.result ? getReq.result.lrcText : null); };
+              getReq.onerror = function () { writeRecord(null); };
+            } else {
+              writeRecord(null);
+            }
+          });
+        } catch (e) {
+          resolve();
+        }
+      });
     }
   };
 

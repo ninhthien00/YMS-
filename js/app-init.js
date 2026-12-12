@@ -10,13 +10,25 @@
 
   function safeCall(fnName, args) {
     var fn = root[fnName];
-    if (typeof fn !== 'function') return undefined;
+    if (typeof fn !== 'function') {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('[YMSInit] Thiếu hoặc chưa nạp hàm:', fnName);
+      }
+      return undefined;
+    }
     if (typeof root.YMSSafeRun === 'function') {
       return root.YMSSafeRun('AppInit', function () {
         return fn.apply(root, args || []);
       });
     }
-    return fn.apply(root, args || []);
+    try {
+      return fn.apply(root, args || []);
+    } catch (err) {
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('[YMSInit] Lỗi khi chạy ' + fnName + ':', err);
+      }
+      return undefined;
+    }
   }
 
   function bootYmsApplication() {

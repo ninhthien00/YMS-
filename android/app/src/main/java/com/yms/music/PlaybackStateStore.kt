@@ -297,6 +297,10 @@ object PlaybackStateStore {
         fun onUnifiedStateChanged(state: UnifiedPlaybackState, reason: String)
     }
 
+    interface CommandWakeListener {
+        fun onMediaCommandReceived(command: String, source: String)
+    }
+
     interface CommandDispatcher {
         /**
          * Delivers a transport command back to the authoritative YMS WebView player.
@@ -316,6 +320,7 @@ object PlaybackStateStore {
     private val pendingCommandLock = Any()
     private val lifecycleLock = Any()
     private val observers = CopyOnWriteArraySet<StateObserver>()
+    private val commandWakeListeners = CopyOnWriteArraySet<CommandWakeListener>()
     private val pendingCommands = mutableListOf<PendingMediaCommand>()
     private var nextCommandSeq = 1L
 
@@ -337,6 +342,14 @@ object PlaybackStateStore {
 
     fun removeObserver(observer: StateObserver) {
         observers.remove(observer)
+    }
+
+    fun addCommandWakeListener(listener: CommandWakeListener) {
+        commandWakeListeners.add(listener)
+    }
+
+    fun removeCommandWakeListener(listener: CommandWakeListener) {
+        commandWakeListeners.remove(listener)
     }
 
     fun setCommandDispatcher(dispatcher: CommandDispatcher?) {
@@ -507,6 +520,14 @@ object PlaybackStateStore {
                 }
             }
             return true
+        }
+
+        for (listener in commandWakeListeners) {
+            try {
+                listener.onMediaCommandReceived(normalized, source)
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "CommandWakeListener warning ($normalized): ${t.message}")
+            }
         }
 
         val snapshot = synchronized(lock) {

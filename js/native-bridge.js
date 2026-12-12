@@ -122,21 +122,35 @@
     return info.androidSdk >= minSdk;
   }
 
+  var cachedPluginEntries = Object.create(null);
+
   function resolveCapPlugin(pluginName) {
     var cap = getCapacitorObject();
     if (!cap) return null;
     try {
-      if (typeof cap.isPluginAvailable === 'function' && !cap.isPluginAvailable(pluginName)) {
-        return null;
-      }
       if (cap.Plugins && cap.Plugins[pluginName]) {
         return cap.Plugins[pluginName];
       }
+      var cached = cachedPluginEntries[pluginName];
+      if (cached && cached.cap === cap && cached.plugin) {
+        return cached.plugin;
+      }
       if (typeof cap.registerPlugin === 'function') {
-        var headers = Array.isArray(cap.PluginHeaders) ? cap.PluginHeaders : [];
-        var registered = headers.some(function (h) { return h && h.name === pluginName; });
-        if (registered) {
-          return cap.registerPlugin(pluginName);
+        var plugin = null;
+        if (pluginName === PLUGIN_NAME && isNativeAndroid()) {
+          plugin = cap.registerPlugin(pluginName);
+        } else if (typeof cap.isPluginAvailable === 'function' && cap.isPluginAvailable(pluginName)) {
+          plugin = cap.registerPlugin(pluginName);
+        } else {
+          var headers = Array.isArray(cap.PluginHeaders) ? cap.PluginHeaders : [];
+          var registered = headers.some(function (h) { return h && h.name === pluginName; });
+          if (registered) {
+            plugin = cap.registerPlugin(pluginName);
+          }
+        }
+        if (plugin) {
+          cachedPluginEntries[pluginName] = { cap: cap, plugin: plugin };
+          return plugin;
         }
       }
     } catch (_err) {}
@@ -153,17 +167,20 @@
   }
 
   function splitScanArgs(paramsOrOptions, maybeOptions, defaultOpts) {
-    if (paramsOrOptions && !maybeOptions && typeof paramsOrOptions === 'object' &&
-      (paramsOrOptions.timeoutMs !== undefined || paramsOrOptions.strict !== undefined || paramsOrOptions.minSdk !== undefined) &&
-      paramsOrOptions.offset === undefined && paramsOrOptions.limit === undefined && paramsOrOptions.treeUri === undefined) {
-      return {
-        params: {},
-        options: Object.assign({}, defaultOpts || {}, paramsOrOptions)
-      };
-    }
+    var raw = normalizePayload(paramsOrOptions);
+    var extractedOpts = {};
+    var cleanParams = {};
+    var optionKeys = { timeoutMs: true, strict: true, minSdk: true };
+    Object.keys(raw).forEach(function (k) {
+      if (optionKeys[k]) {
+        extractedOpts[k] = raw[k];
+      } else {
+        cleanParams[k] = raw[k];
+      }
+    });
     return {
-      params: normalizePayload(paramsOrOptions),
-      options: Object.assign({}, defaultOpts || {}, maybeOptions || {})
+      params: cleanParams,
+      options: Object.assign({}, defaultOpts || {}, extractedOpts, maybeOptions || {})
     };
   }
 
@@ -399,6 +416,9 @@
     },
     requestAudioStoragePermission: function (options) {
       return invokeNative('requestAudioStoragePermission', {}, Object.assign({ timeoutMs: INTERACTIVE_TIMEOUT_MS }, options || {}));
+    },
+    requestStoragePermission: function (options) {
+      return api.requestAudioStoragePermission(options);
     },
     requestNotificationPermission: function (options) {
       return invokeNative('requestNotificationPermission', {}, Object.assign({ timeoutMs: INTERACTIVE_TIMEOUT_MS }, options || {}));
@@ -684,5 +704,23 @@
   if (root && typeof root === 'object') {
     root.YMSNativeBridge = api;
     root.YMSNative = api;
+    root.hasNativeMusicBridge = function () {
+      if (isAvailable()) return true;
+      var legacy = root.AndroidMusicBridge || root.AndroidBridge || null;
+      return !!(legacy && (
+        typeof legacy.scanAllMusic === 'function' ||
+        typeof legacy.scanSafLibraries === 'function' ||
+        typeof legacy.scanMediaStore === 'function' ||
+        typeof legacy.pickMusicFolder === 'function'
+      ));
+    };
+    root.hasCapacitorLocalMusicBridge = function () {
+      return !!(isAvailable() && typeof api.pickMusicFolder === 'function');
+    };
+    root.getAndroidBridge = function () {
+      var legacy = root.AndroidMusicBridge || root.AndroidBridge || null;
+      if (legacy) return legacy;
+      return isAvailable() ? api : null;
+    };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

@@ -815,6 +815,38 @@ function getFocusVisualProfile(absDist) {
   }
 }
 
+function getNormalFocusVisualProfile(absDist) {
+  switch (absDist) {
+    case 0: return { opacity: 1.0, blur: 0, scale: 1.0 };
+    case 1: return { opacity: 0.56, blur: 0.6, scale: 1.0 };
+    case 2: return { opacity: 0.34, blur: 1.4, scale: 1.0 };
+    case 3: return { opacity: 0.22, blur: 2.2, scale: 1.0 };
+    case 4: return { opacity: 0.15, blur: 2.9, scale: 1.0 };
+    case 5: return { opacity: 0.11, blur: 3.5, scale: 1.0 };
+    case 6: return { opacity: 0.08, blur: 4.0, scale: 1.0 };
+    default: return { opacity: 0.06, blur: 0, scale: 1.0 };
+  }
+}
+
+/* Exact analytical sampler for cubic-bezier(0.16, 1, 0.3, 1) without forced DOM reads */
+function sampleFluidEaseOut(progress) {
+  if (progress <= 0) return 0;
+  if (progress >= 1) return 1;
+  let lo = 0;
+  let hi = 1;
+  let u = progress;
+  for (let iter = 0; iter < 8; iter++) {
+    const inv = 1 - u;
+    const x = 3 * inv * inv * u * 0.16 + 3 * inv * u * u * 0.30 + u * u * u;
+    if (Math.abs(x - progress) < 0.001) break;
+    if (x < progress) lo = u;
+    else hi = u;
+    u = (lo + hi) * 0.5;
+  }
+  const invU = 1 - u;
+  return 1 - invU * invU * invU;
+}
+
 /* Exact analytical damped harmonic oscillator (stiffness 260, damping 30, mass 1) */
 function stepLyricSpring(x, v, target, dt) {
   if (dt <= 0) return { x, v };
@@ -833,9 +865,9 @@ function stepLyricSpring(x, v, target, dt) {
 function applyTrackTransformToDOM() {
   const track = lrcStack.track;
   if (!track) return;
-  const yQ = Math.round(lrcStack.trackY * 50) / 50;
+  const yQ = isSafeLyricAnimEnabled() ? (Math.round(lrcStack.trackY * 50) / 50) : 0;
   if (lrcStack.lastDomTrackY !== yQ) {
-    track.style.transform = `translate3d(0, ${yQ.toFixed(2)}px, 0)`;
+    track.style.transform = yQ === 0 ? 'translate3d(0, 0, 0)' : `translate3d(0, ${yQ.toFixed(2)}px, 0)`;
     lrcStack.lastDomTrackY = yQ;
   }
 }
@@ -844,16 +876,18 @@ function applyCardTopToDOM(card, st, topVal) {
   if (!card || !st) return;
   const topQ = Math.round(topVal * 10) / 10;
   if (st.lastDomTop !== topQ) {
-    card.style.top = `${topQ.toFixed(1)}px`;
+    card.style.top = topQ === 0 ? '0px' : `${topQ.toFixed(1)}px`;
     st.lastDomTop = topQ;
   }
 }
 
 function applyCardVisualStateToDOM(card, st, idx) {
   if (!card || !st) return;
-  const lineTop = lrcStack.lineTops[idx] || 0;
+  const isNormal = st.layoutMode === 'normal';
   const h = lrcStack.metrics[idx] ? lrcStack.metrics[idx].height : 44;
-  const screenY = lineTop + lrcStack.trackY;
+  const screenY = isNormal
+    ? (typeof st.y === 'number' ? st.y : 0)
+    : ((lrcStack.lineTops[idx] || 0) + lrcStack.trackY);
   const inViewport = (screenY + h >= -180) && (screenY <= lrcStack.vpHeight + 180);
   st.inViewport = inViewport;
 
@@ -871,10 +905,20 @@ function applyCardVisualStateToDOM(card, st, idx) {
     return;
   }
 
-  const scaleQ = Math.round(st.scale * 2000) / 2000;
-  if (st.lastDomScale !== scaleQ) {
-    card.style.transform = `translate3d(0, 0, 0) scale(${scaleQ.toFixed(4)})`;
-    st.lastDomScale = scaleQ;
+  if (isNormal) {
+    const yQ = Math.round(screenY * 10) / 10;
+    if (st.lastDomY !== yQ || st.lastDomScale !== 1) {
+      card.style.transform = `translate3d(0, ${yQ.toFixed(1)}px, 0)`;
+      st.lastDomY = yQ;
+      st.lastDomScale = 1;
+    }
+  } else {
+    const scaleQ = Math.round(st.scale * 2000) / 2000;
+    if (st.lastDomScale !== scaleQ || !Number.isNaN(st.lastDomY)) {
+      card.style.transform = `translate3d(0, 0, 0) scale(${scaleQ.toFixed(4)})`;
+      st.lastDomScale = scaleQ;
+      st.lastDomY = NaN;
+    }
   }
 
   const opQ = Math.round(st.op * 500) / 500;
@@ -926,27 +970,37 @@ function stepLyricsPhysicsFrame(rafNow) {
 
   const animSpeed = getSafeLyricAnimSpeed();
   const effectiveSpeed = lrcStack.isFastSeekMode ? Math.max(0.85, animSpeed) : animSpeed;
+  const isSpotifyMode = isSafeLyricAnimEnabled();
   const springDt = frameDt * effectiveSpeed;
   const fadeRate = 9.5 * effectiveSpeed;
   const fadeFactor = 1 - Math.exp(-fadeRate * frameDt);
+  const dtMs = frameDt * 1000 * effectiveSpeed;
 
   let anyActive = false;
 
-  const trackDy = lrcStack.targetTrackY - lrcStack.trackY;
-  if (Math.abs(trackDy) < 0.06 && Math.abs(lrcStack.trackVy) < 0.4) {
-    if (!lrcStack.trackSettled) {
-      lrcStack.trackY = lrcStack.targetTrackY;
-      lrcStack.trackVy = 0;
-      lrcStack.trackSettled = true;
+  if (isSpotifyMode) {
+    const trackDy = lrcStack.targetTrackY - lrcStack.trackY;
+    if (Math.abs(trackDy) < 0.06 && Math.abs(lrcStack.trackVy) < 0.4) {
+      if (!lrcStack.trackSettled) {
+        lrcStack.trackY = lrcStack.targetTrackY;
+        lrcStack.trackVy = 0;
+        lrcStack.trackSettled = true;
+      }
+    } else {
+      const nextTrack = stepLyricSpring(lrcStack.trackY, lrcStack.trackVy, lrcStack.targetTrackY, springDt);
+      lrcStack.trackY = nextTrack.x;
+      lrcStack.trackVy = nextTrack.v;
+      lrcStack.trackSettled = false;
+      anyActive = true;
     }
+    applyTrackTransformToDOM(lrcStack.trackSettled);
   } else {
-    const nextTrack = stepLyricSpring(lrcStack.trackY, lrcStack.trackVy, lrcStack.targetTrackY, springDt);
-    lrcStack.trackY = nextTrack.x;
-    lrcStack.trackVy = nextTrack.v;
-    lrcStack.trackSettled = false;
-    anyActive = true;
+    lrcStack.trackY = 0;
+    lrcStack.trackVy = 0;
+    lrcStack.targetTrackY = 0;
+    lrcStack.trackSettled = true;
+    applyTrackTransformToDOM(true);
   }
-  applyTrackTransformToDOM(lrcStack.trackSettled);
 
   const len = cachedLrcCards.length;
   const winStart = Math.max(0, lrcStack.windowStart);
@@ -956,6 +1010,62 @@ function stepLyricsPhysicsFrame(rafNow) {
     const card = cachedLrcCards[i];
     const st = lrcStack.animState[i];
     if (!card || !st || !st.initialized) continue;
+
+    if (!isSpotifyMode && st.layoutMode === 'normal') {
+      if (st.settled) continue;
+
+      let lineMoving = false;
+      if (!st.moveDone) {
+        st.moveElapsed += dtMs;
+        if (st.moveDur <= 0 || st.moveElapsed >= st.moveDelay + st.moveDur) {
+          st.y = st.targetY;
+          st.moveDone = true;
+        } else if (st.moveElapsed <= st.moveDelay) {
+          st.y = st.startY;
+          lineMoving = true;
+        } else {
+          const p = sampleFluidEaseOut((st.moveElapsed - st.moveDelay) / st.moveDur);
+          st.y = st.startY + (st.targetY - st.startY) * p;
+          lineMoving = true;
+        }
+      }
+
+      if (!st.opDone) {
+        st.opElapsed += dtMs;
+        if (st.opDur <= 0 || st.opElapsed >= st.opDelay + st.opDur) {
+          st.op = st.targetOp;
+          st.opDone = true;
+        } else if (st.opElapsed <= st.opDelay) {
+          st.op = st.startOp;
+          lineMoving = true;
+        } else {
+          const p = sampleFluidEaseOut((st.opElapsed - st.opDelay) / st.opDur);
+          st.op = st.startOp + (st.targetOp - st.startOp) * p;
+          lineMoving = true;
+        }
+      }
+
+      if (!st.blurDone) {
+        st.blurElapsed += dtMs;
+        if (st.blurDur <= 0 || st.blurElapsed >= st.blurDelay + st.blurDur) {
+          st.blur = st.targetBlur;
+          st.blurDone = true;
+        } else if (st.blurElapsed <= st.blurDelay) {
+          st.blur = st.startBlur;
+          lineMoving = true;
+        } else {
+          const rawP = Math.max(0, Math.min(1, (st.blurElapsed - st.blurDelay) / st.blurDur));
+          const easeOut = 1 - (1 - rawP) * (1 - rawP);
+          st.blur = Math.max(0, st.startBlur + (st.targetBlur - st.startBlur) * easeOut);
+          lineMoving = true;
+        }
+      }
+
+      st.settled = !lineMoving;
+      if (lineMoving) anyActive = true;
+      applyCardVisualStateToDOM(card, st, i);
+      continue;
+    }
 
     const dScale = st.targetScale - st.scale;
     const dOp = st.targetOp - st.op;
@@ -1030,13 +1140,26 @@ function syncMountedLyricWindow(centerIdx, winRadius, anchorIdxOverride) {
   const frag = document.createDocumentFragment();
   const newlyAppended = [];
   const tops = lrcStack.lineTops;
+  const isSpotifyMode = isSafeLyricAnimEnabled();
+  const mountTrackY = isSpotifyMode ? 0 : (computeTargetTrackY(safeAnchor) + (lrcStack.userInteracting ? lrcStack.manualOffsetY : 0));
   for (let i = start; i <= end; i++) {
     const card = ensureLyricCard(i);
     if (card && card.parentNode !== track) {
       const topVal = (tops && tops[i] !== undefined) ? tops[i] : 0;
-      card.style.top = `${(Math.round(topVal * 10) / 10).toFixed(1)}px`;
-      if (lrcStack.animState[i]) {
-        lrcStack.animState[i].lastDomTop = Math.round(topVal * 10) / 10;
+      if (isSpotifyMode) {
+        card.style.top = `${(Math.round(topVal * 10) / 10).toFixed(1)}px`;
+        if (lrcStack.animState[i]) {
+          lrcStack.animState[i].lastDomTop = Math.round(topVal * 10) / 10;
+        }
+      } else {
+        const yVal = Math.round((topVal + mountTrackY) * 10) / 10;
+        card.style.top = '0px';
+        card.style.transform = `translate3d(0, ${yVal.toFixed(1)}px, 0)`;
+        if (lrcStack.animState[i]) {
+          lrcStack.animState[i].lastDomTop = 0;
+          lrcStack.animState[i].lastDomY = yVal;
+          lrcStack.animState[i].lastDomScale = 1;
+        }
       }
       frag.appendChild(card);
       newlyAppended.push(i);
@@ -1098,6 +1221,7 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
   const win = syncMountedLyricWindow(safeAnchor, perf.windowRadius);
   const nextTargetTrackY = computeTargetTrackY(safeAnchor);
 
+  const isSpotifyMode = isSafeLyricAnimEnabled();
   const instant = !!opts.instant;
   const prevIdx = typeof opts.prevIdx === 'number' ? opts.prevIdx : -1;
   const stepDelta = prevIdx >= 0 ? (safeAnchor - prevIdx) : 0;
@@ -1116,7 +1240,15 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
     vp.style.setProperty('--lrc-word-tf-dur', `${scaleDur(280)}ms`);
   }
 
-  if (instant) {
+  if (!isSpotifyMode) {
+    if (instant) cancelLyricsPhysicsLoop();
+    lrcStack.isFastSeekMode = isFastSeek;
+    lrcStack.trackY = 0;
+    lrcStack.trackVy = 0;
+    lrcStack.targetTrackY = 0;
+    lrcStack.trackSettled = true;
+    applyTrackTransformToDOM(true);
+  } else if (instant) {
     cancelLyricsPhysicsLoop();
     lrcStack.isFastSeekMode = false;
     lrcStack.trackY = nextTargetTrackY;
@@ -1138,20 +1270,30 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
   }
 
   const tops = lrcStack.lineTops;
-  const maxBlurWindow = Math.min(5, perf.blurWindow);
+  const maxBlurWindow = isSpotifyMode ? Math.min(5, perf.blurWindow) : perf.blurWindow;
   if (lrcStack.animState.length !== len) {
     lrcStack.animState = new Array(len);
   }
 
-  let anyNeedAnim = !lrcStack.trackSettled;
+  let anyNeedAnim = isSpotifyMode && !lrcStack.trackSettled;
+
+  const STAGGER_STEP_MS = 54;
+  const STAGGER_MAX_MS = 680;
+  const normalMoveDurMs = instant ? 0 : (isFastSeek ? 380 : 800);
+  const normalOpDurMs = instant ? 0 : (isFastSeek ? 280 : 430);
+  const normalBlurDurMs = instant ? 0 : (isFastSeek ? 260 : 400);
 
   for (let i = win.start; i <= win.end; i++) {
     const card = cachedLrcCards[i];
     const dist = i - safeAnchor;
     const absDist = Math.abs(dist);
-    const prof = isIntro
-      ? (i === 0 ? { opacity: 0.62, blur: 0, scale: 1.00 } : getFocusVisualProfile(absDist + 1))
-      : getFocusVisualProfile(absDist);
+    const prof = isSpotifyMode
+      ? (isIntro
+          ? (i === 0 ? { opacity: 0.62, blur: 0, scale: 1.00 } : getFocusVisualProfile(absDist + 1))
+          : getFocusVisualProfile(absDist))
+      : (isIntro
+          ? (i === 0 ? { opacity: 0.56, blur: 0.6, scale: 1.0 } : getNormalFocusVisualProfile(absDist + 1))
+          : getNormalFocusVisualProfile(absDist));
 
     const withinBlurWindow = perf.blurEnabled && absDist <= maxBlurWindow;
     const targetOp = prof.opacity;
@@ -1163,9 +1305,104 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
       card.classList.toggle('active', shouldBeActive);
     }
 
+    if (!isSpotifyMode) {
+      const targetY = tops[i] + nextTargetTrackY;
+      const prevSt = lrcStack.animState[i];
+      const canAnimateFromPrev = !instant && prevSt && prevSt.initialized && prevSt.layoutMode === 'normal';
+      const curY = canAnimateFromPrev && typeof prevSt.y === 'number' ? prevSt.y : targetY;
+      const curOp = canAnimateFromPrev && typeof prevSt.op === 'number' ? prevSt.op : targetOp;
+      const curBlur = canAnimateFromPrev && typeof prevSt.blur === 'number' ? prevSt.blur : targetBlur;
+
+      let moveDelay = 0;
+      if (canAnimateFromPrev && !isFastSeek) {
+        if (stepDelta === 1) {
+          if (i !== safeAnchor && i !== prevIdx && dist >= 1) {
+            const d = dist - 1;
+            moveDelay = Math.min(STAGGER_MAX_MS, Math.max(0, (d + 1) * STAGGER_STEP_MS));
+          }
+        } else if (stepDelta === -1) {
+          if (i !== safeAnchor && i !== prevIdx && dist >= 2) {
+            const d = dist - 2;
+            moveDelay = Math.min(STAGGER_MAX_MS, Math.max(0, (d + 1) * STAGGER_STEP_MS));
+          }
+        }
+        const isMovingInFlight = !prevSt.moveDone && prevSt.moveElapsed > prevSt.moveDelay;
+        if (isMovingInFlight && moveDelay > 0) {
+          moveDelay = Math.min(moveDelay, Math.min(96, absDist * 18));
+        }
+      }
+
+      let opDelay = 0;
+      let blurDelay = 0;
+      if (canAnimateFromPrev) {
+        if (isFastSeek) {
+          opDelay = (i === safeAnchor) ? 25 : 0;
+          blurDelay = (i === safeAnchor) ? 20 : 0;
+        } else if (i === safeAnchor) {
+          opDelay = 45;
+          blurDelay = 40;
+        } else if (i === prevIdx) {
+          opDelay = 0;
+          blurDelay = 20;
+        } else {
+          opDelay = Math.min(140, Math.round(moveDelay * 0.45));
+          blurDelay = Math.min(130, Math.round(moveDelay * 0.42));
+        }
+      }
+
+      const needMove = canAnimateFromPrev && Math.abs(targetY - curY) >= 0.08;
+      const needOp = canAnimateFromPrev && Math.abs(targetOp - curOp) >= 0.003;
+      const needBlur = canAnimateFromPrev && Math.abs(targetBlur - curBlur) >= 0.04;
+      const needAny = needMove || needOp || needBlur;
+
+      const st = {
+        layoutMode: 'normal',
+        y: needMove ? curY : targetY,
+        startY: needMove ? curY : targetY,
+        targetY,
+        moveElapsed: 0,
+        moveDelay: needMove ? moveDelay : 0,
+        moveDur: needMove ? normalMoveDurMs : 0,
+        moveDone: !needMove,
+        scale: 1.0,
+        vScale: 0,
+        targetScale: 1.0,
+        op: needOp ? curOp : targetOp,
+        startOp: needOp ? curOp : targetOp,
+        targetOp,
+        opElapsed: 0,
+        opDelay: needOp ? opDelay : 0,
+        opDur: needOp ? normalOpDurMs : 0,
+        opDone: !needOp,
+        blur: needBlur ? curBlur : targetBlur,
+        startBlur: needBlur ? curBlur : targetBlur,
+        targetBlur,
+        blurElapsed: 0,
+        blurDelay: needBlur ? blurDelay : 0,
+        blurDur: needBlur ? normalBlurDurMs : 0,
+        blurDone: !needBlur,
+        inViewport: false,
+        blurEnabled: withinBlurWindow && (targetBlur > 0 || curBlur > 0.04),
+        settled: !needAny,
+        initialized: true,
+        lastDomTop: prevSt && typeof prevSt.lastDomTop === 'number' ? prevSt.lastDomTop : NaN,
+        lastDomY: prevSt && typeof prevSt.lastDomY === 'number' ? prevSt.lastDomY : NaN,
+        lastDomScale: prevSt && typeof prevSt.lastDomScale === 'number' ? prevSt.lastDomScale : NaN,
+        lastDomOp: prevSt && typeof prevSt.lastDomOp === 'number' ? prevSt.lastDomOp : NaN,
+        lastDomBlur: prevSt && typeof prevSt.lastDomBlur === 'number' ? prevSt.lastDomBlur : NaN,
+        lastDomVis: prevSt ? prevSt.lastDomVis : ''
+      };
+      lrcStack.animState[i] = st;
+      if (needAny) anyNeedAnim = true;
+      applyCardTopToDOM(card, st, 0);
+      applyCardVisualStateToDOM(card, st, i);
+      continue;
+    }
+
     let st = lrcStack.animState[i];
-    if (instant || !st || !st.initialized) {
+    if (instant || !st || !st.initialized || st.layoutMode !== 'spotify') {
       st = {
+        layoutMode: 'spotify',
         scale: targetScale,
         vScale: 0,
         targetScale,
@@ -1178,6 +1415,7 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
         settled: true,
         initialized: true,
         lastDomTop: st && typeof st.lastDomTop === 'number' ? st.lastDomTop : NaN,
+        lastDomY: NaN,
         lastDomScale: NaN,
         lastDomOp: NaN,
         lastDomBlur: targetBlur === 0 ? 0 : NaN,
@@ -1236,6 +1474,19 @@ function getManualOffsetBounds(activeIdx) {
   };
 }
 
+function getCurrentScrubOffsetFromRest(activeIdx) {
+  const baseTrackY = computeTargetTrackY(Math.max(0, activeIdx));
+  if (isSafeLyricAnimEnabled()) {
+    return lrcStack.trackY - baseTrackY;
+  }
+  const len = cachedLrcCards.length;
+  if (!len || lrcStack.lineTops.length !== len) return 0;
+  const safeIdx = Math.max(0, Math.min(len - 1, activeIdx));
+  const restY = lrcStack.lineTops[safeIdx] + baseTrackY;
+  const st = lrcStack.animState[safeIdx];
+  return (st && st.initialized && typeof st.y === 'number') ? (st.y - restY) : 0;
+}
+
 function clampManualOffsetY(rawOffset, activeIdx) {
   const { minOffset, maxOffset } = getManualOffsetBounds(activeIdx);
   if (rawOffset < minOffset) return minOffset + (rawOffset - minOffset) * 0.25;
@@ -1256,6 +1507,7 @@ function renderScrubFrame() {
   const len = cachedLrcCards.length;
   if (!vp || !track || !len || lrcStack.lineTops.length !== len || lrcStack.vpHeight <= 0) return;
 
+  const isSpotifyMode = isSafeLyricAnimEnabled();
   const vpH = lrcStack.vpHeight;
   const activeIdx = Math.max(0, Math.min(len - 1, lastActiveLrcIdx));
   const baseTrackY = computeTargetTrackY(activeIdx);
@@ -1276,11 +1528,21 @@ function renderScrubFrame() {
   const perf = getLyricsPerfConfig();
   const win = syncMountedLyricWindow(focusApproxIdx, perf.windowRadius, activeIdx);
   const updatedBaseTrackY = computeTargetTrackY(activeIdx);
-  lrcStack.trackY = updatedBaseTrackY + lrcStack.manualOffsetY;
-  lrcStack.trackVy = 0;
-  lrcStack.targetTrackY = lrcStack.trackY;
-  lrcStack.trackSettled = false;
-  applyTrackTransformToDOM(false);
+  const effectiveTrackY = updatedBaseTrackY + lrcStack.manualOffsetY;
+
+  if (isSpotifyMode) {
+    lrcStack.trackY = effectiveTrackY;
+    lrcStack.trackVy = 0;
+    lrcStack.targetTrackY = effectiveTrackY;
+    lrcStack.trackSettled = false;
+    applyTrackTransformToDOM(false);
+  } else {
+    lrcStack.trackY = 0;
+    lrcStack.trackVy = 0;
+    lrcStack.targetTrackY = 0;
+    lrcStack.trackSettled = true;
+    applyTrackTransformToDOM(true);
+  }
 
   const anchorHeight = lrcStack.metrics[activeIdx]?.height || 44;
   const stepPitch = Math.max(42, anchorHeight + lrcStack.lineGap);
@@ -1291,33 +1553,51 @@ function renderScrubFrame() {
   for (let i = win.start; i <= win.end; i++) {
     const card = cachedLrcCards[i];
     const h = lrcStack.metrics[i].height;
-    const screenY = lrcStack.lineTops[i] + lrcStack.trackY;
+    const screenY = lrcStack.lineTops[i] + effectiveTrackY;
     const lineCenterY = screenY + h * 0.5;
     const distSteps = Math.abs(lineCenterY - anchorY) / stepPitch;
-    // Clear, blur-free readability while user manually browses lyrics
     const scrubOp = Math.max(0.42, 1 - Math.pow(Math.min(1, distSteps / 5.0), 0.85) * 0.55);
 
     const prevSt = lrcStack.animState[i];
     const st = {
+      layoutMode: isSpotifyMode ? 'spotify' : 'normal',
+      y: screenY,
+      startY: screenY,
+      targetY: screenY,
+      moveElapsed: 0,
+      moveDelay: 0,
+      moveDur: 0,
+      moveDone: true,
       scale: 1.0,
       vScale: 0,
       targetScale: 1.0,
       op: scrubOp,
+      startOp: scrubOp,
       targetOp: scrubOp,
+      opElapsed: 0,
+      opDelay: 0,
+      opDur: 0,
+      opDone: true,
       blur: 0,
+      startBlur: 0,
       targetBlur: 0,
+      blurElapsed: 0,
+      blurDelay: 0,
+      blurDur: 0,
+      blurDone: true,
       inViewport: false,
       blurEnabled: false,
-      settled: false,
+      settled: true,
       initialized: true,
       lastDomTop: prevSt ? prevSt.lastDomTop : NaN,
+      lastDomY: prevSt ? prevSt.lastDomY : NaN,
       lastDomScale: prevSt ? prevSt.lastDomScale : NaN,
       lastDomOp: prevSt ? prevSt.lastDomOp : NaN,
       lastDomBlur: prevSt ? prevSt.lastDomBlur : NaN,
       lastDomVis: prevSt ? prevSt.lastDomVis : ''
     };
     lrcStack.animState[i] = st;
-    applyCardTopToDOM(card, st, lrcStack.lineTops[i]);
+    applyCardTopToDOM(card, st, isSpotifyMode ? lrcStack.lineTops[i] : 0);
     applyCardVisualStateToDOM(card, st, i);
   }
 }
@@ -1376,12 +1656,11 @@ function onViewportPointerDown(e) {
     lrcStack.resumeTimer = null;
   }
 
-  const baseTrackY = computeTargetTrackY(Math.max(0, lastActiveLrcIdx));
   lrcStack.activePointerId = e.pointerId;
   lrcStack.startClientY = e.clientY;
   lrcStack.startManualOffsetY = lrcStack.isUserScrolling
     ? lrcStack.manualOffsetY
-    : (lrcStack.trackY - baseTrackY);
+    : getCurrentScrubOffsetFromRest(lastActiveLrcIdx);
   lrcStack.scrubMoved = false;
 
   cancelLyricsPhysicsLoop();
@@ -1439,8 +1718,7 @@ function onViewportWheel(e) {
     if (!measureLyricMetrics()) return;
   }
   if (!lrcStack.isUserScrolling) {
-    const baseTrackY = computeTargetTrackY(Math.max(0, lastActiveLrcIdx));
-    lrcStack.manualOffsetY = lrcStack.trackY - baseTrackY;
+    lrcStack.manualOffsetY = getCurrentScrubOffsetFromRest(lastActiveLrcIdx);
   }
   setUserScrollingState(true);
   lrcStack.viewport.classList.add('is-scrubbing');
@@ -1530,10 +1808,20 @@ function initLyricScrollController() {
               const safeAnchor = Math.max(0, Math.min(cachedLrcCards.length - 1, lastActiveLrcIdx));
               const winStart = Math.max(0, lrcStack.windowStart);
               const winEnd = Math.min(cachedLrcCards.length - 1, lrcStack.windowEnd);
-              for (let i = winStart; i <= winEnd; i++) {
-                applyCardTopToDOM(cachedLrcCards[i], lrcStack.animState[i], lrcStack.lineTops[i]);
+              const nextTrackY = computeTargetTrackY(safeAnchor);
+              if (isSafeLyricAnimEnabled()) {
+                for (let i = winStart; i <= winEnd; i++) {
+                  applyCardTopToDOM(cachedLrcCards[i], lrcStack.animState[i], lrcStack.lineTops[i]);
+                }
+                lrcStack.targetTrackY = nextTrackY;
+              } else {
+                for (let i = winStart; i <= winEnd; i++) {
+                  const st = lrcStack.animState[i];
+                  if (st && st.initialized && st.layoutMode === 'normal') {
+                    st.targetY = lrcStack.lineTops[i] + nextTrackY;
+                  }
+                }
               }
-              lrcStack.targetTrackY = computeTargetTrackY(safeAnchor);
               lrcStack.metricsDirty = false;
             } else {
               lrcStack.metricsDirty = true;

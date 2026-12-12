@@ -9,7 +9,9 @@
 const NATIVE_STREAM_BASE = 'https://local-media.internal';
 
 function getAndroidBridge() {
-  return window.AndroidMusicBridge || window.AndroidBridge || null;
+  const legacy = window.AndroidMusicBridge || window.AndroidBridge || null;
+  if (legacy) return legacy;
+  return hasCapacitorLocalMusicBridge() ? (window.YMSNativeBridge || window.YMSNative || null) : null;
 }
 
 function hasCapacitorLocalMusicBridge() {
@@ -77,7 +79,8 @@ function resolveNativeCoverUrl(rawTrack, trackId) {
       if (b.hasCoverEndpoint()) return `${NATIVE_STREAM_BASE}/cover?id=${encodeURIComponent(trackId)}`;
     } catch (e) {}
   }
-  if (hasCapacitorLocalMusicBridge() && !b) {
+  const legacyBridge = window.AndroidMusicBridge || window.AndroidBridge || null;
+  if (hasCapacitorLocalMusicBridge() && !legacyBridge) {
     return defaultSvgCover;
   }
   return hasNativeMusicBridge() ? `${NATIVE_STREAM_BASE}/cover?id=${encodeURIComponent(trackId)}` : defaultSvgCover;

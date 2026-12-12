@@ -68,12 +68,63 @@ function toggleDynamicArt(enabled) {
   }
 }
 
-function executeClearAllData() {
-  if (window.indexedDB) {
-    try { indexedDB.deleteDatabase(typeof DB_NAME !== 'undefined' ? DB_NAME : 'YMS_Music_DB'); } catch (e) {}
-    try { indexedDB.deleteDatabase('YMS_Hybrid_Persist_DB'); } catch (e) {}
+async function executeClearAllData() {
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+    try {
+      navigator.serviceWorker.controller.postMessage({ type: 'YMS_AUTH_SIGN_OUT' });
+    } catch (_e) {}
   }
-  try { localStorage.clear(); } catch (e) {}
+
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  try {
+    if (window.idb && typeof window.idb.close === 'function') {
+      window.idb.close();
+    }
+  } catch (_e) {}
+
+  if (window.indexedDB) {
+    const dbNames = Array.from(new Set([
+      typeof DB_NAME !== 'undefined' ? DB_NAME : 'YMS_Hybrid_Lite_DB',
+      'YMS_Hybrid_Lite_DB',
+      'yms_auth_sw_db'
+    ]));
+    await Promise.all(
+      dbNames.map(
+        (name) =>
+          new Promise((resolve) => {
+            let settled = false;
+            const done = () => {
+              if (!settled) {
+                settled = true;
+                resolve();
+              }
+            };
+            const timer = setTimeout(done, 450);
+            try {
+              const req = indexedDB.deleteDatabase(name);
+              req.onsuccess = req.onerror = req.onblocked = () => {
+                clearTimeout(timer);
+                done();
+              };
+            } catch (_e) {
+              clearTimeout(timer);
+              done();
+            }
+          })
+      )
+    );
+  }
+
+  if ('caches' in window) {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch (_e) {}
+  }
+
+  try { localStorage.clear(); } catch (_e) {}
+  try { sessionStorage.clear(); } catch (_e) {}
   location.reload();
 }
 

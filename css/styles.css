@@ -851,7 +851,7 @@
       cursor: pointer;
       opacity: 0.06;
       filter: none;
-      transform: translate3d(0, 0, 0) scale(0.95);
+      transform: translate3d(0, 0, 0);
       transform-origin: center center;
       backface-visibility: hidden;
       contain: layout style;
@@ -899,9 +899,7 @@
     /* Active Line: Crisp sharpness + soft Active Glow (never alters font-weight/metrics) */
     .lrc-line-card.active .lrc-line {
       color: #FFFFFF;
-      text-shadow:
-        0 0 18px rgba(255, 255, 255, 0.45),
-        0 0 32px rgba(var(--primary-rgb), 0.24);
+      text-shadow: 0 2px 18px rgba(var(--primary-rgb), 0.42);
     }
     body.theme-light .lrc-line-card.active .lrc-line {
       color: var(--primary);
