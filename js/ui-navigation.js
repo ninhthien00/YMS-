@@ -404,6 +404,10 @@ function setTab(name, el, opts = {}) {
   updateMiniPlayerVisibility();
   if (typeof updateUnifiedMultiSelectBarUI === 'function') updateUnifiedMultiSelectBarUI();
 
+  if (prevName === 'lyrics' && name !== 'lyrics' && typeof onLyricsTabDeactivated === 'function') {
+    onLyricsTabDeactivated();
+  }
+
   if (name === 'lyrics') {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {

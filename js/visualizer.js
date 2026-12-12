@@ -198,6 +198,7 @@ function initAudioNodes() {
 }
 
 function setVisualizerStyle(style) {
+  if (window.visualizerStyle === style) return;
   window.visualizerStyle = style;
   safeSetStorage('yms_viz_style', style);
   setSegmentedActive('seg-viz-style', style);

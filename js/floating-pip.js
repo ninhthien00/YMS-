@@ -711,7 +711,7 @@
           return { status: emptyStatus, hasLyrics: false, activeIndex: -1, trackId: snapId, current: '', next: [], nextLine: '' };
         }
         const offset = (typeof lrcOffset === 'number' && isFinite(lrcOffset)) ? lrcOffset : 0;
-        const adj = Math.max(0, (Number(currTime) || 0) - offset);
+        const adj = (Number(currTime) || 0) + offset;
         let idx = -1;
         if (typeof findActiveLyricIndex === 'function') {
           idx = findActiveLyricIndex(adj);

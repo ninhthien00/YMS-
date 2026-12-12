@@ -30,11 +30,28 @@ function setSleepTimer(val) {
 }
 
 function setThemeMode(mode) {
-  document.body.classList.remove('theme-amoled', 'theme-light');
-  if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-theme-mode', mode);
-  if (mode === 'amoled') document.body.classList.add('theme-amoled');
-  else if (mode === 'light') document.body.classList.add('theme-light');
-  safeSetStorage('yms_theme_mode', mode);
+  const targetMode = (mode === 'amoled' || mode === 'light') ? mode : 'dark';
+  const prevAmoled = document.body.classList.contains('theme-amoled');
+  const prevLight = document.body.classList.contains('theme-light');
+  const wantAmoled = targetMode === 'amoled';
+  const wantLight = targetMode === 'light';
+  if (prevAmoled !== wantAmoled) document.body.classList.toggle('theme-amoled', wantAmoled);
+  if (prevLight !== wantLight) document.body.classList.toggle('theme-light', wantLight);
+
+  if (wantLight || (typeof isDynamicArtEnabled !== 'undefined' && !isDynamicArtEnabled)) {
+    const docRoot = document.documentElement;
+    if (docRoot && docRoot.style) {
+      docRoot.style.removeProperty('--primary');
+      docRoot.style.removeProperty('--primary-rgb');
+    }
+    const appContainer = document.querySelector('.app-container');
+    if (appContainer && appContainer.style.background) {
+      appContainer.style.background = '';
+    }
+  }
+
+  if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-theme-mode', targetMode);
+  safeSetStorage('yms_theme_mode', targetMode);
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
   }
@@ -148,6 +165,7 @@ var YMSSettings = (() => {
   const DEV_TAP_WINDOW_MS = 1500;
   let activeGroup = null;
   let currentQuery = '';
+  let lastRenderedSearchKey = '';
   let versionTapTimestamps = [];
 
   const GROUPS = {
@@ -257,11 +275,15 @@ var YMSSettings = (() => {
   function setElementProgressiveHidden(el, shouldHide) {
     if (!el) return;
     const hide = !!shouldHide;
-    el.classList.toggle('set-progressive-hidden', hide);
-    el.hidden = hide;
+    if (el.classList.contains('set-progressive-hidden') !== hide) {
+      el.classList.toggle('set-progressive-hidden', hide);
+    }
+    if (el.hidden !== hide) {
+      el.hidden = hide;
+    }
     if (hide) {
-      el.setAttribute('aria-hidden', 'true');
-    } else {
+      if (el.getAttribute('aria-hidden') !== 'true') el.setAttribute('aria-hidden', 'true');
+    } else if (el.hasAttribute('aria-hidden')) {
       el.removeAttribute('aria-hidden');
     }
   }
@@ -358,29 +380,26 @@ var YMSSettings = (() => {
     } else {
       real.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    setTimeout(() => {
-      real.checked = !!document.getElementById(toggleId)?.checked;
-      const mirror = document.querySelector(`[data-search-toggle="${toggleId}"]`);
-      if (mirror) mirror.checked = real.checked;
-      refreshAll();
-    }, 40);
+    const mirror = document.querySelector(`[data-search-toggle="${toggleId}"]`);
+    if (mirror && mirror.checked !== !!real.checked) mirror.checked = !!real.checked;
   }
 
-  function renderSearchResults() {
+  function renderSearchResults(forceRebuild = false) {
     const resultsEl = document.getElementById('settings-search-results');
     const groupsEl = document.getElementById('settings-groups-list');
     if (!resultsEl || !groupsEl) return;
 
     const qFold = foldText(currentQuery);
     if (!qFold) {
+      lastRenderedSearchKey = '';
       resultsEl.classList.remove('active');
-      resultsEl.innerHTML = '';
-      groupsEl.style.display = '';
+      if (resultsEl.innerHTML !== '') resultsEl.innerHTML = '';
+      if (groupsEl.style.display !== '') groupsEl.style.display = '';
       return;
     }
 
-    groupsEl.style.display = 'none';
-    resultsEl.classList.add('active');
+    if (groupsEl.style.display !== 'none') groupsEl.style.display = 'none';
+    if (!resultsEl.classList.contains('active')) resultsEl.classList.add('active');
     const lang = getLang();
     const tokens = qFold.split(/\s+/).filter(Boolean);
 
@@ -389,6 +408,21 @@ var YMSSettings = (() => {
       const hay = foldText(`${item.vi} ${item.en} ${getGroupTitle(item.group)} ${item.keywords}`);
       return tokens.every(tok => hay.includes(tok));
     });
+
+    const matchIdsKey = matches.map(m => m.id).join(',');
+    const searchKey = `${qFold}|${lang}|${matchIdsKey}`;
+    if (!forceRebuild && lastRenderedSearchKey === searchKey) {
+      matches.forEach(item => {
+        if (!item.toggleId) return;
+        const realEl = document.getElementById(item.toggleId);
+        const mirror = resultsEl.querySelector(`[data-search-toggle="${item.toggleId}"]`);
+        if (realEl && mirror && mirror.checked !== !!realEl.checked) {
+          mirror.checked = !!realEl.checked;
+        }
+      });
+      return;
+    }
+    lastRenderedSearchKey = searchKey;
 
     if (!matches.length) {
       resultsEl.innerHTML = `<div class="settings-empty-search">${lang === 'en' ? 'No matching settings found.' : 'Không tìm thấy cài đặt phù hợp.'}</div>`;
@@ -647,12 +681,18 @@ var YMSSettings = (() => {
     }
   }
 
+  function setTextIfChanged(el, nextText) {
+    if (el && el.innerText !== nextText) el.innerText = nextText;
+  }
+
   function refreshControlStates() {
     const eqChk = document.getElementById('toggle-eq-enabled');
-    if (eqChk && typeof eqEnabled === 'boolean') eqChk.checked = !!eqEnabled;
+    if (eqChk && typeof eqEnabled === 'boolean' && eqChk.checked !== !!eqEnabled) eqChk.checked = !!eqEnabled;
 
     const wordSyncChk = document.getElementById('toggle-word-sync');
-    if (wordSyncChk && typeof isWordSyncEnabled === 'boolean') wordSyncChk.checked = !!isWordSyncEnabled;
+    if (wordSyncChk && typeof isWordSyncEnabled === 'boolean' && wordSyncChk.checked !== !!isWordSyncEnabled) {
+      wordSyncChk.checked = !!isWordSyncEnabled;
+    }
 
     const eqVal = document.getElementById('set-eq-preset-val');
     if (eqVal) {
@@ -660,7 +700,7 @@ var YMSSettings = (() => {
         ? savedEqPreset
         : (typeof detectMatchingEqPreset === 'function' ? detectMatchingEqPreset(savedEqGains) : 'flat');
       const labels = { flat: 'Flat', bass: 'Bass', pop: 'Pop', rock: 'Rock', vocal: 'Vocal', custom: 'Tùy chỉnh' };
-      eqVal.innerText = labels[preset] || 'Tùy chỉnh';
+      setTextIfChanged(eqVal, labels[preset] || 'Tùy chỉnh');
     }
 
     const sleepValEl = document.getElementById('set-sleep-timer-val');
@@ -668,12 +708,12 @@ var YMSSettings = (() => {
       const sleepLabels = getLang() === 'en'
         ? { off: 'Off', '15': '15 min', '30': '30 min', '60': '60 min', eot: 'End of track' }
         : { off: 'Tắt', '15': '15 phút', '30': '30 phút', '60': '60 phút', eot: 'Hết bài' };
-      sleepValEl.innerText = sleepLabels[sleepTimerType] || 'Tắt';
+      setTextIfChanged(sleepValEl, sleepLabels[sleepTimerType] || 'Tắt');
     }
 
     const lrcSizeEl = document.getElementById('set-lrc-fontsize-val');
     if (lrcSizeEl && typeof currentFontSize === 'number') {
-      lrcSizeEl.innerText = `${currentFontSize}px`;
+      setTextIfChanged(lrcSizeEl, `${currentFontSize}px`);
     }
 
     if (typeof applyLyricAnimSpeedUI === 'function') {
@@ -690,15 +730,17 @@ var YMSSettings = (() => {
         ? { low: 'Low', medium: 'Medium', high: 'High' }
         : { low: 'Thấp', medium: 'Trung bình', high: 'Cao' };
       if (perfValEl) {
-        perfValEl.innerText = mode === 'auto'
+        const nextPerfVal = mode === 'auto'
           ? (lang === 'en' ? `Auto (${tierNames[tier] || tier})` : `Tự động (${tierNames[tier] || tier})`)
           : (tierNames[mode] || mode);
+        setTextIfChanged(perfValEl, nextPerfVal);
       }
       if (perfSubEl) {
         const hw = window.YMSPerf.getHardwareSummary();
-        perfSubEl.innerText = lang === 'en'
+        const nextPerfSub = lang === 'en'
           ? `${hw ? hw + ' · ' : ''}Active tier: ${tier.toUpperCase()}`
           : `${hw ? hw + ' · ' : ''}Mức đang chạy: ${tierNames[tier] || tier}`;
+        setTextIfChanged(perfSubEl, nextPerfSub);
       }
     }
 
@@ -706,13 +748,13 @@ var YMSSettings = (() => {
     const coverBadge = document.getElementById('cover-size-val-badge');
     if (typeof playerCoverSize === 'number') {
       if (coverSlider && parseInt(coverSlider.value, 10) !== playerCoverSize) coverSlider.value = playerCoverSize;
-      if (coverBadge) coverBadge.innerText = `${playerCoverSize}%`;
+      setTextIfChanged(coverBadge, `${playerCoverSize}%`);
       if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-cover-size-presets', playerCoverSize);
     }
 
     if (activeGroup) {
       const titleEl = document.getElementById('settings-detail-title');
-      if (titleEl) titleEl.innerText = getGroupTitle(activeGroup);
+      setTextIfChanged(titleEl, getGroupTitle(activeGroup));
     }
 
     syncProgressiveSettingGroups();
@@ -726,7 +768,7 @@ var YMSSettings = (() => {
     const appSum = document.getElementById('set-sum-appearance');
     if (appSum) {
       const eqTag = isEqFeatureEnabled() ? 'EQ' : (lang === 'en' ? 'EQ Off' : 'Tắt EQ');
-      appSum.innerText = `${themeNames[theme] || theme} · ${layoutNames[playerLayout] || playerLayout} · ${eqTag}`;
+      setTextIfChanged(appSum, `${themeNames[theme] || theme} · ${layoutNames[playerLayout] || playerLayout} · ${eqTag}`);
     }
 
     const lrcSum = document.getElementById('set-sum-lyrics');
@@ -737,7 +779,7 @@ var YMSSettings = (() => {
       const floatTxt = isFloatingModeEnabled()
         ? (lang === 'en' ? 'Floating On' : 'Cửa sổ nổi bật')
         : (lang === 'en' ? 'Floating Off' : 'Cửa sổ nổi tắt');
-      lrcSum.innerText = `${modeTxt} · ${currentFontSize || 20}px${spdTag} · ${floatTxt}`;
+      setTextIfChanged(lrcSum, `${modeTxt} · ${currentFontSize || 20}px${spdTag} · ${floatTxt}`);
     }
 
     // Accounts & Music Sources summary + detail rows
@@ -759,29 +801,30 @@ var YMSSettings = (() => {
     const ytAccSub = document.getElementById('set-yt-acc-sub');
     const ytAccBtn = document.getElementById('btn-set-yt-account-action');
     const ytExtra = document.getElementById('set-yt-account-extra-actions');
-    if (ytAccTitle) ytAccTitle.innerText = ytAccConnected ? (ytDisplay || 'Đã kết nối Google') : 'Chưa kết nối Google';
-    if (ytAccSub) ytAccSub.innerText = ytAccConnected ? (ytEmail || 'Phiên đồng bộ YouTube đang hoạt động') : 'Đăng nhập để đồng bộ Playlist và video đã thích';
-    if (ytAccBtn) ytAccBtn.innerText = ytAccConnected ? 'Làm mới' : 'Đăng nhập';
-    if (ytExtra) ytExtra.style.display = ytAccConnected ? 'flex' : 'none';
+    setTextIfChanged(ytAccTitle, ytAccConnected ? (ytDisplay || 'Đã kết nối Google') : 'Chưa kết nối Google');
+    setTextIfChanged(ytAccSub, ytAccConnected ? (ytEmail || 'Phiên đồng bộ YouTube đang hoạt động') : 'Đăng nhập để đồng bộ Playlist và video đã thích');
+    setTextIfChanged(ytAccBtn, ytAccConnected ? 'Làm mới' : 'Đăng nhập');
+    const nextYtExtraDisplay = ytAccConnected ? 'flex' : 'none';
+    if (ytExtra && ytExtra.style.display !== nextYtExtraDisplay) ytExtra.style.display = nextYtExtraDisplay;
 
     const ytQuotaSub = document.getElementById('set-yt-quota-sub');
     const ytRetryBtn = document.getElementById('btn-set-yt-retry-quota');
     if (ytQuotaSub) {
       if (isQuotaExceeded()) {
-        ytQuotaSub.innerText = 'API tạm hết quota — đang dùng cache & trình phát nhúng';
-        if (ytRetryBtn) ytRetryBtn.style.display = 'inline-flex';
-      } else {
-        if (ytRetryBtn) ytRetryBtn.style.display = 'none';
+        setTextIfChanged(ytQuotaSub, 'API tạm hết quota — đang dùng cache & trình phát nhúng');
+        if (ytRetryBtn && ytRetryBtn.style.display !== 'inline-flex') ytRetryBtn.style.display = 'inline-flex';
+      } else if (ytRetryBtn && ytRetryBtn.style.display !== 'none') {
+        ytRetryBtn.style.display = 'none';
       }
     }
     const ytCacheSub = document.getElementById('set-yt-cache-sub');
-    if (ytCacheSub) ytCacheSub.innerText = `${cacheStats.searchCount || 0} tìm kiếm · ${cacheStats.metaCount || 0} metadata video`;
+    setTextIfChanged(ytCacheSub, `${cacheStats.searchCount || 0} tìm kiếm · ${cacheStats.metaCount || 0} metadata video`);
     const ytHistSub = document.getElementById('set-yt-history-sub');
-    if (ytHistSub) ytHistSub.innerText = `${cacheStats.historyCount || 0} từ khóa đã lưu`;
+    setTextIfChanged(ytHistSub, `${cacheStats.historyCount || 0} từ khóa đã lưu`);
 
     const songCount = Array.isArray(allSongs) ? allSongs.length : 0;
     const libSub = document.getElementById('set-lib-stats-sub');
-    if (libSub) libSub.innerText = `${songCount} bài hát trong thư viện · Giữ nguyên playlist & metadata`;
+    setTextIfChanged(libSub, `${songCount} bài hát trong thư viện · Giữ nguyên playlist & metadata`);
 
     const sourcesSum = document.getElementById('set-sum-sources');
     if (sourcesSum) {
@@ -791,7 +834,7 @@ var YMSSettings = (() => {
       const libPart = songCount > 0
         ? (lang === 'en' ? `${songCount} tracks` : `${songCount} bài hát`)
         : (lang === 'en' ? 'No local tracks' : 'Chưa quét nhạc');
-      sourcesSum.innerText = `${ytPart} · ${libPart}`;
+      setTextIfChanged(sourcesSum, `${ytPart} · ${libPart}`);
     }
 
     // System summary
@@ -800,7 +843,7 @@ var YMSSettings = (() => {
       const langLabel = lang === 'en' ? 'English' : 'Tiếng Việt';
       const tierTxt = window.YMSPerf ? window.YMSPerf.getTier().toUpperCase() : 'HIGH';
       const devSuffix = isDeveloperMode() ? ' · Dev' : '';
-      sysSum.innerText = `${langLabel} · ${tierTxt} · v1.0${devSuffix}`;
+      setTextIfChanged(sysSum, `${langLabel} · ${tierTxt} · v1.0${devSuffix}`);
     }
   }
 

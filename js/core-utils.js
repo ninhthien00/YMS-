@@ -357,9 +357,15 @@
   root.setSegmentedActive = function (containerId, val) {
     var box = document.getElementById(containerId);
     if (!box) return;
-    box.querySelectorAll('.seg-btn').forEach(function (btn) {
-      btn.classList.toggle('active', String(btn.dataset.val) === String(val));
-    });
+    var valStr = String(val);
+    var btns = box.querySelectorAll('.seg-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var btn = btns[i];
+      var want = String(btn.dataset.val) === valStr;
+      if (btn.classList.contains('active') !== want) {
+        btn.classList.toggle('active', want);
+      }
+    }
   };
 
   var lastAppliedBlurKey = '';
@@ -380,16 +386,17 @@
     var badge = document.getElementById('blur-val-badge');
     if (slider && parseInt(slider.value, 10) !== clamped) slider.value = clamped;
     if (badge) {
-      badge.innerText = clamped === 0
+      var nextBadge = clamped === 0
         ? '0px (Tắt)'
         : (effectiveBlur < clamped ? effectiveBlur + 'px (Tối ưu)' : clamped + 'px');
+      if (badge.innerText !== nextBadge) badge.innerText = nextBadge;
     }
 
     if (lastAppliedBlurKey !== blurKey) {
       lastAppliedBlurKey = blurKey;
       var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
       var glowBlur = tierName === 'high' ? Math.round(effectiveBlur * 0.32) : 0;
-      var uiGlassBlur = uiBlurDisabled ? 0 : Math.max(8, Math.min(18, Math.round(effectiveBlur * 0.24)));
+      var uiGlassBlur = uiBlurDisabled ? 0 : 16;
 
       var docRoot = document.documentElement;
       docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
@@ -398,26 +405,37 @@
       docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
 
       var bgBlurEl = document.getElementById('bg-blur');
-      if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', effectiveBlur === 0);
-      if (document.body) document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
+      if (bgBlurEl && bgBlurEl.classList.contains('no-blur') !== (effectiveBlur === 0)) {
+        bgBlurEl.classList.toggle('no-blur', effectiveBlur === 0);
+      }
+      if (document.body && document.body.classList.contains('no-ui-blur') !== !!uiBlurDisabled) {
+        document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
+      }
     }
     root.setSegmentedActive('seg-blur-presets', clamped);
   };
 
+  var lastAppliedCoverScale = '';
   root.setPlayerCoverSize = function (val) {
     var parsed = parseInt(val, 10);
     var clamped = Math.max(70, Math.min(125, isFinite(parsed) ? parsed : 100));
+    var changed = root.playerCoverSize !== clamped;
     root.playerCoverSize = clamped;
     safeSetStorage('yms_cover_size', String(clamped));
 
     var slider = document.getElementById('cover-size-slider');
     var badge = document.getElementById('cover-size-val-badge');
     if (slider && parseInt(slider.value, 10) !== clamped) slider.value = clamped;
-    if (badge) badge.innerText = clamped + '%';
+    var badgeTxt = clamped + '%';
+    if (badge && badge.innerText !== badgeTxt) badge.innerText = badgeTxt;
 
-    document.documentElement.style.setProperty('--player-cover-scale', (clamped / 100).toFixed(2));
+    var scaleStr = (clamped / 100).toFixed(2);
+    if (lastAppliedCoverScale !== scaleStr) {
+      lastAppliedCoverScale = scaleStr;
+      document.documentElement.style.setProperty('--player-cover-scale', scaleStr);
+    }
     root.setSegmentedActive('seg-cover-size-presets', clamped);
-    if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
+    if (changed && typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
       root.YMSSettings.refreshSummaries();
     }
   };
@@ -438,10 +456,10 @@
   };
 
   root.setLanguage = function (lang) {
+    if (root.currentLang === lang) return;
     root.currentLang = lang;
     safeSetStorage('yms_lang', lang);
     root.applyLanguage(lang);
-    root.setSegmentedActive('seg-language', lang);
     vibrate();
   };
 
@@ -449,14 +467,15 @@
     var dict = i18nDict[lang] || i18nDict.vi;
     document.querySelectorAll('[data-i18n]').forEach(function (el) {
       var key = el.getAttribute('data-i18n');
-      if (dict[key]) el.innerText = dict[key];
+      if (dict[key] && el.innerText !== dict[key]) el.innerText = dict[key];
     });
     root.setSegmentedActive('seg-language', lang);
     var searchInput = document.getElementById('settings-search-input');
     if (searchInput) {
-      searchInput.placeholder = lang === 'en'
+      var nextPh = lang === 'en'
         ? 'Search settings (theme, lyrics, equalizer, permissions...)'
         : 'Tìm nhanh cài đặt (theme, lyric, equalizer, quyền...)';
+      if (searchInput.placeholder !== nextPh) searchInput.placeholder = nextPh;
     }
     if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshAll === 'function') {
       root.YMSSettings.refreshAll();
@@ -531,6 +550,7 @@
 
   root.setPlayerLayout = function (layout, silent) {
     if (silent === undefined) silent = false;
+    if (!silent && root.playerLayout === layout) return;
     root.playerLayout = layout;
     root.savedLocalLayout = layout;
     safeSetStorage('yms_player_layout', layout);
@@ -553,10 +573,20 @@
         tabPlayer.classList.remove('layout-transitioning');
       }, 360);
     }
-    document.body.classList.remove('player-mode-poweramp', 'player-mode-half-vinyl', 'player-mode-vinyl');
-    document.body.classList.add('player-mode-' + layout);
-    if (tabPlayer) tabPlayer.classList.toggle('layout-half-vinyl', layout === 'half-vinyl');
-    if (artZone) artZone.classList.toggle('is-vinyl', layout === 'vinyl');
+    var modes = ['poweramp', 'half-vinyl', 'vinyl'];
+    for (var i = 0; i < modes.length; i++) {
+      var cls = 'player-mode-' + modes[i];
+      var want = modes[i] === layout;
+      if (document.body.classList.contains(cls) !== want) {
+        document.body.classList.toggle(cls, want);
+      }
+    }
+    if (tabPlayer && tabPlayer.classList.contains('layout-half-vinyl') !== (layout === 'half-vinyl')) {
+      tabPlayer.classList.toggle('layout-half-vinyl', layout === 'half-vinyl');
+    }
+    if (artZone && artZone.classList.contains('is-vinyl') !== (layout === 'vinyl')) {
+      artZone.classList.toggle('is-vinyl', layout === 'vinyl');
+    }
     root.updateYouTubeDockGeometry();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(root.updateYouTubeDockGeometry);
   };
