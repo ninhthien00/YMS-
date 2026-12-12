@@ -111,6 +111,9 @@ function isHorizontalGestureBlocked(target, boundary) {
   if (typeof target.closest === 'function' && target.closest(NO_TAB_SWIPE_SELECTOR)) return true;
   let el = target;
   while (el && el !== boundary && el !== document.body && el !== document.documentElement) {
+    if (el.id === 'lyrics-view' || el.id === 'lyrics-track' || (el.classList && el.classList.contains('lrc-line-card'))) {
+      return false;
+    }
     let ox = (el.style && el.style.overflowX) ? el.style.overflowX : '';
     if (!ox && typeof window.getComputedStyle === 'function') {
       try { ox = window.getComputedStyle(el).overflowX || ''; } catch (e) {}
@@ -128,6 +131,9 @@ function captureAncestorScrollLefts(target, boundary) {
   const snaps = [];
   let el = target;
   while (el && el !== boundary && el !== document.body && el !== document.documentElement) {
+    if (el.id === 'lyrics-view' || el.id === 'lyrics-track' || (el.classList && el.classList.contains('lrc-line-card'))) {
+      break;
+    }
     if (Number(el.scrollWidth) > Number(el.clientWidth) + 1) {
       snaps.push({ el, left: Number(el.scrollLeft) || 0 });
     }
@@ -409,13 +415,9 @@ function setTab(name, el, opts = {}) {
   }
 
   if (name === 'lyrics') {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (typeof resumeAutoScroll === 'function') resumeAutoScroll(true);
-        if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
-        if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
-      });
-    });
+    if (typeof resumeAutoScroll === 'function') resumeAutoScroll(true);
+    if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+    if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
   } else if (isPlayer) {
     if (typeof syncActiveWaveformProgress === 'function') syncActiveWaveformProgress();
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();

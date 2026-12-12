@@ -56,7 +56,7 @@
       lyricsBlurEnabled: true,
       lyricsBlurWindow: 3,
       lyricsBlurScale: 0.5,
-      lyricsSyncFps: 45,
+      lyricsSyncFps: 60,
       lyricsDomWindowRadius: 18,
       waveformTargetFps: 30,
       waveformAudioDecode: false,
@@ -237,6 +237,7 @@
     return TIER_PROFILES[t] || TIER_PROFILES.high;
   }
 
+  var lastAppliedBlurCapPx = null;
   function applyDOMTierClasses() {
     if (typeof document === 'undefined' || !document.body) return;
     var prof = getProfile();
@@ -257,8 +258,11 @@
     root.COVER_THUMB_CACHE_MAX = prof.coverThumbCacheMax;
     root.LYRICS_CACHE_MAX = prof.lyricsCacheMax;
 
-    if (typeof root.setBlurIntensity === 'function' && typeof root.blurIntensity === 'number') {
+    if (lastAppliedBlurCapPx !== prof.backdropBlurCapPx && typeof root.setBlurIntensity === 'function' && typeof root.blurIntensity === 'number') {
+      lastAppliedBlurCapPx = prof.backdropBlurCapPx;
       root.setBlurIntensity(root.blurIntensity, true);
+    } else {
+      lastAppliedBlurCapPx = prof.backdropBlurCapPx;
     }
   }
 
