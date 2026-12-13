@@ -25,6 +25,7 @@ object PlaybackStateStore {
     private const val TAG = "YMSPlaybackStateStore"
     private const val PREFS_NAME = "yms_unified_playback_store_v1"
     private const val PREF_STATE_JSON = "unified_state_json"
+    private const val PERSIST_THROTTLE_MS = 5000L
 
     enum class ActivityLifecyclePhase {
         NONE,
@@ -336,6 +337,12 @@ object PlaybackStateStore {
     @Volatile
     private var commandDispatcher: CommandDispatcher? = null
 
+    @Volatile
+    private var lastPersistedMetaSig: String = ""
+
+    @Volatile
+    private var lastPersistedElapsedMs: Long = 0L
+
     fun addObserver(observer: StateObserver) {
         observers.add(observer)
     }
@@ -424,7 +431,7 @@ object PlaybackStateStore {
             currentState = merged
             merged
         }
-        savePersistedState(appCtx, next)
+        maybePersistState(appCtx, next, reason)
         notifyObservers(next, reason)
         return next
     }
@@ -445,7 +452,7 @@ object PlaybackStateStore {
             currentState = stamped
             stamped
         }
-        savePersistedState(appCtx, next)
+        maybePersistState(appCtx, next, reason)
         notifyObservers(next, reason)
         return next
     }
@@ -646,6 +653,22 @@ object PlaybackStateStore {
         } catch (_: Throwable) {
             UnifiedPlaybackState()
         }
+    }
+
+    private fun maybePersistState(context: Context, state: UnifiedPlaybackState, reason: String) {
+        val metaSig = "${state.trackId}|${state.title}|${state.artist}|${state.durationMs}|${state.isPlaying}|${state.hasTrack}|${state.source}"
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val isCritical = metaSig != lastPersistedMetaSig ||
+            !state.isPlaying ||
+            reason.contains("seek", ignoreCase = true) ||
+            reason.contains("stop", ignoreCase = true) ||
+            reason.contains("switch", ignoreCase = true) ||
+            reason.contains("destroy", ignoreCase = true) ||
+            (nowElapsed - lastPersistedElapsedMs) >= PERSIST_THROTTLE_MS
+        if (!isCritical) return
+        lastPersistedMetaSig = metaSig
+        lastPersistedElapsedMs = nowElapsed
+        savePersistedState(context, state)
     }
 
     private fun savePersistedState(context: Context, state: UnifiedPlaybackState) {

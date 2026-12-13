@@ -63,7 +63,8 @@
     }
     if (root.curIndex === -1) {
       try {
-        if (root.bgBlur) root.bgBlur.removeAttribute('src');
+        if (typeof root.setBackdropCover === 'function') root.setBackdropCover('');
+        else if (root.bgBlur) root.bgBlur.removeAttribute('src');
         if (root.artImg) root.artImg.src = root.defaultSvgCover;
         if (root.miniArt) root.miniArt.src = root.defaultSvgCover;
       } catch (e) {}

@@ -47,6 +47,8 @@ class MainActivity : BridgeActivity() {
     private var wakeListenerRegistered = false
     private var idleSuspendRunnable: Runnable? = null
     @Volatile
+    private var webViewTimersSuspended: Boolean = false
+    @Volatile
     private var pendingMediaWakeUntilMs: Long = 0L
     private lateinit var backPressedCallback: OnBackPressedCallback
 
@@ -278,7 +280,7 @@ class MainActivity : BridgeActivity() {
         val wakeTask = Runnable {
             if (isFinishing || isDestroyed || !PlaybackStateStore.isWebViewAlive()) return@Runnable
             cancelIdleSuspend()
-            keepWebViewAlive("media_command:$norm")
+            keepWebViewAlive("media_command:$norm", force = true)
             val actPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
             val isForeground = actPhase == PlaybackStateStore.ActivityLifecyclePhase.RESUMED ||
                 actPhase == PlaybackStateStore.ActivityLifecyclePhase.STARTED
@@ -319,21 +321,25 @@ class MainActivity : BridgeActivity() {
 
         if (isActivityInForeground) {
             cancelIdleSuspend()
-            keepWebViewAlive("activity_foreground")
-            PlaybackStateStore.updateWebViewLifecycle(
-                PlaybackStateStore.WebViewLifecyclePhase.READY,
-                "activity_foreground"
-            )
+            keepWebViewAlive("activity_foreground", force = false)
+            if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.READY) {
+                PlaybackStateStore.updateWebViewLifecycle(
+                    PlaybackStateStore.WebViewLifecyclePhase.READY,
+                    "activity_foreground"
+                )
+            }
             return
         }
 
         if (isBackgroundAudioOrPipActive()) {
             cancelIdleSuspend()
-            keepWebViewAlive("background_media_active")
-            PlaybackStateStore.updateWebViewLifecycle(
-                PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
-                "background_media_active"
-            )
+            keepWebViewAlive("background_media_active", force = false)
+            if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE) {
+                PlaybackStateStore.updateWebViewLifecycle(
+                    PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
+                    "background_media_active"
+                )
+            }
             return
         }
 
@@ -464,7 +470,7 @@ class MainActivity : BridgeActivity() {
             lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
         if (isInPictureInPictureMode) {
-            keepWebViewAlive("pip_mode")
+            keepWebViewAlive("pip_mode", force = true)
         }
         syncWebViewPipPresentation(isInPictureInPictureMode)
         PipManager.onActivityPipModeChanged(applicationContext, isInPictureInPictureMode, appVisibleAfterExit)
@@ -489,7 +495,7 @@ class MainActivity : BridgeActivity() {
                 false
             }
             if (transitioning) {
-                keepWebViewAlive("pip_transition")
+                keepWebViewAlive("pip_transition", force = true)
                 syncWebViewPipPresentation(true)
             }
             PipManager.onActivityPipUiStateChanged(applicationContext, stashed, transitioning)
@@ -521,7 +527,7 @@ class MainActivity : BridgeActivity() {
             "activity_resumed"
         )
         if (PlaybackStateStore.isWebViewAlive()) {
-            keepWebViewAlive("activity_resumed")
+            keepWebViewAlive("activity_resumed", force = true)
             PlaybackStateStore.updateWebViewLifecycle(
                 PlaybackStateStore.WebViewLifecyclePhase.READY,
                 "activity_resumed"
@@ -543,7 +549,7 @@ class MainActivity : BridgeActivity() {
         // Capacitor's BridgeActivity pauses WebView timers in onPause().
         // Keep WebView alive ONLY while active media playback or System PiP requires it.
         if (isBackgroundAudioOrPipActive()) {
-            keepWebViewAlive("activity_paused_playing")
+            keepWebViewAlive("activity_paused_playing", force = true)
             PlaybackStateStore.updateWebViewLifecycle(
                 PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
                 "activity_paused_playing"
@@ -560,7 +566,7 @@ class MainActivity : BridgeActivity() {
             "activity_stopped"
         )
         if (isBackgroundAudioOrPipActive()) {
-            keepWebViewAlive("activity_stopped_playing")
+            keepWebViewAlive("activity_stopped_playing", force = true)
             PlaybackStateStore.updateWebViewLifecycle(
                 PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
                 "activity_stopped_playing"
@@ -602,11 +608,13 @@ class MainActivity : BridgeActivity() {
         super.onDestroy()
     }
 
-    private fun keepWebViewAlive(reason: String) {
+    private fun keepWebViewAlive(reason: String, force: Boolean = false) {
+        if (!force && !webViewTimersSuspended) return
         try {
             val wv = this.bridge?.webView ?: return
             wv.onResume()
             wv.resumeTimers()
+            webViewTimersSuspended = false
         } catch (_: Throwable) {
             Logger.warn(TAG, "keepWebViewAlive warning ($reason)")
         }
@@ -617,6 +625,7 @@ class MainActivity : BridgeActivity() {
             val wv = this.bridge?.webView ?: return
             wv.pauseTimers()
             wv.onPause()
+            webViewTimersSuspended = true
             PlaybackStateStore.updateWebViewLifecycle(
                 PlaybackStateStore.WebViewLifecyclePhase.SUSPENDED,
                 "background_idle_suspended"

@@ -968,15 +968,30 @@
         }
       }
 
+      function needsLiveLyricNativeSync() {
+        if (isActive && (activeBackend === 'native-overlay' || activeBackend === 'native-system-pip')) {
+          return true;
+        }
+        if (typeof document !== 'undefined') {
+          if (document.hidden) return true;
+          if (document.body && document.body.classList.contains('yms-in-pip')) return true;
+        }
+        return false;
+      }
+
       function notifyLyricsStateChanged() {
+        const liveNative = needsLiveLyricNativeSync();
+        const liveDocPip = !!(isActive && activeBackend === 'document-pip' && docPipApi);
+        if (!liveNative && !liveDocPip) return;
+
         lastNativeLyricSig = '';
-        lastUnifiedSig = '';
         if (isActive && activeBackend === 'native-overlay') {
           pushNativeIncrementalUpdate(false);
-        } else if (isActive && activeBackend === 'document-pip' && docPipApi) {
+        } else if (liveDocPip) {
           docPipApi.render(true);
         }
-        if (activeBackend === 'native-system-pip' || systemPipEnabled) {
+        if (liveNative) {
+          lastUnifiedSig = '';
           syncAllPlaybackSurfaces(false, { reason: 'lyrics_changed' });
         }
       }
@@ -1893,11 +1908,15 @@
         }
 
         if (typeof capPlugin.syncUnifiedPlaybackState === 'function') {
+          const liveLyricsSync = needsLiveLyricNativeSync();
           const payload = buildUnifiedPlaybackPayload(opts);
-          const lyricKey = payload.lyricCue ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}:${payload.lyricCue.nextLine || ''}` : '';
+          const lyricKey = (liveLyricsSync && payload.lyricCue)
+            ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}:${payload.lyricCue.nextLine || ''}`
+            : '';
           const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.artworkSig || payload.artworkUrl}|${payload.source}|${payload.isPlaying}|${payload.hasTrack}|${Math.round(payload.duration)}|${lyricKey}|${payload.autoEnter}|${payload.state}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
           const now = Date.now();
-          if (!force && sig === lastUnifiedSig && (now - lastUnifiedSyncAt) < 2500) {
+          const dedupMs = liveLyricsSync ? 2500 : 10000;
+          if (!force && sig === lastUnifiedSig && (now - lastUnifiedSyncAt) < dedupMs) {
             return Promise.resolve(true);
           }
           unifiedSyncVersion += 1;

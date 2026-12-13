@@ -665,7 +665,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       ensureSongCoverLoaded(song, { maxDim: 512 }).then(cachedCover => {
         if (playbackToken !== myToken || curIndex !== idx || !cachedCover || isDefaultCover(cachedCover) || activeHqCoverBlobUrl) return;
         if (artImg) artImg.src = cachedCover;
-        if (bgBlur) bgBlur.src = cachedCover;
+        if (typeof window.setBackdropCover === 'function') window.setBackdropCover(cachedCover);
+        else if (bgBlur) bgBlur.src = cachedCover;
         if (miniArt) miniArt.src = cachedCover;
         if (lrcHeaderArt) lrcHeaderArt.src = cachedCover;
         if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
@@ -751,7 +752,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
 
   const thumbCover = (song.coverUrl && (!song.coverUrl.startsWith('blob:') || activeCoverUrls.has(song.coverUrl))) ? song.coverUrl : defaultSvgCover;
   if (artImg) artImg.src = thumbCover;
-  if (bgBlur) bgBlur.src = thumbCover;
+  if (typeof window.setBackdropCover === 'function') window.setBackdropCover(thumbCover);
+  else if (bgBlur) bgBlur.src = thumbCover;
   if (miniArt) miniArt.src = thumbCover;
 
   const hqMaxDim = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
@@ -771,7 +773,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       window.activeHqCoverBlobUrl = hqUrl;
       if (hqUrl) {
         if (artImg) artImg.src = hqUrl;
-        if (bgBlur) bgBlur.src = hqUrl;
+        if (typeof window.setBackdropCover === 'function') window.setBackdropCover(hqUrl);
+        else if (bgBlur) bgBlur.src = hqUrl;
         if (miniArt) miniArt.src = hqUrl;
         if (lrcHeaderArt) lrcHeaderArt.src = hqUrl;
         if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
@@ -787,7 +790,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       activeHqCoverBlobUrl = hqDataUrl;
       window.activeHqCoverBlobUrl = hqDataUrl;
       if (artImg) artImg.src = hqDataUrl;
-      if (bgBlur) bgBlur.src = hqDataUrl;
+      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(hqDataUrl);
+      else if (bgBlur) bgBlur.src = hqDataUrl;
       if (miniArt) miniArt.src = hqDataUrl;
       if (lrcHeaderArt) lrcHeaderArt.src = hqDataUrl;
       if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
@@ -986,7 +990,8 @@ var UnifiedPlaybackController = (() => {
       const finalSrc = squareDataUrl || url;
       [artImg, miniArt].filter(Boolean).forEach(el => el.classList.remove('yt-letterbox-crop'));
       if (artImg) artImg.src = finalSrc;
-      if (bgBlur) bgBlur.src = finalSrc;
+      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(finalSrc);
+      else if (bgBlur) bgBlur.src = finalSrc;
       if (miniArt) miniArt.src = finalSrc;
       if (lrcHeaderArt) lrcHeaderArt.src = finalSrc;
       if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
@@ -996,7 +1001,8 @@ var UnifiedPlaybackController = (() => {
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       if (artImg) artImg.src = url;
-      if (bgBlur) bgBlur.src = url;
+      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(url);
+      else if (bgBlur) bgBlur.src = url;
       if (miniArt) miniArt.src = url;
       if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
     };
@@ -1023,7 +1029,8 @@ var UnifiedPlaybackController = (() => {
         const squareHdUrl = cropYouTubeImageToSquareCover(probe) || maxresUrl;
         [artImg, miniArt].filter(Boolean).forEach(el => el.classList.remove('yt-letterbox-crop'));
         if (artImg) artImg.src = squareHdUrl;
-        if (bgBlur) bgBlur.src = squareHdUrl;
+        if (typeof window.setBackdropCover === 'function') window.setBackdropCover(squareHdUrl);
+        else if (bgBlur) bgBlur.src = squareHdUrl;
         if (miniArt) miniArt.src = squareHdUrl;
         if (lrcHeaderArt) lrcHeaderArt.src = squareHdUrl;
         if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);

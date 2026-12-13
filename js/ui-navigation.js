@@ -392,6 +392,7 @@ function setTab(name, el, opts = {}) {
 
   const isPlayer = (name === 'player');
   document.body.classList.toggle('on-player-tab', isPlayer);
+  document.body.classList.toggle('on-lyrics-tab', name === 'lyrics');
   document.body.classList.toggle('on-youtube-tab', name === 'youtube');
   if (isPlayer) {
     if (typeof updateYouTubeDockGeometry === 'function') {
@@ -953,9 +954,12 @@ function registerPlaybackUIHooks() {
   if (_mediaSessionTimer) clearInterval(_mediaSessionTimer);
   _mediaSessionTimer = setInterval(() => {
     if (!wvMediaSessionEnabled || !isAppPlayingNow()) return;
-    if (document.hidden && !isCapacitorAndroidMediaActive() && !document.body.classList.contains('yms-in-pip')) return;
+    const inNativeAndroid = isCapacitorAndroidMediaActive();
+    const inPip = document.body.classList.contains('yms-in-pip');
+    if (document.hidden && !inNativeAndroid && !inPip) return;
     const now = Date.now();
-    if (now - lastMediaSessionPosUpdate >= 950) {
+    const minIntervalMs = (inNativeAndroid && !document.hidden && !inPip) ? 8000 : 950;
+    if (now - lastMediaSessionPosUpdate >= minIntervalMs) {
       lastMediaSessionPosUpdate = now;
       syncWebViewMediaSession(true, false);
     }
@@ -1012,6 +1016,10 @@ window.onHeadsetDisconnected = window.onAudioBecomingNoisy = function() {
 
 let webViewDevicesBound = false;
 function initWebViewAudioDevicesAndUnlock() {
+  if (typeof document !== 'undefined' && document.body) {
+    const isAndroidWv = /; wv\)|Android.*Version\/[0-9.]+/i.test(navigator.userAgent || '') || isCapacitorAndroidMediaActive();
+    document.body.classList.toggle('is-android-webview', !!isAndroidWv);
+  }
   if (webViewDevicesBound) return;
   webViewDevicesBound = true;
 

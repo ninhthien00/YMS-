@@ -115,9 +115,8 @@
           try {
             var pRes = await root.YMSNativeBridge.hasPersistedMusicAccess();
             var hasPerm = !!(pRes && pRes.granted);
-            var banner = document.getElementById('perm-banner');
             if (!hasPerm && root.allSongs.some(function (s) { return s && s.uri; })) {
-              if (banner) banner.classList.add('active');
+              if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
             } else if (hasPerm && typeof root.syncNativeLibrary === 'function') {
               root.syncNativeLibrary(true);
             }
@@ -128,9 +127,8 @@
           if (b && typeof b.hasPersistedAccess === 'function') {
             try { legacyPerm = !!b.hasPersistedAccess(); } catch (err) {}
           }
-          var legacyBanner = document.getElementById('perm-banner');
           if (!legacyPerm && root.allSongs.length > 0) {
-            if (legacyBanner) legacyBanner.classList.add('active');
+            if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
           } else if (typeof root.syncNativeLibrary === 'function') {
             root.syncNativeLibrary(true);
           }
@@ -268,7 +266,6 @@
             coverSource: v.coverSource || null,
             coverFp: v.coverFp,
             coverUrl: v.coverUrl,
-            thumbBlob: v.thumbBlob,
             lrcUri: v.lrcUri || null,
             hasLrc: !!(v.lrcText || v.lrcUri),
             lrcText: !!v.lrcText,
@@ -284,8 +281,7 @@
           try {
             var perm = await root.currentDirHandle.queryPermission({ mode: 'read' });
             if (perm !== 'granted') {
-              var banner = document.getElementById('perm-banner');
-              if (banner) banner.classList.add('active');
+              if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
             }
           } catch (e) {}
         }
@@ -297,10 +293,10 @@
           root.allSongs = records.map(mapPersistedSongRecord);
         } else {
           root.allSongs = [];
-          var permBanner = document.getElementById('perm-banner');
-          if (permBanner) permBanner.classList.remove('active');
+          if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
         }
-        if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar();
+        if (typeof root.markLibraryStatsDirty === 'function') root.markLibraryStatsDirty();
+        if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar(true);
         if (typeof root.updateMissingFilesBanner === 'function') root.updateMissingFilesBanner();
         if (typeof root.renderLibraryView === 'function') root.renderLibraryView();
         if (typeof root.updateMiniPlayerVisibility === 'function') root.updateMiniPlayerVisibility();
@@ -312,8 +308,7 @@
 
   root.reconnectDirectoryPermission = async function () {
     if (typeof root.hasNativeMusicBridge === 'function' && root.hasNativeMusicBridge()) {
-      var banner = document.getElementById('perm-banner');
-      if (banner) banner.classList.remove('active');
+      if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
       if (typeof root.requestNativeSafFolder === 'function' && !root.requestNativeSafFolder()) {
         if (typeof root.syncNativeLibrary === 'function') await root.syncNativeLibrary(false);
       }
@@ -326,8 +321,7 @@
     try {
       var perm = await root.currentDirHandle.requestPermission({ mode: 'read' });
       if (perm === 'granted') {
-        var pb = document.getElementById('perm-banner');
-        if (pb) pb.classList.remove('active');
+        if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
         root.showToast('Đã khôi phục quyền truy cập thư mục');
         if (typeof root.rescanLibraryIncremental === 'function') root.rescanLibraryIncremental();
       }
@@ -336,68 +330,77 @@
     }
   };
 
-  root.persistSongMetaBatch = function (records) {
+  root.persistSongMetaBatch = async function (records) {
     if (!root.idb || !records || !records.length) return;
     var CHUNK_SIZE = 200;
     var hasThumbsStore = root.idb.objectStoreNames.contains('cover_thumbs');
     for (var start = 0; start < records.length; start += CHUNK_SIZE) {
       var slice = records.slice(start, start + CHUNK_SIZE);
-      try {
-        var tx = root.idb.transaction(hasThumbsStore ? ['songs_meta', 'cover_thumbs'] : ['songs_meta'], 'readwrite');
-        var metaStore = tx.objectStore('songs_meta');
-        var thumbStore = hasThumbsStore ? tx.objectStore('cover_thumbs') : null;
+      await new Promise(function (resolve) {
+        try {
+          var tx = root.idb.transaction(hasThumbsStore ? ['songs_meta', 'cover_thumbs'] : ['songs_meta'], 'readwrite');
+          var metaStore = tx.objectStore('songs_meta');
+          var thumbStore = hasThumbsStore ? tx.objectStore('cover_thumbs') : null;
 
-        slice.forEach(function (r) {
-          if (thumbStore && r.coverFp && r._newThumbBlob instanceof Blob) {
-            thumbStore.put({ fp: r.coverFp, blob: r._newThumbBlob });
-          }
-          var writeRecord = function (preservedLrc) {
-            var finalLrc = r.lrcText ? String(r.lrcText).slice(0, 65536) : (preservedLrc || null);
-            var cleanRecord = {
-              key: r.key,
-              uri: r.uri || null,
-              sourceType: r.sourceType || null,
-              order: r.order,
-              path: r.path,
-              folderPath: r.folderPath || r.folder || '',
-              size: r.size,
-              lastModified: r.lastModified,
-              addedAt: r.addedAt || r.lastModified || Date.now(),
-              format: r.format,
-              sampleRate: r.sampleRate,
-              bitrate: r.bitrate,
-              bitDepth: r.bitDepth,
-              duration: r.duration,
-              title: r.title,
-              artist: r.artist,
-              album: r.album,
-              genre: r.genre || 'Chưa phân loại',
-              year: r.year || null,
-              trackNo: r.trackNo || 0,
-              folder: r.folder,
-              fileName: r.fileName,
-              missing: !!r.missing,
-              albumId: (typeof r.albumId === 'number' && r.albumId > 0) ? r.albumId : -1,
-              coverUri: r.coverUri || null,
-              coverSource: r.coverSource || null,
-              coverFp: r.coverFp || null,
-              coverUrl: (r.coverUrl && !String(r.coverUrl).startsWith('blob:')) ? r.coverUrl : null,
-              lrcUri: r.lrcUri || null,
-              lrcText: finalLrc,
-              nativeMetaHydrated: !!r._nativeMetaHydrated
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { resolve(); };
+          tx.onabort = function () { resolve(); };
+
+          slice.forEach(function (r) {
+            if (!r || !r.key) return;
+            if (thumbStore && r.coverFp && r._newThumbBlob instanceof Blob) {
+              thumbStore.put({ fp: r.coverFp, blob: r._newThumbBlob });
+            }
+            var writeRecord = function (preservedLrc) {
+              var finalLrc = r.lrcText ? String(r.lrcText).slice(0, 65536) : (preservedLrc || null);
+              var cleanRecord = {
+                key: r.key,
+                uri: r.uri || null,
+                sourceType: r.sourceType || null,
+                order: r.order,
+                path: r.path,
+                folderPath: r.folderPath || r.folder || '',
+                size: r.size,
+                lastModified: r.lastModified,
+                addedAt: r.addedAt || r.lastModified || Date.now(),
+                format: r.format,
+                sampleRate: r.sampleRate,
+                bitrate: r.bitrate,
+                bitDepth: r.bitDepth,
+                duration: r.duration,
+                title: r.title,
+                artist: r.artist,
+                album: r.album,
+                genre: r.genre || 'Chưa phân loại',
+                year: r.year || null,
+                trackNo: r.trackNo || 0,
+                folder: r.folder,
+                fileName: r.fileName,
+                missing: !!r.missing,
+                albumId: (typeof r.albumId === 'number' && r.albumId > 0) ? r.albumId : -1,
+                coverUri: r.coverUri || null,
+                coverSource: r.coverSource || null,
+                coverFp: r.coverFp || null,
+                coverUrl: (r.coverUrl && !String(r.coverUrl).startsWith('blob:')) ? r.coverUrl : null,
+                lrcUri: r.lrcUri || null,
+                lrcText: finalLrc,
+                nativeMetaHydrated: !!r._nativeMetaHydrated
+              };
+              metaStore.put(cleanRecord);
             };
-            metaStore.put(cleanRecord);
-          };
 
-          if (r._preserveExistingLrc && !r.lrcText) {
-            var getReq = metaStore.get(r.key);
-            getReq.onsuccess = function () { writeRecord(getReq.result ? getReq.result.lrcText : null); };
-            getReq.onerror = function () { writeRecord(null); };
-          } else {
-            writeRecord(null);
-          }
-        });
-      } catch (e) {}
+            if (!r._clearLrc && !r.lrcText) {
+              var getReq = metaStore.get(r.key);
+              getReq.onsuccess = function () { writeRecord(getReq.result ? getReq.result.lrcText : null); };
+              getReq.onerror = function () { writeRecord(null); };
+            } else {
+              writeRecord(null);
+            }
+          });
+        } catch (e) {
+          resolve();
+        }
+      });
     }
   };
 
@@ -413,11 +416,14 @@
   root.updateMissingFilesBanner = function () {
     var banner = document.getElementById('missing-files-banner');
     var txt = document.getElementById('missing-files-banner-text');
-    if (!banner) return;
     var missingCount = root.allSongs.filter(function (s) { return s && s.missing; }).length;
-    banner.classList.toggle('active', missingCount > 0);
     if (txt && missingCount > 0) {
       txt.innerText = 'Phát hiện ' + missingCount + ' bài hát bị mất đường dẫn hoặc đã bị xóa khỏi thiết bị';
+    }
+    if (typeof root.updateLibraryStatusBanner === 'function') {
+      root.updateLibraryStatusBanner();
+    } else if (banner) {
+      banner.classList.toggle('active', missingCount > 0);
     }
   };
 
@@ -443,8 +449,9 @@
     }
 
     root.deleteSongMetaKeys(Array.from(keySet));
+    if (typeof root.markLibraryStatsDirty === 'function') root.markLibraryStatsDirty();
     root.updateMissingFilesBanner();
-    if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar();
+    if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar(true);
     if (typeof root.updateMiniPlayerVisibility === 'function') root.updateMiniPlayerVisibility();
     if (typeof root.renderLibraryView === 'function') root.renderLibraryView();
     return removedCount;
@@ -720,7 +727,8 @@
 
       var thumbCover = (song.coverUrl && (!song.coverUrl.startsWith('blob:') || root.activeCoverUrls.has(song.coverUrl))) ? song.coverUrl : root.defaultSvgCover;
       if (root.artImg) root.artImg.src = thumbCover;
-      if (root.bgBlur) root.bgBlur.src = thumbCover;
+      if (typeof root.setBackdropCover === 'function') root.setBackdropCover(thumbCover);
+      else if (root.bgBlur) root.bgBlur.src = thumbCover;
       if (root.miniArt) root.miniArt.src = thumbCover;
       var canHydrateNativeCover = !!(song.uri && (String(song.uri).startsWith('content://') || String(song.uri).startsWith('file://')) && typeof root.hasCapacitorLocalMusicBridge === 'function' && root.hasCapacitorLocalMusicBridge());
       var restoreToken = root.playbackToken;
@@ -728,7 +736,8 @@
         root.ensureSongCoverLoaded(song, { maxDim: 512 }).then(function (cachedCover) {
           if (root.playbackToken !== restoreToken || root.curIndex !== songIdx || !cachedCover || root.isDefaultCover(cachedCover) || root.activeHqCoverBlobUrl) return;
           if (root.artImg) root.artImg.src = cachedCover;
-          if (root.bgBlur) root.bgBlur.src = cachedCover;
+          if (typeof root.setBackdropCover === 'function') root.setBackdropCover(cachedCover);
+          else if (root.bgBlur) root.bgBlur.src = cachedCover;
           if (root.miniArt) root.miniArt.src = cachedCover;
           if (root.lrcHeaderArt) root.lrcHeaderArt.src = cachedCover;
           if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
@@ -746,7 +755,8 @@
           }
           root.activeHqCoverBlobUrl = hqDataUrl;
           if (root.artImg) root.artImg.src = hqDataUrl;
-          if (root.bgBlur) root.bgBlur.src = hqDataUrl;
+          if (typeof root.setBackdropCover === 'function') root.setBackdropCover(hqDataUrl);
+          else if (root.bgBlur) root.bgBlur.src = hqDataUrl;
           if (root.miniArt) root.miniArt.src = hqDataUrl;
           if (root.lrcHeaderArt) root.lrcHeaderArt.src = hqDataUrl;
           if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
@@ -766,7 +776,8 @@
           }
           root.activeHqCoverBlobUrl = hqUrl;
           if (root.artImg) root.artImg.src = hqUrl;
-          if (root.bgBlur) root.bgBlur.src = hqUrl;
+          if (typeof root.setBackdropCover === 'function') root.setBackdropCover(hqUrl);
+          else if (root.bgBlur) root.bgBlur.src = hqUrl;
           if (root.miniArt) root.miniArt.src = hqUrl;
           if (root.lrcHeaderArt) root.lrcHeaderArt.src = hqUrl;
           if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
@@ -866,6 +877,7 @@
             fontSize: root.currentFontSize,
             dynamicArt: root.isDynamicArtEnabled,
             lyricAnim: root.isLyricAnimEnabled,
+            lyricAnimSpeed: root.lyricAnimSpeed,
             autoTrans: root.isTranslationEnabled,
             wvMediaSession: root.wvMediaSessionEnabled,
             wvHeadsetPause: root.wvHeadsetPauseEnabled,
@@ -946,6 +958,9 @@
           if (cb2) cb2.checked = s.lyricAnim;
           root.toggleLyricAnim(s.lyricAnim);
         }
+        if (typeof s.lyricAnimSpeed === 'number' && isFinite(s.lyricAnimSpeed) && typeof root.setLyricAnimSpeed === 'function') {
+          root.setLyricAnimSpeed(s.lyricAnimSpeed, false);
+        }
         if (typeof s.autoTrans === 'boolean' && typeof root.setAutoTranslate === 'function') {
           var cb3 = document.getElementById('toggle-auto-trans');
           if (cb3) cb3.checked = s.autoTrans;
@@ -956,6 +971,8 @@
         if (typeof s.wvWakeLock === 'boolean' && typeof root.setWebViewWakeLockEnabled === 'function') root.setWebViewWakeLockEnabled(s.wvWakeLock);
       }
 
+      if (typeof root.markLibraryStatsDirty === 'function') root.markLibraryStatsDirty();
+      if (typeof root.updateLibraryStatsBar === 'function') root.updateLibraryStatsBar(true);
       if (typeof root.renderLibraryView === 'function') root.renderLibraryView();
       if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshAll === 'function') root.YMSSettings.refreshAll();
       if (typeof root.YouTubeLibraryModule !== 'undefined' && typeof root.YouTubeLibraryModule.refreshActiveHighlights === 'function') {

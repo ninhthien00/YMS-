@@ -106,23 +106,41 @@ function generateWaveHeights(seedStr) {
   return bars;
 }
 
+let _waveEnterCleanupTimer = null;
 function renderWaveformBars(heights) {
   cachedWaveContainerEl = getCachedAudioEl(cachedWaveContainerEl, 'wave-bars-container');
   const container = cachedWaveContainerEl;
   if (!container) return;
-  const frag = document.createDocumentFragment();
-  cachedWaveBars = [];
   lastActiveWaveIdx = -1;
-  heights.forEach((h, i) => {
-    const bar = document.createElement('div');
-    bar.className = 'wave-bar wave-enter';
-    bar.style.setProperty('--bar-i', i);
-    bar.style.height = `${h}%`;
-    frag.appendChild(bar);
-    cachedWaveBars.push(bar);
-  });
-  container.innerHTML = '';
-  container.appendChild(frag);
+
+  if (cachedWaveBars.length === heights.length && container.children.length === heights.length) {
+    for (let i = 0; i < heights.length; i++) {
+      const bar = cachedWaveBars[i];
+      bar.style.height = `${heights[i]}%`;
+      bar.className = 'wave-bar wave-enter';
+    }
+  } else {
+    const frag = document.createDocumentFragment();
+    cachedWaveBars = [];
+    for (let i = 0; i < heights.length; i++) {
+      const bar = document.createElement('div');
+      bar.className = 'wave-bar wave-enter';
+      bar.style.setProperty('--bar-i', i);
+      bar.style.height = `${heights[i]}%`;
+      frag.appendChild(bar);
+      cachedWaveBars.push(bar);
+    }
+    container.innerHTML = '';
+    container.appendChild(frag);
+  }
+
+  if (_waveEnterCleanupTimer) clearTimeout(_waveEnterCleanupTimer);
+  _waveEnterCleanupTimer = setTimeout(() => {
+    _waveEnterCleanupTimer = null;
+    for (let i = 0; i < cachedWaveBars.length; i++) {
+      cachedWaveBars[i].classList.remove('wave-enter');
+    }
+  }, 560);
 }
 
 function rememberWaveformPeaks(key, heights) {
@@ -134,6 +152,18 @@ function rememberWaveformPeaks(key, heights) {
     if (oldest === undefined) break;
     waveformPeakCache.delete(oldest);
   }
+}
+
+let sharedWaveDecodeCtx = null;
+function getSharedWaveDecodeCtx() {
+  if (sharedWaveDecodeCtx && sharedWaveDecodeCtx.state !== 'closed') return sharedWaveDecodeCtx;
+  if (typeof audioCtx !== 'undefined' && audioCtx && audioCtx.state !== 'closed' && typeof audioCtx.decodeAudioData === 'function') {
+    return audioCtx;
+  }
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  sharedWaveDecodeCtx = new AudioCtx();
+  return sharedWaveDecodeCtx;
 }
 
 async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, peakCacheKey = '') {
@@ -155,14 +185,12 @@ async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, pe
     if (prof && prof.waveformAudioDecode === false) return;
   }
 
-  let tempCtx = null;
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
+    const decodeCtx = getSharedWaveDecodeCtx();
+    if (!decodeCtx) return;
     const arrayBuf = await fileObj.slice(0, Math.min(fileObj.size, 512 * 1024)).arrayBuffer();
     if (targetToken !== playbackToken) return;
-    tempCtx = new AudioCtx();
-    const audioBuf = await tempCtx.decodeAudioData(arrayBuf);
+    const audioBuf = await decodeCtx.decodeAudioData(arrayBuf);
     if (targetToken !== playbackToken) return;
     const rawData = audioBuf.getChannelData(0);
     const blockSize = Math.max(1, Math.floor(rawData.length / WAVE_BAR_COUNT));
@@ -183,12 +211,7 @@ async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, pe
     if (key) rememberWaveformPeaks(key, normalized);
     renderWaveformBars(normalized);
     syncActiveWaveformProgress();
-  } catch (e) {
-  } finally {
-    if (tempCtx && tempCtx.state !== 'closed') {
-      tempCtx.close().catch(() => {});
-    }
-  }
+  } catch (e) {}
 }
 
 function updateWaveformProgress(progressRatio) {
@@ -459,6 +482,7 @@ function build10BandEqUI() {
       if (!isDraggingBand) return;
       isDraggingBand = false;
       scheduleEqStorageFlush(true);
+      if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
       if (zone.releasePointerCapture && e.pointerId !== undefined) { try { zone.releasePointerCapture(e.pointerId); } catch (err) {} }
     };
     zone.addEventListener('pointerup', endDrag);
@@ -489,6 +513,12 @@ function applyEqPreset(preset, silent = false) {
     vibrate();
   }
 }
+
+window.setEqEnabled = setEqEnabled;
+window.applyEqPreset = applyEqPreset;
+window.updateEqBand = updateEqBand;
+window.detectMatchingEqPreset = detectMatchingEqPreset;
+window.scheduleEqStorageFlush = scheduleEqStorageFlush;
 
 /* ==========================================
    LOCAL & UNIFIED PLAYBACK STATE SYNC
@@ -635,7 +665,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       ensureSongCoverLoaded(song, { maxDim: 512 }).then(cachedCover => {
         if (playbackToken !== myToken || curIndex !== idx || !cachedCover || isDefaultCover(cachedCover) || activeHqCoverBlobUrl) return;
         if (artImg) artImg.src = cachedCover;
-        if (bgBlur) bgBlur.src = cachedCover;
+        if (typeof window.setBackdropCover === 'function') window.setBackdropCover(cachedCover);
+        else if (bgBlur) bgBlur.src = cachedCover;
         if (miniArt) miniArt.src = cachedCover;
         if (lrcHeaderArt) lrcHeaderArt.src = cachedCover;
         if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
@@ -692,10 +723,9 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
         }
         return;
       }
-      const banner = document.getElementById('perm-banner');
-      const bannerText = document.getElementById('perm-banner-text');
-      if (bannerText) bannerText.innerText = 'Phiên đọc tệp đã hết hạn — chạm Cho phép để kết nối lại thư mục nhạc';
-      if (banner) banner.classList.add('active');
+      if (typeof setLibraryPermissionWarning === 'function') {
+        setLibraryPermissionWarning(true, 'Phiên đọc tệp đã hết hạn — chạm Cho phép để kết nối lại thư mục nhạc');
+      }
       showToast('Hãy cấp quyền hoặc chọn lại thư mục nhạc để phát trực tiếp');
       if (typeof setTab === 'function') setTab('folders', document.querySelectorAll('.nav-item')[2]);
       return;
@@ -722,7 +752,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
 
   const thumbCover = (song.coverUrl && (!song.coverUrl.startsWith('blob:') || activeCoverUrls.has(song.coverUrl))) ? song.coverUrl : defaultSvgCover;
   if (artImg) artImg.src = thumbCover;
-  if (bgBlur) bgBlur.src = thumbCover;
+  if (typeof window.setBackdropCover === 'function') window.setBackdropCover(thumbCover);
+  else if (bgBlur) bgBlur.src = thumbCover;
   if (miniArt) miniArt.src = thumbCover;
 
   const hqMaxDim = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
@@ -742,7 +773,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       window.activeHqCoverBlobUrl = hqUrl;
       if (hqUrl) {
         if (artImg) artImg.src = hqUrl;
-        if (bgBlur) bgBlur.src = hqUrl;
+        if (typeof window.setBackdropCover === 'function') window.setBackdropCover(hqUrl);
+        else if (bgBlur) bgBlur.src = hqUrl;
         if (miniArt) miniArt.src = hqUrl;
         if (lrcHeaderArt) lrcHeaderArt.src = hqUrl;
         if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
@@ -758,7 +790,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       activeHqCoverBlobUrl = hqDataUrl;
       window.activeHqCoverBlobUrl = hqDataUrl;
       if (artImg) artImg.src = hqDataUrl;
-      if (bgBlur) bgBlur.src = hqDataUrl;
+      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(hqDataUrl);
+      else if (bgBlur) bgBlur.src = hqDataUrl;
       if (miniArt) miniArt.src = hqDataUrl;
       if (lrcHeaderArt) lrcHeaderArt.src = hqDataUrl;
       if (typeof applyDynamicTheme === 'function') applyDynamicTheme(artImg, myToken);
@@ -797,7 +830,16 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
 
   if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, myToken);
   updateFavUI(song.fileName);
-  if (typeof renderLibraryView === 'function') renderLibraryView();
+  if (typeof updateLibraryNowPlayingState === 'function') {
+    if (document.getElementById('tab-folders')?.classList.contains('active')) {
+      updateLibraryNowPlayingState();
+      window._libNeedsPlayingHighlightSync = false;
+    } else {
+      window._libNeedsPlayingHighlightSync = true;
+    }
+  } else if (typeof renderLibraryView === 'function') {
+    renderLibraryView();
+  }
   if (typeof updateMiniPlayerVisibility === 'function') updateMiniPlayerVisibility();
   if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
   if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
@@ -874,6 +916,7 @@ function toggleFavoriteLocal() {
   added ? favorites.add(key) : favorites.delete(key);
   safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
   updateFavUI(key);
+  if (typeof currentLibCategory !== 'undefined' && currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
   showToast(added ? 'Đã thêm vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
 }
 
@@ -947,7 +990,8 @@ var UnifiedPlaybackController = (() => {
       const finalSrc = squareDataUrl || url;
       [artImg, miniArt].filter(Boolean).forEach(el => el.classList.remove('yt-letterbox-crop'));
       if (artImg) artImg.src = finalSrc;
-      if (bgBlur) bgBlur.src = finalSrc;
+      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(finalSrc);
+      else if (bgBlur) bgBlur.src = finalSrc;
       if (miniArt) miniArt.src = finalSrc;
       if (lrcHeaderArt) lrcHeaderArt.src = finalSrc;
       if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
@@ -957,7 +1001,8 @@ var UnifiedPlaybackController = (() => {
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       if (artImg) artImg.src = url;
-      if (bgBlur) bgBlur.src = url;
+      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(url);
+      else if (bgBlur) bgBlur.src = url;
       if (miniArt) miniArt.src = url;
       if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
     };
@@ -984,7 +1029,8 @@ var UnifiedPlaybackController = (() => {
         const squareHdUrl = cropYouTubeImageToSquareCover(probe) || maxresUrl;
         [artImg, miniArt].filter(Boolean).forEach(el => el.classList.remove('yt-letterbox-crop'));
         if (artImg) artImg.src = squareHdUrl;
-        if (bgBlur) bgBlur.src = squareHdUrl;
+        if (typeof window.setBackdropCover === 'function') window.setBackdropCover(squareHdUrl);
+        else if (bgBlur) bgBlur.src = squareHdUrl;
         if (miniArt) miniArt.src = squareHdUrl;
         if (lrcHeaderArt) lrcHeaderArt.src = squareHdUrl;
         if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
@@ -1342,7 +1388,7 @@ var UnifiedPlaybackController = (() => {
       safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
       saveYouTubeFavMeta(track, added);
       updateFavUI(key);
-      if (currentLibCategory === 'favs' && typeof renderLibraryView === 'function') renderLibraryView();
+      if (typeof currentLibCategory !== 'undefined' && (currentLibCategory === 'favs' || currentLibCategory === 'playlists') && typeof renderLibraryView === 'function') renderLibraryView();
       if (typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.refreshActiveHighlights === 'function') {
         window.YouTubeLibraryModule.refreshActiveHighlights();
       }
@@ -1538,7 +1584,8 @@ function bindAudioElementEvents() {
       if (!song.duration || Math.abs(song.duration - audio.duration) > 1.5) {
         song.duration = audio.duration;
         persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: null, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
-        if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar();
+        if (typeof markLibraryStatsDirty === 'function') markLibraryStatsDirty();
+        if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar(true);
       }
       if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), false);
     }
@@ -1553,9 +1600,8 @@ function bindAudioElementEvents() {
     let permissionRevoked = false;
     if (song && song.uri && typeof hasCapacitorLocalMusicBridge === 'function' && hasCapacitorLocalMusicBridge()) {
       Promise.resolve(window.YMSNative.hasPersistedMusicAccess()).then(pRes => {
-        if (pRes && !pRes.granted) {
-          const banner = document.getElementById('perm-banner');
-          if (banner) banner.classList.add('active');
+        if (pRes && !pRes.granted && typeof setLibraryPermissionWarning === 'function') {
+          setLibraryPermissionWarning(true);
         }
       }).catch(() => {});
     } else if (song && song.uri && typeof hasNativeMusicBridge === 'function' && hasNativeMusicBridge()) {
@@ -1565,8 +1611,7 @@ function bindAudioElementEvents() {
       }
     }
     if (permissionRevoked) {
-      const banner = document.getElementById('perm-banner');
-      if (banner) banner.classList.add('active');
+      if (typeof setLibraryPermissionWarning === 'function') setLibraryPermissionWarning(true);
       showToast('Quyền truy cập thư mục nhạc đã bị thu hồi — chạm Cho phép để kết nối lại');
       return;
     }

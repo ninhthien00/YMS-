@@ -15,6 +15,21 @@
   var SESSION_AUTO_HINT_KEY = 'yms_perf_auto_tier_hint';
   var VALID_MODES = ['auto', 'low', 'medium', 'high'];
 
+  function isAndroidWebViewEnv() {
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+    if (/; wv\)|Android.*Version\/[0-9.]+/i.test(ua)) return true;
+    try {
+      if (typeof window !== 'undefined' && window.Capacitor) {
+        if (typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return true;
+        if (typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() === 'android') return true;
+      }
+      if (typeof window !== 'undefined' && window.YMSNative && typeof window.YMSNative.isAvailable === 'function' && window.YMSNative.isAvailable()) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   var TIER_PROFILES = {
     low: {
       tier: 'low',
@@ -234,7 +249,13 @@
 
   function getProfile(tierOverride) {
     var t = tierOverride || getActiveTier();
-    return TIER_PROFILES[t] || TIER_PROFILES.high;
+    var base = TIER_PROFILES[t] || TIER_PROFILES.high;
+    if (!isAndroidWebViewEnv()) return base;
+    return Object.assign({}, base, {
+      backdropBlurCapPx: Math.min(base.backdropBlurCapPx, 28),
+      lyricsBlurWindow: Math.min(base.lyricsBlurWindow, 4),
+      lyricsDomWindowRadius: Math.min(base.lyricsDomWindowRadius, 14)
+    });
   }
 
   var lastAppliedBlurCapPx = null;
@@ -242,6 +263,7 @@
     if (typeof document === 'undefined' || !document.body) return;
     var prof = getProfile();
     var body = document.body;
+    body.classList.toggle('is-android-webview', isAndroidWebViewEnv());
     body.classList.remove('perf-tier-low', 'perf-tier-medium', 'perf-tier-high');
     body.classList.add('perf-tier-' + prof.tier);
 
@@ -384,7 +406,7 @@
       rtSmoothWindows = 0;
       rtSmoothMs = 0;
       rtSlowWindows++;
-      if (rtSlowWindows >= 4) {
+      if (rtSlowWindows >= 3) {
         rtSlowWindows = 0;
         rtLastSwitchCooldownUntil = now + 8000;
         applyAutoDowngrade(active === 'high' ? 'medium' : 'low');

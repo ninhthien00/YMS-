@@ -170,26 +170,28 @@
       player: 'Player', lyrics: 'Lời nhạc', library: 'Thư viện', settings: 'Cài đặt', youtube: 'YouTube',
       no_song: 'Chưa chọn bài hát', select_folder: 'Chọn nhạc từ Thư viện',
       ready: 'Sẵn sàng', playing: 'Đang phát', paused: 'Tạm dừng',
-      songs: 'Bài hát', folders: 'Thư mục', artists: 'Ca sĩ', albums: 'Album',
+      songs: 'Bài hát', folders: 'Thư mục', artists: 'Nghệ sĩ', albums: 'Album',
       genres: 'Thể loại', playlists: 'Playlist',
-      set_grp_appearance: 'Giao diện', set_grp_lyrics: 'Lyrics',
-      set_grp_youtube: 'YouTube Music', set_grp_library: 'Thư viện', set_grp_system: 'Hệ thống',
-      grp_player_ui: 'Giao diện & Hiển thị', player_layout: 'Kiểu trình phát',
+      set_grp_appearance: 'Giao diện & Âm thanh', set_grp_lyrics: 'Lời bài hát & Cửa sổ nổi',
+      set_grp_sources: 'Tài khoản & Nguồn nhạc', set_grp_system: 'Hệ thống & Sao lưu',
+      grp_player_ui: 'Giao diện & Trình phát', player_layout: 'Kiểu trình phát',
       cover_size: 'Kích thước ảnh cover',
       theme_mode: 'Chủ đề màu', blur_intensity: 'Cường độ Blur nền',
       dynamic_art: 'Đổi màu nền theo ảnh bìa',
-      viz_style: 'Hiệu ứng sóng âm', grp_audio_eq: 'Âm thanh & Equalizer 10 dải',
-      eq_title: 'Tùy chỉnh 10 Band', grp_lyrics_sys: 'Lời nhạc & Hệ thống',
+      viz_style: 'Sóng âm & Visualizer', grp_audio_eq: 'Equalizer 10 dải',
+      eq_title: 'Tùy chỉnh 10 dải tần', grp_lyrics_sys: 'Lời nhạc & Hệ thống',
       auto_trans: 'Dịch lời sang tiếng Việt', lyric_anim: 'Chế độ Spotify Lyric',
+      lyric_anim_speed: 'Tốc độ animation lời',
       language: 'Ngôn ngữ', sleep_timer: 'Hẹn giờ tắt nhạc',
       perf_mode: 'Hiệu năng thích ứng',
-      grp_floating_pip: 'Lời nổi & Bong bóng (Floating)', fpip_enable: 'Floating Mode',
-      fpip_default_state: 'Default State', fpip_show_lyrics: 'Show Lyrics',
-      fpip_lyrics_anim: 'Lyrics Animation', fpip_anim_style: 'Animation Style',
-      fpip_auto_snap: 'Auto Snap', fpip_restore_state: 'Restore Playback State',
-      fpip_perm_setup_title: 'Quyền hệ thống · Android / ColorOS',
-      fpip_check_all: 'Kiểm tra quyền', fpip_recheck: 'Làm mới',
-      fpip_coloros_guide: 'Hướng dẫn ColorOS / OxygenOS'
+      grp_floating_pip: 'Cửa sổ nổi & PiP', fpip_enable: 'Chế độ cửa sổ nổi',
+      fpip_default_state: 'Trạng thái mặc định', fpip_show_lyrics: 'Hiển thị lời bài hát',
+      fpip_lyrics_anim: 'Hiệu ứng lời nổi', fpip_anim_style: 'Kiểu hiệu ứng chữ',
+      fpip_auto_snap: 'Tự bám cạnh màn hình', fpip_restore_state: 'Khôi phục trạng thái phát',
+      fpip_system_pip: 'Thu nhỏ cửa sổ (PiP)',
+      fpip_perm_setup_title: 'Quyền hệ thống',
+      fpip_check_all: 'Kiểm tra', fpip_recheck: 'Làm mới',
+      fpip_coloros_guide: 'Hướng dẫn'
     },
     en: {
       player: 'Player', lyrics: 'Lyrics', library: 'Library', settings: 'Settings', youtube: 'YouTube',
@@ -197,24 +199,26 @@
       ready: 'Ready', playing: 'Playing', paused: 'Paused',
       songs: 'Songs', folders: 'Folders', artists: 'Artists', albums: 'Albums',
       genres: 'Genres', playlists: 'Playlists',
-      set_grp_appearance: 'Appearance', set_grp_lyrics: 'Lyrics',
-      set_grp_youtube: 'YouTube Music', set_grp_library: 'Library', set_grp_system: 'System',
+      set_grp_appearance: 'Appearance & Audio', set_grp_lyrics: 'Lyrics & Floating Window',
+      set_grp_sources: 'Accounts & Sources', set_grp_system: 'System & Backup',
       grp_player_ui: 'Display & Appearance', player_layout: 'Player Layout',
       cover_size: 'Cover Art Size',
       theme_mode: 'Theme Mode', blur_intensity: 'Backdrop Blur Intensity',
       dynamic_art: 'Dynamic cover backdrop',
-      viz_style: 'Visualizer Style', grp_audio_eq: 'Audio & 10-Band Equalizer',
+      viz_style: 'Visualizer Style', grp_audio_eq: '10-Band Equalizer',
       eq_title: '10-Band Faders', grp_lyrics_sys: 'Lyrics & System',
       auto_trans: 'Translate lyrics to Vietnamese', lyric_anim: 'Spotify Lyric Mode',
+      lyric_anim_speed: 'Lyrics Animation Speed',
       language: 'Language', sleep_timer: 'Sleep Timer',
       perf_mode: 'Adaptive Performance',
-      grp_floating_pip: 'Floating Lyrics & Bubble', fpip_enable: 'Floating Mode',
+      grp_floating_pip: 'Floating Window & PiP', fpip_enable: 'Floating Window Mode',
       fpip_default_state: 'Default State', fpip_show_lyrics: 'Show Lyrics',
-      fpip_lyrics_anim: 'Lyrics Animation', fpip_anim_style: 'Animation Style',
-      fpip_auto_snap: 'Auto Snap', fpip_restore_state: 'Restore Playback State',
-      fpip_perm_setup_title: 'System Permissions · Android / ColorOS',
-      fpip_check_all: 'Check Permissions', fpip_recheck: 'Refresh',
-      fpip_coloros_guide: 'ColorOS / OxygenOS Guide'
+      fpip_lyrics_anim: 'Floating Lyrics Animation', fpip_anim_style: 'Text Animation Style',
+      fpip_auto_snap: 'Auto Snap to Edge', fpip_restore_state: 'Restore Playback State',
+      fpip_system_pip: 'Minimize Window (PiP)',
+      fpip_perm_setup_title: 'System Permissions',
+      fpip_check_all: 'Check', fpip_recheck: 'Refresh',
+      fpip_coloros_guide: 'Guide'
     }
   };
 
@@ -271,6 +275,10 @@
 
   root.isDynamicArtEnabled = safeGetStorage('yms_dynamic_art', 'true') !== 'false';
   root.isLyricAnimEnabled = safeGetStorage('yms_lyric_anim', 'true') !== 'false';
+  var parsedAnimSpeed = parseFloat(safeGetStorage('yms_lrc_anim_speed', '1'));
+  root.lyricAnimSpeed = isFinite(parsedAnimSpeed)
+    ? Math.max(0.5, Math.min(2.0, Math.round(parsedAnimSpeed * 20) / 20))
+    : 1.0;
   root.playerLayout = safeGetStorage('yms_player_layout', 'poweramp');
   root.savedLocalLayout = root.playerLayout;
   root.visualizerStyle = safeGetStorage('yms_viz_style', 'liquid');
@@ -349,11 +357,18 @@
   root.setSegmentedActive = function (containerId, val) {
     var box = document.getElementById(containerId);
     if (!box) return;
-    box.querySelectorAll('.seg-btn').forEach(function (btn) {
-      btn.classList.toggle('active', String(btn.dataset.val) === String(val));
-    });
+    var valStr = String(val);
+    var btns = box.querySelectorAll('.seg-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var btn = btns[i];
+      var want = String(btn.dataset.val) === valStr;
+      if (btn.classList.contains('active') !== want) {
+        btn.classList.toggle('active', want);
+      }
+    }
   };
 
+  var lastAppliedBlurKey = '';
   root.setBlurIntensity = function (val, skipPersist) {
     var clamped = Math.max(0, Math.min(90, parseInt(val, 10) || 0));
     root.blurIntensity = clamped;
@@ -362,47 +377,163 @@
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
     var effectiveBlur = Math.min(clamped, capPx);
-    var uiBlurDisabled = effectiveBlur === 0 || (perfProf && perfProf.uiBackdropFilter === 'none');
+    var forceUiBlur = !!(root.userPrefs && root.userPrefs.forceUiBlur);
+    var uiBlurDisabled = effectiveBlur === 0 || (!forceUiBlur && !!(perfProf && perfProf.uiBackdropFilter === 'none'));
+    var tierName = perfProf ? perfProf.tier : 'high';
+    var blurKey = clamped + ':' + effectiveBlur + ':' + (uiBlurDisabled ? 1 : 0) + ':' + tierName + ':' + (forceUiBlur ? 1 : 0);
 
     var slider = document.getElementById('blur-intensity-slider');
     var badge = document.getElementById('blur-val-badge');
     if (slider && parseInt(slider.value, 10) !== clamped) slider.value = clamped;
     if (badge) {
-      badge.innerText = clamped === 0
+      var nextBadge = clamped === 0
         ? '0px (Tắt)'
         : (effectiveBlur < clamped ? effectiveBlur + 'px (Tối ưu)' : clamped + 'px');
+      if (badge.innerText !== nextBadge) badge.innerText = nextBadge;
     }
 
-    var scale = (1 + (effectiveBlur / 90) * 0.36).toFixed(3);
-    var glowBlur = Math.round(effectiveBlur * 0.35);
-    var uiGlassBlur = uiBlurDisabled ? 0 : Math.max(8, Math.min(20, Math.round(effectiveBlur * 0.28)));
+    if (lastAppliedBlurKey !== blurKey) {
+      lastAppliedBlurKey = blurKey;
+      var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
+      var glowBlur = tierName === 'high' ? Math.round(effectiveBlur * 0.32) : 0;
+      var uiGlassBlur = uiBlurDisabled ? 0 : 16;
 
-    var docRoot = document.documentElement;
-    docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
-    docRoot.style.setProperty('--backdrop-scale', scale);
-    docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
-    docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
+      var docRoot = document.documentElement;
+      docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
+      docRoot.style.setProperty('--backdrop-scale', scale);
+      docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
+      docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
 
-    var bgBlurEl = document.getElementById('bg-blur');
-    if (bgBlurEl) bgBlurEl.classList.toggle('no-blur', effectiveBlur === 0);
-    if (document.body) document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
+      var bgBlurEl = document.getElementById('bg-blur');
+      if (bgBlurEl && bgBlurEl.classList.contains('no-blur') !== (effectiveBlur === 0)) {
+        bgBlurEl.classList.toggle('no-blur', effectiveBlur === 0);
+      }
+      if (document.body && document.body.classList.contains('no-ui-blur') !== !!uiBlurDisabled) {
+        document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
+      }
+      if (root._lastRawBackdropCover && typeof root.setBackdropCover === 'function') {
+        root.setBackdropCover(root._lastRawBackdropCover);
+      }
+    }
     root.setSegmentedActive('seg-blur-presets', clamped);
   };
 
+  var _backdropBakeCache = new Map();
+  var _backdropBakeCanvas = null;
+  var _backdropBakeCtx = null;
+  var _backdropDownCanvas = null;
+  var _backdropDownCtx = null;
+
+  root.setBackdropCover = function (coverSrc) {
+    var bgEl = root.bgBlur || document.getElementById('bg-blur');
+    if (!bgEl) return;
+    var rawSrc = coverSrc ? String(coverSrc) : '';
+    root._lastRawBackdropCover = rawSrc;
+
+    if (!rawSrc) {
+      bgEl.classList.remove('is-preblurred');
+      bgEl.removeAttribute('src');
+      return;
+    }
+
+    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+    var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
+    var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
+    var isSvg = rawSrc === defaultSvgCover || rawSrc.indexOf('data:image/svg') === 0 || /\.svg(\?|$)/i.test(rawSrc);
+
+    if (blurPx <= 0 || isSvg) {
+      bgEl.classList.remove('is-preblurred');
+      if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
+      return;
+    }
+
+    var cacheKey = rawSrc + '|' + blurPx;
+    if (_backdropBakeCache.has(cacheKey)) {
+      var cachedUrl = _backdropBakeCache.get(cacheKey);
+      bgEl.classList.add('is-preblurred');
+      if (bgEl.src !== cachedUrl) bgEl.src = cachedUrl;
+      return;
+    }
+
+    bgEl.classList.remove('is-preblurred');
+    if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
+
+    var loader = new Image();
+    if (/^https?:\/\//i.test(rawSrc)) {
+      loader.crossOrigin = 'anonymous';
+    }
+    loader.onload = function () {
+      if (root._lastRawBackdropCover !== rawSrc) return;
+      try {
+        if (!_backdropDownCanvas) {
+          _backdropDownCanvas = document.createElement('canvas');
+          _backdropDownCanvas.width = 32;
+          _backdropDownCanvas.height = 32;
+          _backdropDownCtx = _backdropDownCanvas.getContext('2d');
+        }
+        if (!_backdropBakeCanvas) {
+          _backdropBakeCanvas = document.createElement('canvas');
+          _backdropBakeCanvas.width = 96;
+          _backdropBakeCanvas.height = 96;
+          _backdropBakeCtx = _backdropBakeCanvas.getContext('2d');
+        }
+        var dCtx = _backdropDownCtx;
+        var bCtx = _backdropBakeCtx;
+        if (!dCtx || !bCtx) return;
+
+        dCtx.clearRect(0, 0, 32, 32);
+        dCtx.drawImage(loader, 0, 0, 32, 32);
+
+        bCtx.save();
+        bCtx.clearRect(0, 0, 96, 96);
+        var canvasBlurR = Math.max(2.5, Math.min(18, blurPx * 0.28));
+        if ('filter' in bCtx) {
+          bCtx.filter = 'blur(' + canvasBlurR.toFixed(1) + 'px)';
+        }
+        bCtx.drawImage(_backdropDownCanvas, -18, -18, 132, 132);
+        bCtx.restore();
+
+        var bakedUrl = _backdropBakeCanvas.toDataURL('image/jpeg', 0.85);
+        if (bakedUrl && bakedUrl.indexOf('data:image/') === 0) {
+          if (_backdropBakeCache.size >= 6) {
+            var firstKey = _backdropBakeCache.keys().next().value;
+            if (firstKey !== undefined) _backdropBakeCache.delete(firstKey);
+          }
+          _backdropBakeCache.set(cacheKey, bakedUrl);
+          if (root._lastRawBackdropCover === rawSrc) {
+            var activeBg = root.bgBlur || document.getElementById('bg-blur');
+            if (activeBg) {
+              activeBg.classList.add('is-preblurred');
+              activeBg.src = bakedUrl;
+            }
+          }
+        }
+      } catch (e) {}
+    };
+    loader.src = rawSrc;
+  };
+
+  var lastAppliedCoverScale = '';
   root.setPlayerCoverSize = function (val) {
     var parsed = parseInt(val, 10);
     var clamped = Math.max(70, Math.min(125, isFinite(parsed) ? parsed : 100));
+    var changed = root.playerCoverSize !== clamped;
     root.playerCoverSize = clamped;
     safeSetStorage('yms_cover_size', String(clamped));
 
     var slider = document.getElementById('cover-size-slider');
     var badge = document.getElementById('cover-size-val-badge');
     if (slider && parseInt(slider.value, 10) !== clamped) slider.value = clamped;
-    if (badge) badge.innerText = clamped + '%';
+    var badgeTxt = clamped + '%';
+    if (badge && badge.innerText !== badgeTxt) badge.innerText = badgeTxt;
 
-    document.documentElement.style.setProperty('--player-cover-scale', (clamped / 100).toFixed(2));
+    var scaleStr = (clamped / 100).toFixed(2);
+    if (lastAppliedCoverScale !== scaleStr) {
+      lastAppliedCoverScale = scaleStr;
+      document.documentElement.style.setProperty('--player-cover-scale', scaleStr);
+    }
     root.setSegmentedActive('seg-cover-size-presets', clamped);
-    if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
+    if (changed && typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
       root.YMSSettings.refreshSummaries();
     }
   };
@@ -423,10 +554,10 @@
   };
 
   root.setLanguage = function (lang) {
+    if (root.currentLang === lang) return;
     root.currentLang = lang;
     safeSetStorage('yms_lang', lang);
     root.applyLanguage(lang);
-    root.setSegmentedActive('seg-language', lang);
     vibrate();
   };
 
@@ -434,14 +565,15 @@
     var dict = i18nDict[lang] || i18nDict.vi;
     document.querySelectorAll('[data-i18n]').forEach(function (el) {
       var key = el.getAttribute('data-i18n');
-      if (dict[key]) el.innerText = dict[key];
+      if (dict[key] && el.innerText !== dict[key]) el.innerText = dict[key];
     });
     root.setSegmentedActive('seg-language', lang);
     var searchInput = document.getElementById('settings-search-input');
     if (searchInput) {
-      searchInput.placeholder = lang === 'en'
+      var nextPh = lang === 'en'
         ? 'Search settings (theme, lyrics, equalizer, permissions...)'
         : 'Tìm nhanh cài đặt (theme, lyric, equalizer, quyền...)';
+      if (searchInput.placeholder !== nextPh) searchInput.placeholder = nextPh;
     }
     if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshAll === 'function') {
       root.YMSSettings.refreshAll();
@@ -516,6 +648,7 @@
 
   root.setPlayerLayout = function (layout, silent) {
     if (silent === undefined) silent = false;
+    if (!silent && root.playerLayout === layout) return;
     root.playerLayout = layout;
     root.savedLocalLayout = layout;
     safeSetStorage('yms_player_layout', layout);
@@ -538,10 +671,20 @@
         tabPlayer.classList.remove('layout-transitioning');
       }, 360);
     }
-    document.body.classList.remove('player-mode-poweramp', 'player-mode-half-vinyl', 'player-mode-vinyl');
-    document.body.classList.add('player-mode-' + layout);
-    if (tabPlayer) tabPlayer.classList.toggle('layout-half-vinyl', layout === 'half-vinyl');
-    if (artZone) artZone.classList.toggle('is-vinyl', layout === 'vinyl');
+    var modes = ['poweramp', 'half-vinyl', 'vinyl'];
+    for (var i = 0; i < modes.length; i++) {
+      var cls = 'player-mode-' + modes[i];
+      var want = modes[i] === layout;
+      if (document.body.classList.contains(cls) !== want) {
+        document.body.classList.toggle(cls, want);
+      }
+    }
+    if (tabPlayer && tabPlayer.classList.contains('layout-half-vinyl') !== (layout === 'half-vinyl')) {
+      tabPlayer.classList.toggle('layout-half-vinyl', layout === 'half-vinyl');
+    }
+    if (artZone && artZone.classList.contains('is-vinyl') !== (layout === 'vinyl')) {
+      artZone.classList.toggle('is-vinyl', layout === 'vinyl');
+    }
     root.updateYouTubeDockGeometry();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(root.updateYouTubeDockGeometry);
   };
@@ -566,10 +709,18 @@
     if (root.btnShuffle) root.btnShuffle.classList.toggle('active', root.isShuffle);
     if (root.btnRepeat) root.btnRepeat.classList.toggle('active', root.repeatMode > 0);
 
-    [root.artImg, root.bgBlur, root.miniArt, root.lrcHeaderArt].filter(Boolean).forEach(function (img) {
+    [root.artImg, root.miniArt, root.lrcHeaderArt].filter(Boolean).forEach(function (img) {
       img.src = defaultSvgCover;
       img.onerror = function () { this.onerror = null; this.src = defaultSvgCover; };
     });
+    if (root.bgBlur) {
+      root.bgBlur.onerror = function () {
+        this.onerror = null;
+        if (typeof root.setBackdropCover === 'function') root.setBackdropCover(defaultSvgCover);
+        else this.src = defaultSvgCover;
+      };
+      root.setBackdropCover(defaultSvgCover);
+    }
 
     var dynArtEl = document.getElementById('toggle-dynamic-art');
     var lrcAnimEl = document.getElementById('toggle-lyric-anim');

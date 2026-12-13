@@ -411,8 +411,106 @@
       if (document.body && document.body.classList.contains('no-ui-blur') !== !!uiBlurDisabled) {
         document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
       }
+      if (root._lastRawBackdropCover && typeof root.setBackdropCover === 'function') {
+        root.setBackdropCover(root._lastRawBackdropCover);
+      }
     }
     root.setSegmentedActive('seg-blur-presets', clamped);
+  };
+
+  var _backdropBakeCache = new Map();
+  var _backdropBakeCanvas = null;
+  var _backdropBakeCtx = null;
+  var _backdropDownCanvas = null;
+  var _backdropDownCtx = null;
+
+  root.setBackdropCover = function (coverSrc) {
+    var bgEl = root.bgBlur || document.getElementById('bg-blur');
+    if (!bgEl) return;
+    var rawSrc = coverSrc ? String(coverSrc) : '';
+    root._lastRawBackdropCover = rawSrc;
+
+    if (!rawSrc) {
+      bgEl.classList.remove('is-preblurred');
+      bgEl.removeAttribute('src');
+      return;
+    }
+
+    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+    var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
+    var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
+    var isSvg = rawSrc === defaultSvgCover || rawSrc.indexOf('data:image/svg') === 0 || /\.svg(\?|$)/i.test(rawSrc);
+
+    if (blurPx <= 0 || isSvg) {
+      bgEl.classList.remove('is-preblurred');
+      if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
+      return;
+    }
+
+    var cacheKey = rawSrc + '|' + blurPx;
+    if (_backdropBakeCache.has(cacheKey)) {
+      var cachedUrl = _backdropBakeCache.get(cacheKey);
+      bgEl.classList.add('is-preblurred');
+      if (bgEl.src !== cachedUrl) bgEl.src = cachedUrl;
+      return;
+    }
+
+    bgEl.classList.remove('is-preblurred');
+    if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
+
+    var loader = new Image();
+    if (/^https?:\/\//i.test(rawSrc)) {
+      loader.crossOrigin = 'anonymous';
+    }
+    loader.onload = function () {
+      if (root._lastRawBackdropCover !== rawSrc) return;
+      try {
+        if (!_backdropDownCanvas) {
+          _backdropDownCanvas = document.createElement('canvas');
+          _backdropDownCanvas.width = 32;
+          _backdropDownCanvas.height = 32;
+          _backdropDownCtx = _backdropDownCanvas.getContext('2d');
+        }
+        if (!_backdropBakeCanvas) {
+          _backdropBakeCanvas = document.createElement('canvas');
+          _backdropBakeCanvas.width = 96;
+          _backdropBakeCanvas.height = 96;
+          _backdropBakeCtx = _backdropBakeCanvas.getContext('2d');
+        }
+        var dCtx = _backdropDownCtx;
+        var bCtx = _backdropBakeCtx;
+        if (!dCtx || !bCtx) return;
+
+        dCtx.clearRect(0, 0, 32, 32);
+        dCtx.drawImage(loader, 0, 0, 32, 32);
+
+        bCtx.save();
+        bCtx.clearRect(0, 0, 96, 96);
+        var canvasBlurR = Math.max(2.5, Math.min(18, blurPx * 0.28));
+        if ('filter' in bCtx) {
+          bCtx.filter = 'blur(' + canvasBlurR.toFixed(1) + 'px)';
+        }
+        bCtx.drawImage(_backdropDownCanvas, -18, -18, 132, 132);
+        bCtx.restore();
+
+        var bakedUrl = _backdropBakeCanvas.toDataURL('image/jpeg', 0.85);
+        if (bakedUrl && bakedUrl.indexOf('data:image/') === 0) {
+          if (_backdropBakeCache.size >= 6) {
+            var firstKey = _backdropBakeCache.keys().next().value;
+            if (firstKey !== undefined) _backdropBakeCache.delete(firstKey);
+          }
+          _backdropBakeCache.set(cacheKey, bakedUrl);
+          if (root._lastRawBackdropCover === rawSrc) {
+            var activeBg = root.bgBlur || document.getElementById('bg-blur');
+            if (activeBg) {
+              activeBg.classList.add('is-preblurred');
+              activeBg.src = bakedUrl;
+            }
+          }
+        }
+      } catch (e) {}
+    };
+    loader.src = rawSrc;
   };
 
   var lastAppliedCoverScale = '';
@@ -611,10 +709,18 @@
     if (root.btnShuffle) root.btnShuffle.classList.toggle('active', root.isShuffle);
     if (root.btnRepeat) root.btnRepeat.classList.toggle('active', root.repeatMode > 0);
 
-    [root.artImg, root.bgBlur, root.miniArt, root.lrcHeaderArt].filter(Boolean).forEach(function (img) {
+    [root.artImg, root.miniArt, root.lrcHeaderArt].filter(Boolean).forEach(function (img) {
       img.src = defaultSvgCover;
       img.onerror = function () { this.onerror = null; this.src = defaultSvgCover; };
     });
+    if (root.bgBlur) {
+      root.bgBlur.onerror = function () {
+        this.onerror = null;
+        if (typeof root.setBackdropCover === 'function') root.setBackdropCover(defaultSvgCover);
+        else this.src = defaultSvgCover;
+      };
+      root.setBackdropCover(defaultSvgCover);
+    }
 
     var dynArtEl = document.getElementById('toggle-dynamic-art');
     var lrcAnimEl = document.getElementById('toggle-lyric-anim');

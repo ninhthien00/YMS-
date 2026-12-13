@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "sync:sw": "node -e \"const fs=require('fs'); fs.mkdirSync('android/app/src/main/assets/public',{recursive:true}); fs.copyFileSync('yms-auth-sw.js','android/app/src/main/assets/public/yms-auth-sw.js');\"",
-    "build": "vite build && npm run sync:sw",
+    "sync:sw": "npm run sync:android",
+    "sync:android": "node -e \"const fs=require('fs'),path=require('path');const dest='android/app/src/main/assets/public';fs.mkdirSync(dest,{recursive:true});for(const f of ['index.html','yms-auth-sw.js']){if(fs.existsSync(f))fs.copyFileSync(f,path.join(dest,f));}for(const d of ['css','js','config','assets']){if(fs.existsSync(d)){const td=path.join(dest,d);fs.rmSync(td,{recursive:true,force:true});fs.cpSync(d,td,{recursive:true,force:true});}}\"",
+    "build": "vite build && npm run sync:android",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "cap:copy": "npm run sync:sw && npx cap copy android",
+    "cap:copy": "npm run sync:android && npx cap copy android",
     "cap:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {

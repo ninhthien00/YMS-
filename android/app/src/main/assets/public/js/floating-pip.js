@@ -60,6 +60,7 @@
       let nativeCheckCache = null;
       let nativeStatusCache = null;
       let overlayStepsForceVisible = null;
+      let permDetailsExpanded = null;
       let nativeListenerInstalled = false;
 
       function loadSystemPipEnabled() {
@@ -710,7 +711,7 @@
           return { status: emptyStatus, hasLyrics: false, activeIndex: -1, trackId: snapId, current: '', next: [], nextLine: '' };
         }
         const offset = (typeof lrcOffset === 'number' && isFinite(lrcOffset)) ? lrcOffset : 0;
-        const adj = Math.max(0, (Number(currTime) || 0) - offset);
+        const adj = (Number(currTime) || 0) + offset;
         let idx = -1;
         if (typeof findActiveLyricIndex === 'function') {
           idx = findActiveLyricIndex(adj);
@@ -967,15 +968,30 @@
         }
       }
 
+      function needsLiveLyricNativeSync() {
+        if (isActive && (activeBackend === 'native-overlay' || activeBackend === 'native-system-pip')) {
+          return true;
+        }
+        if (typeof document !== 'undefined') {
+          if (document.hidden) return true;
+          if (document.body && document.body.classList.contains('yms-in-pip')) return true;
+        }
+        return false;
+      }
+
       function notifyLyricsStateChanged() {
+        const liveNative = needsLiveLyricNativeSync();
+        const liveDocPip = !!(isActive && activeBackend === 'document-pip' && docPipApi);
+        if (!liveNative && !liveDocPip) return;
+
         lastNativeLyricSig = '';
-        lastUnifiedSig = '';
         if (isActive && activeBackend === 'native-overlay') {
           pushNativeIncrementalUpdate(false);
-        } else if (isActive && activeBackend === 'document-pip' && docPipApi) {
+        } else if (liveDocPip) {
           docPipApi.render(true);
         }
-        if (activeBackend === 'native-system-pip' || systemPipEnabled) {
+        if (liveNative) {
+          lastUnifiedSig = '';
           syncAllPlaybackSurfaces(false, { reason: 'lyrics_changed' });
         }
       }
@@ -1892,11 +1908,15 @@
         }
 
         if (typeof capPlugin.syncUnifiedPlaybackState === 'function') {
+          const liveLyricsSync = needsLiveLyricNativeSync();
           const payload = buildUnifiedPlaybackPayload(opts);
-          const lyricKey = payload.lyricCue ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}:${payload.lyricCue.nextLine || ''}` : '';
+          const lyricKey = (liveLyricsSync && payload.lyricCue)
+            ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}:${payload.lyricCue.nextLine || ''}`
+            : '';
           const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.artworkSig || payload.artworkUrl}|${payload.source}|${payload.isPlaying}|${payload.hasTrack}|${Math.round(payload.duration)}|${lyricKey}|${payload.autoEnter}|${payload.state}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
           const now = Date.now();
-          if (!force && sig === lastUnifiedSig && (now - lastUnifiedSyncAt) < 2500) {
+          const dedupMs = liveLyricsSync ? 2500 : 10000;
+          if (!force && sig === lastUnifiedSig && (now - lastUnifiedSyncAt) < dedupMs) {
             return Promise.resolve(true);
           }
           unifiedSyncVersion += 1;
@@ -2496,28 +2516,47 @@
         if (permissionReport) renderOverlayGuideCard(permissionReport);
       }
 
+      function togglePermissionDetails() {
+        const listEl = document.getElementById('fpip-perm-list');
+        const currentlyExpanded = listEl ? !listEl.hidden : !!permDetailsExpanded;
+        permDetailsExpanded = !currentlyExpanded;
+        if (permissionReport) renderPermissionSetup(permissionReport);
+      }
+
       function renderPermissionSetup(report) {
         const listEl = document.getElementById('fpip-perm-list');
         const summaryEl = document.getElementById('fpip-perm-summary');
         const envPillEl = document.getElementById('fpip-perm-env-pill');
+        const detailsBtn = document.getElementById('btn-fpip-toggle-perm-details');
         if (!listEl || !report) return;
 
         renderOverlayGuideCard(report);
 
-        const items = [report.items.pip, report.items.overlay, report.items.background, report.items.battery];
+        const items = [report.items.overlay, report.items.pip, report.items.background, report.items.battery];
         const grantedCount = items.filter(i => i.state === PERM_STATE.GRANTED).length;
         const missingItems = items.filter(i => i.state === PERM_STATE.NOT_GRANTED);
+
+        const shortNameMap = {
+          overlay: 'Hiển thị nổi (Overlay)',
+          pip: 'Thu nhỏ (PiP)',
+          background: 'Chạy nền (ColorOS)',
+          battery: 'Không giới hạn pin'
+        };
 
         if (envPillEl) {
           envPillEl.classList.remove('is-limited');
           if (report.env.bridgePresent) {
-            const devName = report.deviceInfo?.model || (report.env.isColorOsUa ? 'ColorOS / OnePlus' : 'Android Native');
-            envPillEl.innerText = `● ${devName} (${grantedCount}/4)`;
+            if (missingItems.length > 0) {
+              envPillEl.classList.add('is-limited');
+              envPillEl.innerText = `! ${grantedCount}/4 sẵn sàng`;
+            } else {
+              envPillEl.innerText = `✓ ${grantedCount}/4 sẵn sàng`;
+            }
           } else if (report.env.hasDocPip) {
-            envPillEl.innerText = `● Browser Doc PiP`;
+            envPillEl.innerText = '● Web Doc PiP';
           } else {
             envPillEl.classList.add('is-limited');
-            envPillEl.innerText = report.env.isWebView ? 'WebView (Không khả dụng)' : 'Web Browser (Không khả dụng)';
+            envPillEl.innerText = 'Web / Không khả dụng';
           }
         }
 
@@ -2525,41 +2564,42 @@
           summaryEl.classList.remove('is-warn', 'is-ok');
           if (!report.env.bridgePresent) {
             summaryEl.classList.add('is-warn');
-            summaryEl.innerText = report.env.isWebView
-              ? 'Không phát hiện Native Plugin YMSNative / AndroidMusicBridge. YMS báo trung thực trạng thái Không khả dụng thay vì giả lập Đã cấp.'
-              : 'Đang chạy trên trình duyệt web: không thể kiểm tra Settings.canDrawOverlays() hay mở cài đặt Android. Quyền được báo trung thực là Không khả dụng.';
+            summaryEl.innerText = 'Quyền Android chỉ khả dụng khi chạy bản APK.';
           } else if (missingItems.length > 0) {
             summaryEl.classList.add('is-warn');
-            summaryEl.innerText = `Cần cấp ${missingItems.length} quyền (${missingItems.map(m => m.name.split(' (')[0]).join(', ')}) để sẵn sàng trên ColorOS / Android.`;
+            summaryEl.innerText = `Thiếu ${missingItems.length} quyền: ${missingItems.map(m => shortNameMap[m.id] || m.name.split(' (')[0]).join(', ')}.`;
           } else if (grantedCount === 4) {
             summaryEl.classList.add('is-ok');
-            summaryEl.innerText = 'Tất cả 4 hạng mục quyền Overlay, PiP, ColorOS Background Activity & Battery Optimization đều đã sẵn sàng.';
-          } else if (report.items.overlay.state === PERM_STATE.GRANTED) {
-            summaryEl.classList.add('is-ok');
-            summaryEl.innerText = 'Quyền Hiển thị trên ứng dụng khác (SYSTEM_ALERT_WINDOW) đã được cấp qua Settings.canDrawOverlays().';
+            summaryEl.innerText = 'Đầy đủ 4 quyền (Overlay, PiP, Chạy nền, Pin).';
           } else {
-            summaryEl.innerText = `Đã xác minh ${grantedCount}/4 hạng mục khả dụng trên cấu hình hiện tại.`;
+            summaryEl.innerText = `Sẵn sàng ${grantedCount}/4 quyền khả dụng.`;
           }
         }
 
+        const shouldShowList = permDetailsExpanded !== null
+          ? !!permDetailsExpanded
+          : (report.env.bridgePresent && missingItems.length > 0);
+        listEl.hidden = !shouldShowList;
+        if (detailsBtn) {
+          detailsBtn.innerText = shouldShowList ? 'Thu gọn' : 'Chi tiết';
+        }
+
         listEl.innerHTML = items.map(item => {
-          const fallbackVisible = !!manualFallbackNotice[item.id] || item.state === PERM_STATE.UNSUPPORTED;
-          const btnClass = item.state === PERM_STATE.NOT_GRANTED ? 'btn-tool active fpip-perm-action-btn' : 'btn-tool fpip-perm-action-btn';
-          const btnLabel = item.actionLabel || (item.state === PERM_STATE.NOT_GRANTED ? 'Cấp quyền ngay' : 'Mở cài đặt');
+          const title = shortNameMap[item.id] || item.name.split(' (')[0];
+          const canAct = report.env.bridgePresent || item.state !== PERM_STATE.UNSUPPORTED;
+          const btnClass = item.state === PERM_STATE.NOT_GRANTED
+            ? 'btn-tool active fpip-perm-mini-btn'
+            : 'btn-tool fpip-perm-mini-btn';
+          const btnLabel = item.state === PERM_STATE.NOT_GRANTED ? 'Cấp' : 'Mở';
           return `
-            <div class="fpip-perm-row" data-perm-id="${item.id}" data-perm-state="${item.state}">
-              <div class="fpip-perm-top">
-                <div style="min-width:0; flex:1;">
-                  <div class="fpip-perm-title">${item.name}</div>
-                  <div class="fpip-perm-purpose">${item.purpose}</div>
-                </div>
+            <div class="fpip-perm-row is-compact" data-perm-id="${item.id}" data-perm-state="${item.state}">
+              <div class="fpip-perm-compact-left">
+                <div class="fpip-perm-title">${title}</div>
+              </div>
+              <div class="fpip-perm-compact-right">
                 ${renderStateBadgeHtml(item.state)}
+                ${canAct ? `<button type="button" class="${btnClass}" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.triggerPermissionAction('${item.id}')">${btnLabel}</button>` : ''}
               </div>
-              <div class="fpip-perm-detail">${item.detail}</div>
-              <div class="fpip-perm-foot">
-                <button type="button" class="${btnClass}" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.triggerPermissionAction('${item.id}')">${btnLabel}</button>
-              </div>
-              ${fallbackVisible ? `<div class="fpip-perm-fallback"><strong>Hướng dẫn thủ công:</strong> ${item.fallbackSteps}</div>` : ''}
             </div>
           `;
         }).join('');
@@ -3453,6 +3493,7 @@
         openBatterySettings,
         openAppSettings,
         toggleOverlayGuideSteps,
+        togglePermissionDetails,
         triggerPermissionAction,
         openColorOsGuideModal,
         refreshCapabilityStatus,

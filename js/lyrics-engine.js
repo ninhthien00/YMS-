@@ -897,6 +897,13 @@ function applyCardTopToDOM(card, st, topVal) {
   }
 }
 
+function isAndroidWebViewLyricsEnv() {
+  if (typeof document !== 'undefined' && document.body && document.body.classList.contains('is-android-webview')) {
+    return true;
+  }
+  return typeof navigator !== 'undefined' && /; wv\)|Android.*Version\/[0-9.]+/i.test(navigator.userAgent || '');
+}
+
 function applyCardVisualStateToDOM(card, st, idx) {
   if (!card || !st) return;
   const isNormal = st.layoutMode === 'normal';
@@ -911,6 +918,12 @@ function applyCardVisualStateToDOM(card, st, idx) {
   if (st.lastDomVis !== vis) {
     card.style.visibility = vis;
     st.lastDomVis = vis;
+  }
+
+  const wantAnimClass = inViewport && !st.settled;
+  if (st.lastDomAnim !== wantAnimClass) {
+    card.classList.toggle('is-animating', wantAnimClass);
+    st.lastDomAnim = wantAnimClass;
   }
 
   if (!inViewport) {
@@ -951,6 +964,15 @@ function applyCardVisualStateToDOM(card, st, idx) {
     blurQ = Math.round(rawBlur * 20) / 20;
   } else if (lrcStack.isFastSeekMode) {
     blurQ = 0;
+  } else if (isAndroidWebViewLyricsEnv()) {
+    const targetBlur = (st.blurEnabled && st.targetBlur > 0.03) ? Math.round(st.targetBlur * 20) / 20 : 0;
+    if (Number.isNaN(st.lastDomBlur)) {
+      blurQ = targetBlur;
+    } else if (targetBlur === 0 && rawBlur <= 0.85) {
+      blurQ = 0;
+    } else if (targetBlur > 0 && Math.abs(st.targetBlur - st.blur) <= Math.abs(st.targetBlur - (st.lastDomBlur || 0)) * 0.55) {
+      blurQ = targetBlur;
+    }
   } else if (Number.isNaN(st.lastDomBlur) || Math.abs(rawBlur - st.lastDomBlur) >= 0.95) {
     blurQ = Math.round(rawBlur * 2) / 2;
   }
@@ -2121,13 +2143,17 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
       setPeekLyricState(data[aIdx]?.text || '', nextPeekTxt);
     }
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
-      setTimeout(() => {
-        try {
-          if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
-            window.YMSFloatingPiP.notifyLyricsStateChanged('line');
-          }
-        } catch (e) {}
-      }, 0);
+      const fpipState = typeof window.YMSFloatingPiP.getState === 'function' ? window.YMSFloatingPiP.getState() : null;
+      const needsLivePipNotify = inSystemPip || document.hidden || !!(fpipState && fpipState.active);
+      if (needsLivePipNotify) {
+        setTimeout(() => {
+          try {
+            if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
+              window.YMSFloatingPiP.notifyLyricsStateChanged('line');
+            }
+          } catch (e) {}
+        }, 0);
+      }
     }
 
     if (!allowFullDomUpdate) {

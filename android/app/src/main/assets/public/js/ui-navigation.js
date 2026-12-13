@@ -58,7 +58,7 @@ function initBottomSheetSwipe() {
     sheet.addEventListener('touchstart', e => {
       if (!sheet.classList.contains('active')) return;
       if (e.target && e.target.closest('input, textarea, select')) return;
-      const scroller = sheet.querySelector('.pa-pl-sheet-scroll, .pa-batch-list, #lib-options-body, .queue-list-scroll, #yms-settings-sheet-body') || sheet;
+      const scroller = sheet.querySelector('.pa-pl-sheet-scroll, .pa-batch-list, #lib-options-body, .queue-list-scroll, #yms-settings-sheet-body, .yt-account-sheet-scroll') || sheet;
       if ((scroller.scrollTop || 0) > 2 && !(e.target && e.target.closest('.sheet-drag-handle'))) return;
       startY = e.touches[0].clientY; currY = 0; dragging = true;
     }, { passive: true });
@@ -111,6 +111,9 @@ function isHorizontalGestureBlocked(target, boundary) {
   if (typeof target.closest === 'function' && target.closest(NO_TAB_SWIPE_SELECTOR)) return true;
   let el = target;
   while (el && el !== boundary && el !== document.body && el !== document.documentElement) {
+    if (el.id === 'lyrics-view' || el.id === 'lyrics-track' || (el.classList && el.classList.contains('lrc-line-card'))) {
+      return false;
+    }
     let ox = (el.style && el.style.overflowX) ? el.style.overflowX : '';
     if (!ox && typeof window.getComputedStyle === 'function') {
       try { ox = window.getComputedStyle(el).overflowX || ''; } catch (e) {}
@@ -128,6 +131,9 @@ function captureAncestorScrollLefts(target, boundary) {
   const snaps = [];
   let el = target;
   while (el && el !== boundary && el !== document.body && el !== document.documentElement) {
+    if (el.id === 'lyrics-view' || el.id === 'lyrics-track' || (el.classList && el.classList.contains('lrc-line-card'))) {
+      break;
+    }
     if (Number(el.scrollWidth) > Number(el.clientWidth) + 1) {
       snaps.push({ el, left: Number(el.scrollLeft) || 0 });
     }
@@ -239,8 +245,44 @@ function initVisualViewportKeyboardListener() {
 }
 
 let overlayHistoryCount = 0;
+let pendingProgrammaticPopCount = 0;
+let pendingOverlayHistoryTimer = null;
+
+function hasAnyActiveOverlayDom() {
+  return !!document.querySelector('.bottom-sheet.active, .modal-dialog.active');
+}
+
+function scheduleOverlayHistorySync() {
+  if (pendingOverlayHistoryTimer) {
+    clearTimeout(pendingOverlayHistoryTimer);
+    pendingOverlayHistoryTimer = null;
+  }
+  pendingOverlayHistoryTimer = setTimeout(() => {
+    pendingOverlayHistoryTimer = null;
+    if (!hasAnyActiveOverlayDom() && overlayHistoryCount > 0) {
+      overlayHistoryCount = 0;
+      pendingProgrammaticPopCount++;
+      try { history.back(); } catch (e) { pendingProgrammaticPopCount = Math.max(0, pendingProgrammaticPopCount - 1); }
+      setTimeout(() => {
+        if (pendingProgrammaticPopCount > 0) pendingProgrammaticPopCount--;
+      }, 320);
+    }
+  }, 0);
+}
+
 function pushOverlayState(tag) {
-  try { history.pushState({ ymsOverlay: tag }, ''); overlayHistoryCount++; } catch (e) {}
+  if (pendingOverlayHistoryTimer) {
+    clearTimeout(pendingOverlayHistoryTimer);
+    pendingOverlayHistoryTimer = null;
+  }
+  try {
+    if (overlayHistoryCount > 0) {
+      history.replaceState({ ymsOverlay: tag }, '');
+    } else {
+      history.pushState({ ymsOverlay: tag }, '');
+      overlayHistoryCount = 1;
+    }
+  } catch (e) {}
 }
 
 function checkTitleMarquee(titleText) {
@@ -267,6 +309,7 @@ function checkTitleMarquee(titleText) {
 }
 
 const TAB_ORDER = ['player', 'lyrics', 'folders', 'youtube', 'settings'];
+const tabHistory = [];
 let _cachedTabContents = null;
 let _cachedNavItems = null;
 let _cachedAppContainerEl = null;
@@ -307,7 +350,7 @@ function applyCachedDynamicPalette(pal) {
   }
 }
 
-function setTab(name, el) {
+function setTab(name, el, opts = {}) {
   const targetTab = document.getElementById('tab-' + name);
   if (targetTab && targetTab.classList.contains('active')) return;
 
@@ -321,9 +364,18 @@ function setTab(name, el) {
     ? (nextIdx > prevIdx ? 'slide-from-right' : 'slide-from-left')
     : '';
 
+  if (!opts.isBackNav && prevName && prevName !== name && TAB_ORDER.includes(prevName)) {
+    if (name === 'player') {
+      tabHistory.length = 0;
+    } else if (tabHistory[tabHistory.length - 1] !== prevName) {
+      tabHistory.push(prevName);
+      if (tabHistory.length > 8) tabHistory.shift();
+    }
+  }
+
   if (!el) {
     el = document.querySelector(`.nav-item[data-tab="${name}"]`) ||
-         navItems.find(b => (b.getAttribute('onclick') || '').includes(`'${name}'`));
+         navItems.find(b => b.dataset && b.dataset.tab === name);
   }
 
   for (let i = 0; i < tabs.length; i++) {
@@ -340,6 +392,8 @@ function setTab(name, el) {
 
   const isPlayer = (name === 'player');
   document.body.classList.toggle('on-player-tab', isPlayer);
+  document.body.classList.toggle('on-lyrics-tab', name === 'lyrics');
+  document.body.classList.toggle('on-youtube-tab', name === 'youtube');
   if (isPlayer) {
     if (typeof updateYouTubeDockGeometry === 'function') {
       updateYouTubeDockGeometry();
@@ -357,17 +411,20 @@ function setTab(name, el) {
   updateMiniPlayerVisibility();
   if (typeof updateUnifiedMultiSelectBarUI === 'function') updateUnifiedMultiSelectBarUI();
 
+  if (prevName === 'lyrics' && name !== 'lyrics' && typeof onLyricsTabDeactivated === 'function') {
+    onLyricsTabDeactivated();
+  }
+
   if (name === 'lyrics') {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (typeof resumeAutoScroll === 'function') resumeAutoScroll(true);
-        if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
-        if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
-      });
-    });
+    if (typeof resumeAutoScroll === 'function') resumeAutoScroll(true);
+    if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+    if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
   } else if (isPlayer) {
     if (typeof syncActiveWaveformProgress === 'function') syncActiveWaveformProgress();
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
+  } else if (name === 'folders' && window._libNeedsPlayingHighlightSync && typeof updateLibraryNowPlayingState === 'function') {
+    window._libNeedsPlayingHighlightSync = false;
+    updateLibraryNowPlayingState();
   } else if (name === 'settings' && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
   } else if (name === 'youtube' && typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.onTabActivated === 'function') {
@@ -393,6 +450,9 @@ function updateMiniPlayerVisibility() {
   document.body.classList.toggle('has-mini-player', showMini);
 }
 
+let _dynamicThemeCanvas = null;
+let _dynamicThemeCtx = null;
+
 function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   if (!imgEl || !imgEl.src) return;
   const imgSrc = imgEl.src;
@@ -409,10 +469,17 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   img.onload = () => {
     if (activeToken !== playbackToken) return;
     try {
-      const cvs = document.createElement('canvas'), ctx = cvs.getContext('2d');
-      cvs.width = 32; cvs.height = 32;
-      ctx.drawImage(img, 0, 0, 32, 32);
-      const data = ctx.getImageData(0, 0, 32, 32).data;
+      if (!_dynamicThemeCanvas) {
+        _dynamicThemeCanvas = document.createElement('canvas');
+        _dynamicThemeCanvas.width = 24;
+        _dynamicThemeCanvas.height = 24;
+        _dynamicThemeCtx = _dynamicThemeCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      const ctx = _dynamicThemeCtx;
+      if (!ctx) return;
+      ctx.clearRect(0, 0, 24, 24);
+      ctx.drawImage(img, 0, 0, 24, 24);
+      const data = ctx.getImageData(0, 0, 24, 24).data;
       let r = 0, g = 0, b = 0, count = 0;
       let bestSatR = 0, bestSatG = 0, bestSatB = 0, maxSat = -1;
       let secR = 0, secG = 0, secB = 0, secScoreMax = -1;
@@ -477,6 +544,7 @@ function openBottomSheet(songIdx, e) {
   if (e) e.stopPropagation();
   const s = allSongs[songIdx];
   if (!s) return;
+  closeAllOverlays();
   window.selectedSheetSongIdx = songIdx;
   const titleEl = document.getElementById('sheet-song-title');
   if (titleEl) titleEl.innerText = s.title;
@@ -492,40 +560,55 @@ function openBottomSheet(songIdx, e) {
   vibrate();
 }
 
+const YMS_OVERLAY_IDS = [
+  'sheet-backdrop',
+  'bottom-sheet',
+  'metadata-modal',
+  'file-info-modal',
+  'queue-sheet',
+  'yms-settings-sheet',
+  'yms-confirm-modal',
+  'webview-bridge-modal',
+  'coloros-pip-guide-modal',
+  'fpip-overlay-permission-modal',
+  'playlist-picker-modal',
+  'playlist-context-sheet',
+  'playlist-editor-modal',
+  'playlist-batch-add-modal',
+  'yt-account-sheet',
+  'yt-playlist-add-modal',
+  'lib-options-sheet',
+  'pl-track-context-sheet'
+];
+
 function closeAllOverlays(fromPopState = false) {
   const fpipModalEl = document.getElementById('fpip-overlay-permission-modal');
   const wasFpipModalActive = !!(fpipModalEl && fpipModalEl.classList.contains('active'));
 
-  [
-    'sheet-backdrop',
-    'bottom-sheet',
-    'metadata-modal',
-    'file-info-modal',
-    'queue-sheet',
-    'yms-settings-sheet',
-    'yms-confirm-modal',
-    'webview-bridge-modal',
-    'coloros-pip-guide-modal',
-    'fpip-overlay-permission-modal',
-    'playlist-picker-modal',
-    'playlist-context-sheet',
-    'playlist-editor-modal',
-    'playlist-batch-add-modal',
-    'yt-playlist-add-modal',
-    'lib-options-sheet',
-    'pl-track-context-sheet'
-  ].forEach(id => {
+  YMS_OVERLAY_IDS.forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.remove('active');
+    if (el) {
+      el.classList.remove('active');
+      if (el.classList.contains('bottom-sheet')) el.style.transform = '';
+    }
+  });
+  document.querySelectorAll('.bottom-sheet.active, .modal-dialog.active').forEach(el => {
+    el.classList.remove('active');
+    if (el.classList.contains('bottom-sheet')) el.style.transform = '';
   });
 
   if (wasFpipModalActive && typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.handleOverlayModalDismissed === 'function') {
     window.YMSFloatingPiP.handleOverlayModalDismissed();
   }
 
-  if (!fromPopState && overlayHistoryCount > 0) {
-    overlayHistoryCount--;
-    try { history.back(); } catch (e) {}
+  if (fromPopState) {
+    overlayHistoryCount = 0;
+    if (pendingOverlayHistoryTimer) {
+      clearTimeout(pendingOverlayHistoryTimer);
+      pendingOverlayHistoryTimer = null;
+    }
+  } else if (overlayHistoryCount > 0) {
+    scheduleOverlayHistorySync();
   }
 }
 
@@ -684,22 +767,37 @@ function getCurrentUnifiedTrackSnapshot() {
   return null;
 }
 
+let _lastWebViewBroadcastSig = '';
+let _lastWebViewBroadcastPayload = '';
 function broadcastPlaybackToNativeWebView(isPlaying) {
-  const snap = getCurrentUnifiedTrackSnapshot();
-  const payload = JSON.stringify({
-    isPlaying: !!isPlaying,
-    hasTrack: !!snap,
-    source: snap ? snap.source : 'none',
-    title: snap ? snap.title : '',
-    artist: snap ? snap.artist : '',
-    album: snap ? snap.album : '',
-    coverUrl: snap ? (snap.nativeCoverUrl || snap.coverUrl) : '',
-    duration: snap ? snap.duration : 0,
-    position: snap ? snap.position : 0,
-    isFavorite: snap ? snap.isFavorite : false
-  });
-
   const bridge = typeof getAndroidBridge === 'function' ? getAndroidBridge() : null;
+  const hasRn = !!(window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function');
+  const hasIos = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ymsBridge);
+  if (!bridge && !hasRn && !hasIos) return;
+
+  const snap = getCurrentUnifiedTrackSnapshot();
+  const sig = snap
+    ? `${isPlaying ? 1 : 0}|${snap.key}|${Math.floor(snap.position)}|${Math.floor(snap.duration)}|${snap.isFavorite ? 1 : 0}|${snap.artworkSig || ''}`
+    : `${isPlaying ? 1 : 0}|none`;
+
+  let payload = _lastWebViewBroadcastPayload;
+  if (sig !== _lastWebViewBroadcastSig || !payload) {
+    _lastWebViewBroadcastSig = sig;
+    payload = JSON.stringify({
+      isPlaying: !!isPlaying,
+      hasTrack: !!snap,
+      source: snap ? snap.source : 'none',
+      title: snap ? snap.title : '',
+      artist: snap ? snap.artist : '',
+      album: snap ? snap.album : '',
+      coverUrl: snap ? (snap.nativeCoverUrl || snap.coverUrl) : '',
+      duration: snap ? snap.duration : 0,
+      position: snap ? snap.position : 0,
+      isFavorite: snap ? snap.isFavorite : false
+    });
+    _lastWebViewBroadcastPayload = payload;
+  }
+
   if (bridge) {
     try {
       if (typeof bridge.onPlaybackStateChanged === 'function') bridge.onPlaybackStateChanged(payload);
@@ -707,11 +805,8 @@ function broadcastPlaybackToNativeWebView(isPlaying) {
     } catch (e) {}
   }
   try {
-    if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
-      window.ReactNativeWebView.postMessage(payload);
-    } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ymsBridge) {
-      window.webkit.messageHandlers.ymsBridge.postMessage(payload);
-    }
+    if (hasRn) window.ReactNativeWebView.postMessage(payload);
+    else if (hasIos) window.webkit.messageHandlers.ymsBridge.postMessage(payload);
   } catch (e) {}
 }
 
@@ -841,6 +936,7 @@ function registerMediaSessionHandlers() {
 }
 
 let playbackUIHooksInstalled = false;
+let _mediaSessionTimer = null;
 function registerPlaybackUIHooks() {
   if (playbackUIHooksInstalled) return;
   playbackUIHooksInstalled = true;
@@ -855,13 +951,17 @@ function registerPlaybackUIHooks() {
     window.syncPlaybackUI.__ymsWebViewHooked = true;
   }
 
-  setInterval(() => {
-    if (isAppPlayingNow() && wvMediaSessionEnabled) {
-      const now = Date.now();
-      if (now - lastMediaSessionPosUpdate >= 1000) {
-        lastMediaSessionPosUpdate = now;
-        syncWebViewMediaSession(true, false);
-      }
+  if (_mediaSessionTimer) clearInterval(_mediaSessionTimer);
+  _mediaSessionTimer = setInterval(() => {
+    if (!wvMediaSessionEnabled || !isAppPlayingNow()) return;
+    const inNativeAndroid = isCapacitorAndroidMediaActive();
+    const inPip = document.body.classList.contains('yms-in-pip');
+    if (document.hidden && !inNativeAndroid && !inPip) return;
+    const now = Date.now();
+    const minIntervalMs = (inNativeAndroid && !document.hidden && !inPip) ? 8000 : 950;
+    if (now - lastMediaSessionPosUpdate >= minIntervalMs) {
+      lastMediaSessionPosUpdate = now;
+      syncWebViewMediaSession(true, false);
     }
   }, 1000);
 }
@@ -916,6 +1016,10 @@ window.onHeadsetDisconnected = window.onAudioBecomingNoisy = function() {
 
 let webViewDevicesBound = false;
 function initWebViewAudioDevicesAndUnlock() {
+  if (typeof document !== 'undefined' && document.body) {
+    const isAndroidWv = /; wv\)|Android.*Version\/[0-9.]+/i.test(navigator.userAgent || '') || isCapacitorAndroidMediaActive();
+    document.body.classList.toggle('is-android-webview', !!isAndroidWv);
+  }
   if (webViewDevicesBound) return;
   webViewDevicesBound = true;
 
@@ -965,8 +1069,12 @@ function initWebViewAudioDevicesAndUnlock() {
   }, { passive: true });
 
   window.addEventListener('popstate', () => {
+    if (pendingProgrammaticPopCount > 0) {
+      pendingProgrammaticPopCount--;
+      return;
+    }
     if (overlayHistoryCount > 0) overlayHistoryCount--;
-    window.handleAndroidBack();
+    window.handleAndroidBack(true);
   });
 
   if (typeof savePlaybackStateNow === 'function') {
@@ -1038,30 +1146,33 @@ window.onWebViewLowMemory = function() {
   }
 };
 
-window.handleAndroidBack = function() {
-  const activeOverlays = [
-    'queue-sheet',
-    'yms-settings-sheet',
-    'yms-confirm-modal',
-    'playlist-picker-modal',
-    'playlist-context-sheet',
-    'playlist-editor-modal',
-    'playlist-batch-add-modal',
-    'webview-bridge-modal',
-    'coloros-pip-guide-modal',
-    'fpip-overlay-permission-modal',
-    'yt-playlist-add-modal',
-    'lib-options-sheet',
-    'pl-track-context-sheet',
-    'metadata-modal',
-    'file-info-modal',
-    'bottom-sheet'
-  ];
-  if (activeOverlays.some(id => document.getElementById(id)?.classList.contains('active')) || document.querySelector('.bottom-sheet.active, .modal-dialog.active')) {
-    closeAllOverlays(true);
+window.handleAndroidBack = function(fromPopState = false) {
+  const activeSheets = Array.from(document.querySelectorAll('.bottom-sheet.active'));
+  const activeDialogs = Array.from(document.querySelectorAll('.modal-dialog.active'));
+
+  // 1 & 2. Overlays: Bottom Sheet & Dialog / Popup
+  // If a Dialog is layered over a Bottom Sheet (e.g. Sign-Out confirm over YT Account Sheet), close only the Dialog first
+  if (activeDialogs.length > 0 && activeSheets.length > 0) {
+    let dismissedFpip = false;
+    activeDialogs.forEach(d => {
+      if (d.id === 'fpip-overlay-permission-modal') dismissedFpip = true;
+      d.classList.remove('active');
+    });
+    if (dismissedFpip && typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.handleOverlayModalDismissed === 'function') {
+      window.YMSFloatingPiP.handleOverlayModalDismissed();
+    }
+    return true;
+  }
+  if (activeSheets.length > 0) {
+    closeAllOverlays(fromPopState === true);
+    return true;
+  }
+  if (activeDialogs.length > 0) {
+    closeAllOverlays(fromPopState === true);
     return true;
   }
 
+  // 3 & 4. Search Overlay / Tab Sub-views & 5. Multi-select
   const settingsTab = document.getElementById('tab-settings');
   if (settingsTab && settingsTab.classList.contains('active') && typeof YMSSettings !== 'undefined') {
     if (YMSSettings.handleBack()) return true;
@@ -1074,6 +1185,9 @@ window.handleAndroidBack = function() {
 
   const libTab = document.getElementById('tab-folders');
   if (libTab && libTab.classList.contains('active')) {
+    const searchWrap = document.getElementById('lib-search-wrap');
+    // Step 5 (Multi-select inside active view) is checked before leaving detail/search view so user doesn't lose selection context unexpectedly,
+    // while Search Overlay closes before leaving category/tab
     if (typeof currentLibCategory !== 'undefined' && currentLibCategory === 'playlists') {
       if (typeof isPlaylistMultiSelectMode !== 'undefined' && isPlaylistMultiSelectMode && typeof exitPlaylistMultiSelectMode === 'function') {
         exitPlaylistMultiSelectMode(false);
@@ -1081,6 +1195,10 @@ window.handleAndroidBack = function() {
       }
       if (typeof isPlaylistHubMultiSelectMode !== 'undefined' && isPlaylistHubMultiSelectMode && typeof exitPlaylistHubMultiSelectMode === 'function') {
         exitPlaylistHubMultiSelectMode(false);
+        return true;
+      }
+      if (searchWrap && searchWrap.classList.contains('open') && typeof clearLibrarySearch === 'function') {
+        clearLibrarySearch(true);
         return true;
       }
       if (typeof activePlaylistDetailId !== 'undefined' && activePlaylistDetailId && typeof closePlaylistDetailView === 'function') {
@@ -1092,23 +1210,34 @@ window.handleAndroidBack = function() {
         exitLocalMultiSelectMode(false);
         return true;
       }
+      if (searchWrap && searchWrap.classList.contains('open') && typeof clearLibrarySearch === 'function') {
+        clearLibrarySearch(true);
+        return true;
+      }
       if (typeof activeLibGroupDetail !== 'undefined' && activeLibGroupDetail && typeof closeLocalCategoryDetail === 'function') {
         closeLocalCategoryDetail();
         return true;
       }
     }
-    const searchWrap = document.getElementById('lib-search-wrap');
-    if (searchWrap && searchWrap.classList.contains('open') && typeof clearLibrarySearch === 'function') {
-      clearLibrarySearch(true);
-      return true;
-    }
   }
 
+  // 6. Quay lại tab trước (falling back to 'player' root)
   const activeTab = document.querySelector('.tab-content.active');
-  if (activeTab && activeTab.id !== 'tab-player') {
-    setTab('player', document.querySelectorAll('.nav-item')[0]);
+  const activeTabName = activeTab ? activeTab.id.replace('tab-', '') : 'player';
+  if (activeTabName !== 'player') {
+    let prevTab = 'player';
+    while (tabHistory.length > 0) {
+      const candidate = tabHistory.pop();
+      if (candidate && candidate !== activeTabName && document.getElementById('tab-' + candidate)) {
+        prevTab = candidate;
+        break;
+      }
+    }
+    setTab(prevTab, null, { isBackNav: true });
     return true;
   }
+
+  // 7. Thoát ứng dụng
   return false;
 };
 
@@ -1117,8 +1246,36 @@ window.onBackPressed = window.androidGoBack = function() {
 };
 
 /* --------------------------------------------------------------------------
-   UP NEXT / CURRENT QUEUE DRAWER
+   UP NEXT / CURRENT QUEUE DRAWER (O(1) Indexed Lookup)
    -------------------------------------------------------------------------- */
+let _allSongsLookupCache = new Map();
+let _allSongsLookupLen = -1;
+let _allSongsLookupFirstKey = '';
+let _allSongsLookupLastKey = '';
+
+function getLocalSongsLookupMap() {
+  const list = Array.isArray(allSongs) ? allSongs : [];
+  const len = list.length;
+  const firstK = len > 0 && list[0] ? (list[0].key || list[0].fileName || '') : '';
+  const lastK = len > 0 && list[len - 1] ? (list[len - 1].key || list[len - 1].fileName || '') : '';
+  if (len !== _allSongsLookupLen || firstK !== _allSongsLookupFirstKey || lastK !== _allSongsLookupLastKey || window._ymsSongLookupDirty) {
+    const map = new Map();
+    for (let i = 0; i < len; i++) {
+      const s = list[i];
+      if (!s) continue;
+      if (s.key) map.set(s.key, s);
+      if (s.fileName && !map.has(s.fileName)) map.set(s.fileName, s);
+    }
+    _allSongsLookupCache = map;
+    _allSongsLookupLen = len;
+    _allSongsLookupFirstKey = firstK;
+    _allSongsLookupLastKey = lastK;
+    window._ymsSongLookupDirty = false;
+  }
+  return _allSongsLookupCache;
+}
+window.getLocalSongsLookupMap = getLocalSongsLookupMap;
+
 function getResolvedActiveQueueList() {
   const qState = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.getQueueState)
     ? UnifiedPlaybackController.getQueueState()
@@ -1126,29 +1283,29 @@ function getResolvedActiveQueueList() {
 
   if (qState.items && qState.items.length > 0) {
     const isYtPl = !!(qState.playlistId && String(qState.playlistId).startsWith('ytpl:'));
-    return {
-      mode: isYtPl ? 'yt_playlist' : (qState.playlistId ? 'playlist' : qState.source),
-      playlistId: qState.playlistId,
-      playlistTitle: qState.playlistTitle || '',
-      activeIdx: qState.index,
-      items: qState.items.map((it) => {
-        if (it.source === 'youtube' || (!it.source && it.videoId)) {
-          const vid = typeof extractYouTubeVideoId === 'function' ? extractYouTubeVideoId(it.videoId || '') : (it.videoId || '');
-          return {
-            source: 'youtube',
-            videoId: vid || it.videoId || '',
-            title: it.title || 'YouTube Track',
-            artist: it.channelTitle || it.artist || 'YouTube Music',
-            coverUrl: it.thumbnail || (vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : defaultSvgCover),
-            duration: it.duration || 0,
-            unplayable: !!(it.unavailable || it.embeddable === false || !vid),
-            raw: it
-          };
-        }
-        const localMatch = allSongs.find(s => s.key === it.key || s.fileName === it.fileName);
-        return {
+    const songLookup = getLocalSongsLookupMap();
+    const qLen = qState.items.length;
+    const mapped = new Array(qLen);
+    for (let i = 0; i < qLen; i++) {
+      const it = qState.items[i];
+      if (it.source === 'youtube' || (!it.source && it.videoId)) {
+        const vid = typeof extractYouTubeVideoId === 'function' ? extractYouTubeVideoId(it.videoId || '') : (it.videoId || '');
+        mapped[i] = {
+          source: 'youtube',
+          videoId: vid || it.videoId || '',
+          title: it.title || 'YouTube Track',
+          artist: it.channelTitle || it.artist || 'YouTube Music',
+          coverUrl: it.thumbnail || (vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : defaultSvgCover),
+          duration: it.duration || 0,
+          unplayable: !!(it.unavailable || it.embeddable === false || !vid),
+          raw: it
+        };
+      } else {
+        const localMatch = (it.key ? songLookup.get(it.key) : null) || (it.fileName ? songLookup.get(it.fileName) : null);
+        mapped[i] = {
           source: 'local',
           key: it.key || it.fileName,
+          songRef: localMatch || null,
           title: (localMatch && localMatch.title) || it.title || 'Local Track',
           artist: (localMatch && localMatch.artist) || it.artist || 'Nghệ sĩ chưa biết',
           coverUrl: (localMatch && localMatch.coverUrl) || defaultSvgCover,
@@ -1156,115 +1313,151 @@ function getResolvedActiveQueueList() {
           unplayable: !!(localMatch && localMatch.missing),
           raw: it
         };
-      })
+      }
+    }
+    return {
+      mode: isYtPl ? 'yt_playlist' : (qState.playlistId ? 'playlist' : qState.source),
+      playlistId: qState.playlistId,
+      playlistTitle: qState.playlistTitle || '',
+      activeIdx: qState.index,
+      items: mapped
     };
   }
 
+  const len = allSongs.length;
   return {
     mode: 'local_library',
     playlistId: null,
     playlistTitle: '',
     activeIdx: curIndex,
-    items: allSongs.map((s) => ({
-      source: 'local',
-      key: s.key,
-      songId: s.id,
-      title: s.title,
-      artist: s.artist,
-      coverUrl: s.coverUrl || defaultSvgCover,
-      duration: s.duration || 0,
-      unplayable: !!s.missing,
-      raw: s
-    }))
+    totalCount: len,
+    isDirectLocal: true,
+    items: null
   };
 }
 
 function openQueueDrawer() {
+  closeAllOverlays();
   renderQueueDrawer();
   pushOverlayState('sheet');
   document.getElementById('sheet-backdrop')?.classList.add('active');
   document.getElementById('queue-sheet')?.classList.add('active');
 }
 
+let _lastRenderedQueueState = null;
 function renderQueueDrawer(showAll = false) {
   const listEl = document.getElementById('queue-list-container');
   const subEl = document.getElementById('queue-sheet-sub');
   if (!listEl) return;
 
   const q = getResolvedActiveQueueList();
+  const totalItems = q.isDirectLocal ? q.totalCount : (q.items ? q.items.length : 0);
+
+  const QUEUE_WINDOW_MAX = 140;
+  const useWindow = !showAll && totalItems > QUEUE_WINDOW_MAX;
+  const startOffset = useWindow ? Math.max(0, Math.min(totalItems - QUEUE_WINDOW_MAX, (q.activeIdx >= 0 ? q.activeIdx - 32 : 0))) : 0;
+  const endOffset = useWindow ? Math.min(totalItems, startOffset + QUEUE_WINDOW_MAX) : totalItems;
+
+  if (q.isDirectLocal) {
+    q.items = allSongs;
+  }
+  _lastRenderedQueueState = q;
+
   const modeLabel = q.mode === 'yt_playlist'
     ? (q.playlistTitle ? `Playlist YouTube: ${q.playlistTitle}` : 'Playlist YouTube')
     : (q.mode === 'playlist'
       ? (q.playlistTitle ? `Playlist: ${q.playlistTitle}` : 'Playlist YMS')
       : (q.mode === 'youtube' ? 'Hàng đợi YouTube Music' : (q.playlistTitle || 'Thư viện nhạc trên máy')));
-  if (subEl) subEl.innerText = `${modeLabel} • ${q.items.length} bài hát`;
+  if (subEl) subEl.innerText = `${modeLabel} • ${totalItems} bài hát`;
 
-  if (!q.items.length) {
+  if (!totalItems) {
     listEl.innerHTML = '<div style="text-align:center; padding:24px; color:var(--outline); font-size:13px;">Chưa có bài hát nào trong hàng đợi.</div>';
     return;
   }
 
-  const QUEUE_WINDOW_MAX = 200;
-  const totalItems = q.items.length;
-  const useWindow = !showAll && totalItems > QUEUE_WINDOW_MAX;
-  const startOffset = useWindow ? Math.max(0, Math.min(totalItems - QUEUE_WINDOW_MAX, (q.activeIdx >= 0 ? q.activeIdx - 40 : 0))) : 0;
-  const endOffset = useWindow ? Math.min(totalItems, startOffset + QUEUE_WINDOW_MAX) : totalItems;
-
-  const frag = document.createDocumentFragment();
-  for (let idx = startOffset; idx < endOffset; idx++) {
-    const item = q.items[idx];
-    const isCurrent = (idx === q.activeIdx);
-    const row = document.createElement('div');
-    row.className = `queue-item-row ${isCurrent ? 'active' : ''}${item.unplayable ? ' is-unplayable' : ''}`;
-    if (item.unplayable) row.style.opacity = '0.55';
-    const badge = item.source === 'youtube'
-      ? '<span class="source-badge yt">YT</span>'
-      : '<span class="source-badge local">LOCAL</span>';
-    const durText = item.duration > 0 ? ` • ${fmtTime(item.duration)}` : '';
-
-    row.innerHTML = `
-      <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-        <span style="width:22px; text-align:center; font-size:11px; font-weight:800; color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? '▶' : (idx + 1)}</span>
-        <img src="${escapeHtml(item.coverUrl || defaultSvgCover)}" loading="lazy" onerror="this.onerror=null;this.src='${defaultSvgCover}'" style="width:38px; height:38px; border-radius:9px; object-fit:cover; background:#000; flex-shrink:0;" alt="">
-        <div style="min-width:0; flex:1;">
-          <div style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:${isCurrent ? 'var(--primary)' : 'var(--on-surface)'};">${escapeHtml(item.title)}</div>
-          <div style="font-size:11px; color:var(--outline); display:flex; align-items:center; gap:5px; margin-top:2px;">
-            ${badge}
-            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.artist)}${durText}</span>
-          </div>
-        </div>
-      </div>
-    `;
-    if (item.source === 'local' && typeof bindSongCoverImg === 'function') {
-      const rowImg = row.querySelector('img');
-      const localMatch = allSongs.find(s => s && (s.key === item.key || s.fileName === item.key));
-      if (rowImg && localMatch) bindSongCoverImg(rowImg, localMatch);
-    }
-    row.onclick = async () => {
+  if (listEl.dataset.queueDelegated !== '1') {
+    listEl.dataset.queueDelegated = '1';
+    listEl.addEventListener('click', async (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest('[data-queue-show-all]')) {
+        renderQueueDrawer(true);
+        return;
+      }
+      const row = ev.target && ev.target.closest ? ev.target.closest('.queue-item-row[data-q-idx]') : null;
+      if (!row || !_lastRenderedQueueState) return;
+      const idx = Number(row.dataset.qIdx);
+      const qStateNow = _lastRenderedQueueState;
+      const item = qStateNow.items[idx];
+      if (!item) return;
       vibrate();
       closeAllOverlays();
-      if (q.mode === 'local_library') {
-        if (typeof playByIndex === 'function') playByIndex(item.songId ?? idx);
+      if (qStateNow.mode === 'local_library') {
+        if (typeof playByIndex === 'function') playByIndex(item.id ?? idx);
       } else if (typeof UnifiedPlaybackController !== 'undefined') {
-        const rawList = q.items.map(x => x.raw);
-        await UnifiedPlaybackController.playUnifiedItem(item.raw, rawList, idx, q.playlistId, q.playlistTitle);
+        const rawList = qStateNow.items.map(x => x.raw);
+        await UnifiedPlaybackController.playUnifiedItem(item.raw, rawList, idx, qStateNow.playlistId, qStateNow.playlistTitle);
       }
-    };
-    frag.appendChild(row);
+    });
+  }
+
+  const songLookup = q.isDirectLocal ? null : getLocalSongsLookupMap();
+  const safeDefaultCover = escapeHtml(defaultSvgCover);
+  const htmlParts = [];
+  const bindList = [];
+
+  for (let idx = startOffset; idx < endOffset; idx++) {
+    const rawOrItem = q.items[idx];
+    const isDirect = q.isDirectLocal;
+    const isCurrent = (idx === q.activeIdx);
+    const title = rawOrItem.title || 'Local Track';
+    const artist = rawOrItem.artist || 'Nghệ sĩ chưa biết';
+    const dur = rawOrItem.duration || 0;
+    const unplayable = isDirect ? !!rawOrItem.missing : !!rawOrItem.unplayable;
+    const source = isDirect ? 'local' : rawOrItem.source;
+    const coverUrl = rawOrItem.coverUrl || defaultSvgCover;
+    const badge = source === 'youtube'
+      ? '<span class="source-badge yt">YT</span>'
+      : '<span class="source-badge local">LOCAL</span>';
+    const durText = dur > 0 ? ` • ${fmtTime(dur)}` : '';
+
+    htmlParts.push(
+      `<div class="queue-item-row ${isCurrent ? 'active' : ''}${unplayable ? ' is-unplayable' : ''}" data-q-idx="${idx}"${unplayable ? ' style="opacity:0.55"' : ''}>` +
+        `<div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">` +
+          `<span style="width:22px; text-align:center; font-size:11px; font-weight:800; color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? '▶' : (idx + 1)}</span>` +
+          `<img src="${escapeHtml(coverUrl)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${safeDefaultCover}'" style="width:38px; height:38px; border-radius:9px; object-fit:cover; background:#000; flex-shrink:0;" alt="">` +
+          `<div style="min-width:0; flex:1;">` +
+            `<div style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:${isCurrent ? 'var(--primary)' : 'var(--on-surface)'};">${escapeHtml(title)}</div>` +
+            `<div style="font-size:11px; color:var(--outline); display:flex; align-items:center; gap:5px; margin-top:2px;">` +
+              `${badge}` +
+              `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(artist)}${durText}</span>` +
+            `</div>` +
+          `</div>` +
+        `</div>` +
+      `</div>`
+    );
+
+    if (source === 'local') {
+      const localMatch = isDirect ? rawOrItem : (rawOrItem.songRef || (songLookup ? songLookup.get(rawOrItem.key) : null));
+      if (localMatch && (localMatch.coverFp || localMatch.uri)) {
+        bindList.push({ pos: idx - startOffset, song: localMatch });
+      }
+    }
   }
 
   if (useWindow && endOffset < totalItems) {
-    const showAllBtn = document.createElement('button');
-    showAllBtn.type = 'button';
-    showAllBtn.className = 'btn-tool';
-    showAllBtn.style.cssText = 'width:100%; padding:10px; margin-top:8px;';
-    showAllBtn.innerText = `Hiển thị toàn bộ hàng đợi (${totalItems} bài)`;
-    showAllBtn.onclick = () => renderQueueDrawer(true);
-    frag.appendChild(showAllBtn);
+    htmlParts.push(`<button type="button" class="btn-tool" data-queue-show-all="1" style="width:100%; padding:10px; margin-top:8px;">Hiển thị toàn bộ hàng đợi (${totalItems} bài)</button>`);
   }
 
-  listEl.innerHTML = '';
-  listEl.appendChild(frag);
+  listEl.innerHTML = htmlParts.join('');
+
+  if (bindList.length && typeof bindSongCoverImg === 'function') {
+    const children = listEl.children;
+    for (let k = 0; k < bindList.length; k++) {
+      const b = bindList[k];
+      const row = children[b.pos];
+      const rowImg = row && row.firstElementChild ? row.firstElementChild.children[1] : null;
+      if (rowImg) bindSongCoverImg(rowImg, b.song);
+    }
+  }
 
   setTimeout(() => {
     const activeRow = listEl.querySelector('.queue-item-row.active');
@@ -1284,6 +1477,342 @@ window.YMSWebView = {
   getPlaybackState: () => getCurrentUnifiedTrackSnapshot()
 };
 
+/* --------------------------------------------------------------------------
+   STATIC TEMPLATE HYDRATION & CENTRALIZED EVENT DELEGATION
+   -------------------------------------------------------------------------- */
+function mountStaticTemplates() {
+  const artZone = document.getElementById('art-touch-zone');
+  const tonearmTpl = document.getElementById('tpl-tonearm-svg');
+  if (artZone && tonearmTpl && tonearmTpl.content && !artZone.querySelector('.vinyl-arm')) {
+    const frag = document.importNode(tonearmTpl.content, true);
+    const armBase = artZone.querySelector('.vinyl-arm-base');
+    if (armBase && armBase.parentNode === artZone) {
+      armBase.insertAdjacentElement('afterend', frag.firstElementChild);
+    } else {
+      artZone.appendChild(frag);
+    }
+  }
+}
+
+const YMS_DELEGATED_ACTIONS = {
+  // Player & YouTube Dock
+  confirmYouTubeInteractiveFrame: () => { if (typeof confirmYouTubeInteractiveFrame === 'function') confirmYouTubeInteractiveFrame(); },
+  addCurrentToPlaylist: () => { if (typeof openAddCurrentToPlaylist === 'function') openAddCurrentToPlaylist(); },
+  openQueueDrawer: () => { if (typeof openQueueDrawer === 'function') openQueueDrawer(); },
+  toggleFavorite: () => { if (typeof toggleFavorite === 'function') toggleFavorite(); },
+  playPrev: () => { if (typeof playPrev === 'function') playPrev(); },
+  togglePlay: () => { if (typeof togglePlay === 'function') togglePlay(); },
+  playNext: () => { if (typeof playNext === 'function') playNext(); },
+  openEqSettings: () => { if (typeof openEqSettings === 'function') openEqSettings(); },
+  toggleRepeat: () => { if (typeof toggleRepeat === 'function') toggleRepeat(); },
+  toggleShuffle: () => { if (typeof toggleShuffle === 'function') toggleShuffle(); },
+  expandToFullPlayer: (_el, _p, event) => { if (typeof expandToFullPlayer === 'function') expandToFullPlayer(event); },
+  setTab: (el, param) => {
+    const navTarget = el && el.classList && el.classList.contains('nav-item') ? el : null;
+    if (typeof setTab === 'function') setTab(param, navTarget);
+  },
+
+  // Lyrics
+  toggleLyricAnimButton: () => {
+    const cur = (typeof isLyricAnimEnabled !== 'undefined') ? !!isLyricAnimEnabled : false;
+    if (typeof toggleLyricAnim === 'function') toggleLyricAnim(!cur);
+  },
+  adjustOffset: (_el, param) => { if (typeof adjustOffset === 'function') adjustOffset(parseFloat(param)); },
+  resetOffset: () => { if (typeof resetOffset === 'function') resetOffset(); },
+  toggleTranslation: () => { if (typeof toggleTranslation === 'function') toggleTranslation(); },
+  changeFontSize: (_el, param) => { if (typeof changeFontSize === 'function') changeFontSize(parseInt(param, 10)); },
+  resumeAutoScroll: () => { if (typeof resumeAutoScroll === 'function') resumeAutoScroll(false); },
+
+  // Library
+  toggleLibrarySearchBar: () => { if (typeof toggleLibrarySearchBar === 'function') toggleLibrarySearchBar(); },
+  openLibrarySourceSheet: () => { if (typeof openLibrarySourceSheet === 'function') openLibrarySourceSheet(); },
+  reconnectDirectoryPermission: () => { if (typeof reconnectDirectoryPermission === 'function') reconnectDirectoryPermission(); },
+  rescanLibraryIncremental: () => { if (typeof rescanLibraryIncremental === 'function') rescanLibraryIncremental(); },
+  pruneMissingLibraryTracks: () => { if (typeof pruneMissingLibraryTracks === 'function') pruneMissingLibraryTracks(); },
+  cancelActiveScan: () => { if (typeof cancelActiveScan === 'function') cancelActiveScan(); },
+  setLibCategory: (el, param) => { if (typeof setLibCategory === 'function') setLibCategory(param, el); },
+  debouncedFilterSongs: () => { if (typeof debouncedFilterSongs === 'function') debouncedFilterSongs(); },
+  clearLibrarySearch: (_el, param) => { if (typeof clearLibrarySearch === 'function') clearLibrarySearch(param === 'true'); },
+  handleFallbackLocalFiles: (el) => { if (typeof handleFallbackLocalFiles === 'function') handleFallbackLocalFiles(el.files); },
+
+  // Settings
+  settingsSearchInput: (el) => { if (typeof YMSSettings !== 'undefined' && YMSSettings.onSearchInput) YMSSettings.onSearchInput(el.value); },
+  settingsSearchClearBlur: (el) => {
+    if (typeof YMSSettings !== 'undefined' && YMSSettings.clearSearch) YMSSettings.clearSearch();
+    if (el && typeof el.blur === 'function') el.blur();
+  },
+  settingsClearSearch: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.clearSearch) YMSSettings.clearSearch(); },
+  settingsOpenGroup: (_el, param) => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openGroup) YMSSettings.openGroup(param); },
+  settingsCloseGroup: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.closeGroup) YMSSettings.closeGroup(); },
+  setThemeMode: (_el, param) => { if (typeof setThemeMode === 'function') setThemeMode(param); },
+  toggleDynamicArt: (el) => { if (typeof toggleDynamicArt === 'function') toggleDynamicArt(!!el.checked); },
+  setPlayerLayout: (_el, param) => { if (typeof setPlayerLayout === 'function') setPlayerLayout(param); },
+  setPlayerCoverSize: (el, param) => {
+    if (typeof setPlayerCoverSize === 'function') {
+      setPlayerCoverSize(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setBlurIntensity: (el, param) => {
+    if (typeof setBlurIntensity === 'function') {
+      setBlurIntensity(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setVisualizerStyle: (_el, param) => { if (typeof setVisualizerStyle === 'function') setVisualizerStyle(param); },
+  setEqEnabled: (el) => { if (typeof setEqEnabled === 'function') setEqEnabled(!!el.checked); },
+  settingsOpenEqPresetSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openEqPresetSheet) YMSSettings.openEqPresetSheet(); },
+  applyEqPreset: (_el, param) => { if (typeof applyEqPreset === 'function') applyEqPreset(param); },
+  toggleLyricAnimCheckbox: (el) => { if (typeof toggleLyricAnim === 'function') toggleLyricAnim(!!el.checked); },
+  setLyricAnimSpeed: (el, param) => {
+    if (typeof setLyricAnimSpeed === 'function') {
+      setLyricAnimSpeed(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  toggleWordByWordSync: (el) => { if (typeof toggleWordByWordSync === 'function') toggleWordByWordSync(!!el.checked); },
+  setAutoTranslate: (el) => { if (typeof setAutoTranslate === 'function') setAutoTranslate(!!el.checked); },
+  settingsOpenFontSizeSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openFontSizeSheet) YMSSettings.openFontSizeSheet(); },
+  fpipUpdateSetting: (el, param) => {
+    if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.updateSetting === 'function') {
+      window.YMSFloatingPiP.updateSetting(param, !!el.checked);
+    }
+  },
+  fpipUpdateSettingVal: (_el, param) => {
+    if (!param) return;
+    const colonIdx = param.indexOf(':');
+    if (colonIdx === -1) return;
+    const key = param.slice(0, colonIdx);
+    const val = param.slice(colonIdx + 1);
+    if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.updateSetting === 'function') {
+      window.YMSFloatingPiP.updateSetting(key, val);
+    }
+  },
+  fpipRequestOverlayPermission: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.requestOverlayPermission) window.YMSFloatingPiP.requestOverlayPermission(); },
+  fpipEnterSystemPipNow: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.enterSystemPipNow) window.YMSFloatingPiP.enterSystemPipNow(); },
+  fpipLaunchExternalDocPiP: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.launchExternalDocPiP) window.YMSFloatingPiP.launchExternalDocPiP(); },
+  fpipToggleSystemPip: (el) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.toggleSystemPip) window.YMSFloatingPiP.toggleSystemPip(!!el.checked); },
+  settingsYouTubePrimaryAction: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.handleYouTubePrimaryAction) YMSSettings.handleYouTubePrimaryAction(); },
+  settingsManageYouTubeAccount: () => {
+    if (typeof setTab === 'function') setTab('youtube');
+    if (typeof openYouTubeAccountSheet === 'function') openYouTubeAccountSheet();
+  },
+  settingsConfirmYouTubeSignOut: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.confirmYouTubeSignOut) YMSSettings.confirmYouTubeSignOut(); },
+  settingsSyncYouTubeNow: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.syncYouTubeNow) YMSSettings.syncYouTubeNow(); },
+  settingsRetryYouTubeQuota: () => {
+    const p = typeof retryYouTubeQuotaRecovery === 'function' ? retryYouTubeQuotaRecovery() : Promise.resolve();
+    Promise.resolve(p).finally(() => { if (typeof YMSSettings !== 'undefined' && YMSSettings.refreshAll) YMSSettings.refreshAll(); });
+  },
+  settingsConfirmClearYouTubeCache: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.confirmClearYouTubeCache) YMSSettings.confirmClearYouTubeCache(); },
+  settingsConfirmClearYouTubeHistory: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.confirmClearYouTubeHistory) YMSSettings.confirmClearYouTubeHistory(); },
+  settingsScanDeviceMediaStore: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.scanDeviceMediaStore) YMSSettings.scanDeviceMediaStore(); },
+  settingsSelectMusicFolder: () => {
+    const handled = typeof requestNativeSafFolder === 'function' ? requestNativeSafFolder() : false;
+    if (!handled && typeof triggerAddMoreMusic === 'function') triggerAddMoreMusic();
+  },
+  settingsSelectMusicFiles: () => {
+    const handled = typeof requestNativeMusicFiles === 'function' ? requestNativeMusicFiles() : false;
+    if (!handled) document.getElementById('files-picker')?.click();
+  },
+  requestNativeStoragePermissionFromSettings: () => { if (typeof requestNativeStoragePermissionFromSettings === 'function') requestNativeStoragePermissionFromSettings(); },
+  settingsPruneMissingAndRefresh: () => {
+    if (typeof pruneMissingLibraryTracks === 'function') pruneMissingLibraryTracks();
+    if (typeof YMSSettings !== 'undefined' && YMSSettings.refreshSummaries) YMSSettings.refreshSummaries();
+  },
+  setLanguage: (_el, param) => { if (typeof setLanguage === 'function') setLanguage(param); },
+  settingsOpenSleepTimerSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openSleepTimerSheet) YMSSettings.openSleepTimerSheet(); },
+  settingsOpenPerformanceModeSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openPerformanceModeSheet) YMSSettings.openPerformanceModeSheet(); },
+  setWebViewMediaSessionEnabled: (el) => { if (typeof setWebViewMediaSessionEnabled === 'function') setWebViewMediaSessionEnabled(!!el.checked); },
+  setWebViewHeadsetPauseEnabled: (el) => { if (typeof setWebViewHeadsetPauseEnabled === 'function') setWebViewHeadsetPauseEnabled(!!el.checked); },
+  setWebViewWakeLockEnabled: (el) => { if (typeof setWebViewWakeLockEnabled === 'function') setWebViewWakeLockEnabled(!!el.checked); },
+  fpipCheckAllPermissions: () => {
+    if (window.YMSFloatingPiP && window.YMSFloatingPiP.checkAllPermissions) {
+      window.YMSFloatingPiP.checkAllPermissions({ interactive: true, source: 'button' });
+    }
+  },
+  fpipTogglePermissionDetails: () => {
+    if (window.YMSFloatingPiP && window.YMSFloatingPiP.togglePermissionDetails) window.YMSFloatingPiP.togglePermissionDetails();
+  },
+  fpipOpenColorOsGuideModal: () => {
+    if (window.YMSFloatingPiP && window.YMSFloatingPiP.openColorOsGuideModal) window.YMSFloatingPiP.openColorOsGuideModal();
+  },
+  exportYmsBackupJson: () => { if (typeof exportYmsBackupJson === 'function') exportYmsBackupJson(); },
+  triggerClickTarget: (_el, param) => { if (param) document.getElementById(param)?.click(); },
+  importYmsBackupJson: (el) => { if (typeof importYmsBackupJson === 'function' && el.files) importYmsBackupJson(el.files[0]); },
+  clearAllData: () => { if (typeof clearAllData === 'function') clearAllData(); },
+  openWebViewBridgeSpecModal: () => { if (typeof openWebViewBridgeSpecModal === 'function') openWebViewBridgeSpecModal(); },
+
+  // YouTube Music
+  openYouTubeAccountSheet: () => { if (typeof openYouTubeAccountSheet === 'function') openYouTubeAccountSheet(); },
+  ytOAuthReconnect: () => { if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.reconnect) YouTubeOAuthModule.reconnect(); },
+  retryYouTubeQuotaRecovery: () => { if (typeof retryYouTubeQuotaRecovery === 'function') retryYouTubeQuotaRecovery(); },
+  ytSearchEnterMode: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.enterSearchMode) YouTubeLibraryModule.enterSearchMode();
+  },
+  ytSearchInput: (el) => { if (typeof onYouTubeSearchInput === 'function') onYouTubeSearchInput(el.value); },
+  ytSearchEnterSubmit: (el) => {
+    if (el && typeof el.blur === 'function') el.blur();
+    if (typeof executeYouTubeSearch === 'function') executeYouTubeSearch(el.value, true);
+  },
+  ytSearchEscExit: (el) => {
+    if (el && typeof el.blur === 'function') el.blur();
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.exitSearchMode) YouTubeLibraryModule.exitSearchMode();
+  },
+  clearYouTubeSearch: () => { if (typeof clearYouTubeSearch === 'function') clearYouTubeSearch(); },
+  ytSearchSubmitClick: () => {
+    const inp = document.getElementById('yt-search-input');
+    if (typeof executeYouTubeSearch === 'function') executeYouTubeSearch(inp ? inp.value : '', true);
+  },
+  switchYouTubeSubTab: (el, param) => { if (typeof switchYouTubeSubTab === 'function') switchYouTubeSubTab(param, el); },
+  ytLibSetMode: (el, param) => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.setLibraryMode) YouTubeLibraryModule.setLibraryMode(param, el);
+  },
+  ytLibFilterInput: (el) => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.setLibraryFilterQuery) YouTubeLibraryModule.setLibraryFilterQuery(el.value);
+  },
+  ytLibCycleSort: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.cycleLibrarySort) YouTubeLibraryModule.cycleLibrarySort();
+  },
+  openYouTubePlaylistsShortcut: () => { if (typeof openYouTubePlaylistsShortcut === 'function') openYouTubePlaylistsShortcut(); },
+  ytLibSyncPlaylists: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.syncPlaylists) YouTubeLibraryModule.syncPlaylists(true);
+  },
+  ytLibClearHistory: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.clearPlayHistory) YouTubeLibraryModule.clearPlayHistory();
+  },
+  ytLibSyncLibrary: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.syncLibrary) YouTubeLibraryModule.syncLibrary(true);
+  },
+  ytSearchSetType: (el, param) => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.setSearchType) YouTubeLibraryModule.setSearchType(param, el);
+  },
+
+  // Sheets, Modals & Multi-select
+  closeAllOverlays: () => { if (typeof closeAllOverlays === 'function') closeAllOverlays(); },
+  closeYouTubeAccountSheet: () => { if (typeof closeYouTubeAccountSheet === 'function') closeYouTubeAccountSheet(); },
+  sheetPlayNext: () => { if (typeof sheetPlayNext === 'function') sheetPlayNext(); },
+  sheetEnqueueNext: () => { if (typeof sheetEnqueueNext === 'function') sheetEnqueueNext(); },
+  sheetEnqueueLast: () => { if (typeof sheetEnqueueLast === 'function') sheetEnqueueLast(); },
+  sheetToggleFav: () => { if (typeof sheetToggleFav === 'function') sheetToggleFav(); },
+  sheetAddToPlaylist: () => { if (typeof sheetAddToPlaylist === 'function') sheetAddToPlaylist(); },
+  openMetadataEditor: () => { if (typeof openMetadataEditor === 'function') openMetadataEditor(); },
+  sheetViewLyrics: () => { if (typeof sheetViewLyrics === 'function') sheetViewLyrics(); },
+  sheetViewInfo: () => { if (typeof sheetViewInfo === 'function') sheetViewInfo(); },
+  sheetRemoveFromLibrary: () => { if (typeof sheetRemoveFromLibrary === 'function') sheetRemoveFromLibrary(); },
+  saveMetadataChanges: () => { if (typeof saveMetadataChanges === 'function') saveMetadataChanges(); },
+  ytOAuthConnect: () => { if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.connect) YouTubeOAuthModule.connect(); },
+  syncYouTubeAccountNow: () => { if (typeof syncYouTubeAccountNow === 'function') syncYouTubeAccountNow(); },
+  confirmYouTubeSignOutAction: () => { if (typeof confirmYouTubeSignOutAction === 'function') confirmYouTubeSignOutAction(); },
+  ytOAuthSubmitAndroidClientId: () => {
+    if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.submitAndroidClientIdFromUI) YouTubeOAuthModule.submitAndroidClientIdFromUI();
+  },
+  ytOAuthRevokeAccess: () => {
+    if (typeof YouTubeOAuthModule !== 'undefined' && YouTubeOAuthModule.revokeAccess) YouTubeOAuthModule.revokeAccess();
+  },
+  ytCreateAndInsertPlaylist: () => {
+    if (typeof YouTubeLibraryModule !== 'undefined' && YouTubeLibraryModule.createAndInsertYouTubePlaylist) {
+      YouTubeLibraryModule.createAndInsertYouTubePlaylist();
+    }
+  },
+  createPlaylistAndAddPending: () => { if (typeof createPlaylistAndAddPending === 'function') createPlaylistAndAddPending(); },
+  queueToggleShuffle: () => {
+    if (typeof toggleShuffle === 'function') toggleShuffle();
+    if (typeof renderQueueDrawer === 'function') renderQueueDrawer();
+  },
+  toggleMultiSelectAll: () => { if (typeof toggleMultiSelectAll === 'function') toggleMultiSelectAll(); },
+  exitAnyMultiSelectMode: () => { if (typeof exitAnyMultiSelectMode === 'function') exitAnyMultiSelectMode(); },
+  handleMultiSelectAction: (_el, param) => { if (typeof handleMultiSelectAction === 'function') handleMultiSelectAction(param); },
+  plTrackCtxAction: (_el, param) => { if (typeof plTrackCtxAction === 'function') plTrackCtxAction(param); },
+  plCtxAction: (_el, param) => { if (typeof plCtxAction === 'function') plCtxAction(param); },
+  savePlaylistEditorModal: () => { if (typeof savePlaylistEditorModal === 'function') savePlaylistEditorModal(); },
+  handleCustomPlaylistCoverUpload: (el) => { if (typeof handleCustomPlaylistCoverUpload === 'function') handleCustomPlaylistCoverUpload(el); },
+  renderPlaylistBatchAddList: () => { if (typeof renderPlaylistBatchAddList === 'function') renderPlaylistBatchAddList(); },
+  setBatchAddFilter: (el, param) => { if (typeof setBatchAddFilter === 'function') setBatchAddFilter(param, el); },
+  toggleSelectAllBatchCandidates: () => { if (typeof toggleSelectAllBatchCandidates === 'function') toggleSelectAllBatchCandidates(); },
+  confirmBatchAddTracksToPlaylist: () => { if (typeof confirmBatchAddTracksToPlaylist === 'function') confirmBatchAddTracksToPlaylist(); },
+  copyWebViewBridgeSpec: () => { if (typeof copyWebViewBridgeSpec === 'function') copyWebViewBridgeSpec(); },
+  fpipOpenAppSettings: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openAppSettings) window.YMSFloatingPiP.openAppSettings(); },
+  fpipRecheckPermissions: (_el, param) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.recheckPermissions) window.YMSFloatingPiP.recheckPermissions(param); },
+  fpipDeclineOverlayPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.declineOverlayPermissionPrompt) window.YMSFloatingPiP.declineOverlayPermissionPrompt(); },
+  fpipOpenOverlaySettingsFromPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openOverlaySettingsFromPrompt) window.YMSFloatingPiP.openOverlaySettingsFromPrompt(); }
+};
+
+function runDelegatedAction(actionName, el, event) {
+  const fn = YMS_DELEGATED_ACTIONS[actionName];
+  if (typeof fn !== 'function') return false;
+  const param = el && el.dataset ? el.dataset.param : undefined;
+  if (typeof window.YMSSafeRun === 'function') {
+    window.YMSSafeRun(`Action:${actionName}`, () => fn(el, param, event));
+  } else {
+    fn(el, param, event);
+  }
+  return true;
+}
+
+function initDelegatedEventHandlers() {
+  if (window.__ymsDelegatedEventsBound) return;
+  window.__ymsDelegatedEventsBound = true;
+
+  document.addEventListener('click', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const actionEl = target.closest('[data-action]');
+    if (!actionEl) return;
+    const stopEl = target.closest('[data-stop-prop="1"]');
+    if (stopEl && stopEl !== actionEl && actionEl.contains(stopEl)) return;
+    const actionName = actionEl.dataset.action;
+    if (!actionName) return;
+    if (actionEl.dataset.vibrate === '1' && typeof vibrate === 'function') vibrate();
+    runDelegatedAction(actionName, actionEl, event);
+  });
+
+  document.addEventListener('input', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const el = target.closest('[data-input-action]');
+    if (!el || !el.dataset.inputAction) return;
+    runDelegatedAction(el.dataset.inputAction, el, event);
+  });
+
+  document.addEventListener('change', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const el = target.closest('[data-change-action]');
+    if (!el || !el.dataset.changeAction) return;
+    runDelegatedAction(el.dataset.changeAction, el, event);
+  });
+
+  document.addEventListener('focusin', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    const el = target.closest('[data-focus-action]');
+    if (!el || !el.dataset.focusAction) return;
+    runDelegatedAction(el.dataset.focusAction, el, event);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget && rawTarget.closest ? rawTarget : (rawTarget && rawTarget.parentElement);
+    if (!target) return;
+    if (event.key === 'Enter') {
+      const el = target.closest('[data-enter-action]');
+      if (el && el.dataset.enterAction) {
+        event.preventDefault();
+        runDelegatedAction(el.dataset.enterAction, el, event);
+      }
+    } else if (event.key === 'Escape') {
+      const el = target.closest('[data-esc-action]');
+      if (el && el.dataset.escAction) {
+        event.preventDefault();
+        runDelegatedAction(el.dataset.escAction, el, event);
+      }
+    }
+  });
+}
+
+window.mountStaticTemplates = mountStaticTemplates;
+window.initDelegatedEventHandlers = initDelegatedEventHandlers;
 window.initGestures = initGestures;
 window.initBottomSheetSwipe = initBottomSheetSwipe;
 window.initMainTabSwipeNavigation = initMainTabSwipeNavigation;

@@ -98,6 +98,10 @@
       will-change: transform;
       backface-visibility: hidden;
     }
+    .blur-image.is-preblurred {
+      filter: brightness(0.44) saturate(1.75);
+      transform: scale(1.03) translate3d(0, 0, 0);
+    }
     .blur-image.no-blur {
       filter: brightness(0.46) saturate(1.25);
       transform: scale(1.01) translate3d(0, 0, 0);
@@ -106,9 +110,20 @@
       filter: blur(var(--backdrop-blur)) brightness(0.92) saturate(1.35);
       opacity: 0.36;
     }
+    body.theme-light .blur-image.is-preblurred {
+      filter: brightness(0.92) saturate(1.35);
+      opacity: 0.36;
+      transform: scale(1.03) translate3d(0, 0, 0);
+    }
     body.theme-light .blur-image.no-blur {
       filter: brightness(0.94) saturate(1.15);
       opacity: 0.26;
+    }
+    body.is-android-webview .blur-image:not(.is-preblurred):not(.no-blur) {
+      filter: blur(min(var(--backdrop-blur), 24px)) brightness(0.44) saturate(1.75);
+    }
+    body.is-android-webview.theme-light .blur-image:not(.is-preblurred):not(.no-blur) {
+      filter: blur(min(var(--backdrop-blur), 24px)) brightness(0.92) saturate(1.35);
     }
     .blur-vignette {
       position: absolute; inset: 0;
@@ -727,6 +742,10 @@
       -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 84%, transparent 100%);
       mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 84%, transparent 100%);
     }
+    body.is-android-webview .lyrics-stage-wrapper {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
 
     .lyrics-toolbar-compact {
       display: flex;
@@ -879,10 +898,13 @@
       filter: none;
       transform: translate3d(0, 0, 0);
       transform-origin: center center;
-      will-change: transform, opacity;
       backface-visibility: hidden;
       contain: layout style;
       transition: none;
+    }
+    .lrc-line-card.is-animating,
+    .lrc-line-card.active {
+      will-change: transform, opacity;
     }
 
     .lyrics-scroll-viewport.is-scrubbing .lrc-line,
@@ -4647,9 +4669,21 @@
     body.no-ui-blur .bottom-sheet,
     body.no-ui-blur .modal-dialog,
     body.no-ui-blur .mini-player,
-    body.no-ui-blur .bottom-nav {
+    body.no-ui-blur .bottom-nav,
+    body.is-android-webview .mini-player,
+    body.is-android-webview .bottom-nav,
+    body.on-lyrics-tab .mini-player,
+    body.on-lyrics-tab .bottom-nav {
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
+    }
+    body.is-android-webview .mini-player,
+    body.on-lyrics-tab .mini-player {
+      background: rgba(16, 15, 22, 0.90);
+    }
+    body.is-android-webview.theme-light .mini-player,
+    body.on-lyrics-tab.theme-light .mini-player {
+      background: rgba(248, 249, 252, 0.94);
     }
 
     /* ==========================================================================

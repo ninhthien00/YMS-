@@ -727,7 +727,8 @@
 
       var thumbCover = (song.coverUrl && (!song.coverUrl.startsWith('blob:') || root.activeCoverUrls.has(song.coverUrl))) ? song.coverUrl : root.defaultSvgCover;
       if (root.artImg) root.artImg.src = thumbCover;
-      if (root.bgBlur) root.bgBlur.src = thumbCover;
+      if (typeof root.setBackdropCover === 'function') root.setBackdropCover(thumbCover);
+      else if (root.bgBlur) root.bgBlur.src = thumbCover;
       if (root.miniArt) root.miniArt.src = thumbCover;
       var canHydrateNativeCover = !!(song.uri && (String(song.uri).startsWith('content://') || String(song.uri).startsWith('file://')) && typeof root.hasCapacitorLocalMusicBridge === 'function' && root.hasCapacitorLocalMusicBridge());
       var restoreToken = root.playbackToken;
@@ -735,7 +736,8 @@
         root.ensureSongCoverLoaded(song, { maxDim: 512 }).then(function (cachedCover) {
           if (root.playbackToken !== restoreToken || root.curIndex !== songIdx || !cachedCover || root.isDefaultCover(cachedCover) || root.activeHqCoverBlobUrl) return;
           if (root.artImg) root.artImg.src = cachedCover;
-          if (root.bgBlur) root.bgBlur.src = cachedCover;
+          if (typeof root.setBackdropCover === 'function') root.setBackdropCover(cachedCover);
+          else if (root.bgBlur) root.bgBlur.src = cachedCover;
           if (root.miniArt) root.miniArt.src = cachedCover;
           if (root.lrcHeaderArt) root.lrcHeaderArt.src = cachedCover;
           if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
@@ -753,7 +755,8 @@
           }
           root.activeHqCoverBlobUrl = hqDataUrl;
           if (root.artImg) root.artImg.src = hqDataUrl;
-          if (root.bgBlur) root.bgBlur.src = hqDataUrl;
+          if (typeof root.setBackdropCover === 'function') root.setBackdropCover(hqDataUrl);
+          else if (root.bgBlur) root.bgBlur.src = hqDataUrl;
           if (root.miniArt) root.miniArt.src = hqDataUrl;
           if (root.lrcHeaderArt) root.lrcHeaderArt.src = hqDataUrl;
           if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);
@@ -773,7 +776,8 @@
           }
           root.activeHqCoverBlobUrl = hqUrl;
           if (root.artImg) root.artImg.src = hqUrl;
-          if (root.bgBlur) root.bgBlur.src = hqUrl;
+          if (typeof root.setBackdropCover === 'function') root.setBackdropCover(hqUrl);
+          else if (root.bgBlur) root.bgBlur.src = hqUrl;
           if (root.miniArt) root.miniArt.src = hqUrl;
           if (root.lrcHeaderArt) root.lrcHeaderArt.src = hqUrl;
           if (typeof root.applyDynamicTheme === 'function') root.applyDynamicTheme(root.artImg, restoreToken);

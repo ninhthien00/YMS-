@@ -74,10 +74,46 @@ object MediaSessionManager {
     @Volatile
     private var cachedArtworkBytes: ByteArray? = null
 
+    @Volatile
+    private var lastInvalidatedMetaSig: String = ""
+
+    @Volatile
+    private var lastInvalidatedPosMs: Long = 0L
+
+    @Volatile
+    private var lastInvalidatedElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastInvalidatedPlaying: Boolean = false
+
+    @Volatile
+    private var lastInvalidatedRate: Float = 1.0f
+
     private val unifiedObserver = object : PlaybackStateStore.StateObserver {
         override fun onUnifiedStateChanged(state: PlaybackStateStore.UnifiedPlaybackState, reason: String) {
             maybeLoadArtworkAsync(state.artworkUrl)
-            postPlayerInvalidate()
+            val metaSig = "${state.hasTrack}|${state.trackId}|${state.title}|${state.artist}|${state.album}|${state.artworkUrl}|${state.isPlaying}|${state.durationMs}|${state.playbackRate}"
+            val nowElapsed = android.os.SystemClock.elapsedRealtime()
+            val curPos = state.positionMs
+            val expectedPos = if (lastInvalidatedPlaying && lastInvalidatedElapsedMs > 0L) {
+                lastInvalidatedPosMs + ((nowElapsed - lastInvalidatedElapsedMs).coerceAtLeast(0L) * lastInvalidatedRate).toLong()
+            } else {
+                lastInvalidatedPosMs
+            }
+            val posDrift = kotlin.math.abs(curPos - expectedPos)
+            val isExplicitSeekOrTransition = reason.contains("seek", ignoreCase = true) ||
+                reason.contains("switch", ignoreCase = true) ||
+                reason.contains("stop", ignoreCase = true) ||
+                state.lastAction.contains("seek", ignoreCase = true)
+
+            if (metaSig != lastInvalidatedMetaSig || isExplicitSeekOrTransition || posDrift >= 1500L) {
+                lastInvalidatedMetaSig = metaSig
+                lastInvalidatedPosMs = curPos
+                lastInvalidatedElapsedMs = state.updatedElapsedMs
+                lastInvalidatedPlaying = state.isPlaying
+                lastInvalidatedRate = state.playbackRate
+                postPlayerInvalidate()
+            }
         }
     }
 

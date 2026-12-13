@@ -164,8 +164,33 @@ function resizeCanvas() {
   else stopVisualizerLoop(true);
 }
 
+let audioCtxResumeHooksBound = false;
+
+function ensureAudioContextResumed() {
+  if (!audioCtx || typeof audioCtx.resume !== 'function') return;
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+}
+
+function bindAudioContextResumeHooks() {
+  if (audioCtxResumeHooksBound) return;
+  audioCtxResumeHooksBound = true;
+  if (typeof audio !== 'undefined' && audio && typeof audio.addEventListener === 'function') {
+    audio.addEventListener('play', ensureAudioContextResumed);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('pointerdown', ensureAudioContextResumed, { once: true, passive: true });
+  }
+}
+
 function initAudioNodes() {
-  if (audioCtx || !audio) return;
+  if (!audio) return;
+  bindAudioContextResumeHooks();
+  if (audioCtx) {
+    ensureAudioContextResumed();
+    return;
+  }
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -190,6 +215,7 @@ function initAudioNodes() {
     });
     lastNode.connect(analyser);
     analyser.connect(audioCtx.destination);
+    ensureAudioContextResumed();
     resizeCanvas();
     if (shouldRunVisualizer()) startVisualizerLoop();
   } catch (e) {
@@ -198,6 +224,7 @@ function initAudioNodes() {
 }
 
 function setVisualizerStyle(style) {
+  if (window.visualizerStyle === style) return;
   window.visualizerStyle = style;
   safeSetStorage('yms_viz_style', style);
   setSegmentedActive('seg-viz-style', style);

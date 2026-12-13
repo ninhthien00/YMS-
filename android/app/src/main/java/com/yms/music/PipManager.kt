@@ -236,6 +236,15 @@ object PipManager {
     @Volatile
     private var listenerRef: WeakReference<PipListener>? = null
 
+    @Volatile
+    private var lastAppliedPipParamsSig: String = ""
+
+    private fun computePipParamsSignature(act: Activity, state: PipState): String {
+        val ratio = resolveSafeAspectRatio(state)
+        val autoEnter = shouldAutoEnterNow(act, state)
+        return "${state.trackId}|${state.title}|${state.artist}|${state.album}|${state.source}|${state.isPlaying}|$autoEnter|${state.hasTrack}|${ratio.numerator}x${ratio.denominator}"
+    }
+
     private val unifiedObserver = object : PlaybackStateStore.StateObserver {
         override fun onUnifiedStateChanged(state: PlaybackStateStore.UnifiedPlaybackState, reason: String) {
             val next = synchronized(stateLock) {
@@ -245,7 +254,13 @@ object PipManager {
             if (!act.isFinishing && !act.isDestroyed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 try {
                     if (act.isInPictureInPictureMode || shouldAutoEnterNow(act, next)) {
-                        act.setPictureInPictureParams(buildPictureInPictureParams(act, next))
+                        val sig = computePipParamsSignature(act, next)
+                        if (sig != lastAppliedPipParamsSig) {
+                            lastAppliedPipParamsSig = sig
+                            act.setPictureInPictureParams(buildPictureInPictureParams(act, next))
+                        }
+                    } else {
+                        lastAppliedPipParamsSig = ""
                     }
                 } catch (t: Throwable) {
                     Logger.warn(TAG, "Unified PiP params sync warning: ${t.message}")
@@ -483,7 +498,9 @@ object PipManager {
         mainHandler.post {
             try {
                 if (!act.isFinishing && !act.isDestroyed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val params = buildPictureInPictureParams(act, getStateSnapshot())
+                    val snap = getStateSnapshot()
+                    val params = buildPictureInPictureParams(act, snap)
+                    lastAppliedPipParamsSig = computePipParamsSignature(act, snap)
                     act.setPictureInPictureParams(params)
                 }
             } catch (t: Throwable) {
