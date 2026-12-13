@@ -837,10 +837,10 @@ function getNormalFocusVisualProfile(absDist) {
     case 1: return { opacity: 0.56, blur: 0, scale: 1.0 };
     case 2: return { opacity: 0.34, blur: 1.2, scale: 1.0 };
     case 3: return { opacity: 0.22, blur: 2.0, scale: 1.0 };
-    case 4: return { opacity: 0.15, blur: 0, scale: 1.0 };
-    case 5: return { opacity: 0.11, blur: 0, scale: 1.0 };
-    case 6: return { opacity: 0.08, blur: 0, scale: 1.0 };
-    default: return { opacity: 0.06, blur: 0, scale: 1.0 };
+    case 4: return { opacity: 0.15, blur: 2.5, scale: 1.0 };
+    case 5: return { opacity: 0.11, blur: 2.9, scale: 1.0 };
+    case 6: return { opacity: 0.08, blur: 3.2, scale: 1.0 };
+    default: return { opacity: 0.06, blur: 3.4, scale: 1.0 };
   }
 }
 
@@ -952,16 +952,16 @@ function applyCardVisualStateToDOM(card, st, idx) {
 
   const rawBlur = (st.blurEnabled && st.blur > 0.03) ? st.blur : 0;
   let blurQ = Number.isNaN(st.lastDomBlur) ? 0 : st.lastDomBlur;
-  if (lrcStack.isFastSeekMode || !st.blurEnabled) {
+  if (!st.blurEnabled) {
     blurQ = 0;
   } else if (st.settled && (isNormal || lrcStack.trackSettled)) {
     blurQ = st.targetBlur > 0.03 ? Math.round(st.targetBlur * 20) / 20 : 0;
   } else if (rawBlur === 0) {
     blurQ = 0;
   } else {
-    const stepThreshold = isAndroidWebViewLyricsEnv() ? 0.72 : 0.48;
+    const stepThreshold = isAndroidWebViewLyricsEnv() ? 0.12 : 0.08;
     if (Number.isNaN(st.lastDomBlur) || Math.abs(rawBlur - st.lastDomBlur) >= stepThreshold) {
-      blurQ = Math.round(rawBlur * 4) / 4;
+      blurQ = Math.round(rawBlur * 20) / 20;
     }
   }
   if (st.lastDomBlur !== blurQ) {
@@ -1128,7 +1128,8 @@ function stepLyricsPhysicsFrame(rafNow) {
     if (
       Math.abs(dScale) < 0.0004 &&
       Math.abs(st.vScale) < 0.004 &&
-      Math.abs(dOp) < 0.003
+      Math.abs(dOp) < 0.003 &&
+      (!st.blurEnabled || Math.abs(dBlur) < 0.04)
     ) {
       if (!st.settled || !lrcStack.trackSettled || trackJustSettled) {
         st.scale = st.targetScale;
@@ -1156,21 +1157,9 @@ function stepLyricsPhysicsFrame(rafNow) {
   if (anyActive) {
     lrcStack.animRafId = requestAnimationFrame(stepLyricsPhysicsFrame);
   } else {
-    const wasFastSeek = lrcStack.isFastSeekMode;
     lrcStack.isFastSeekMode = false;
     lrcStack.lastAnimFrameMs = 0;
     applyTrackTransformToDOM(true);
-    if (wasFastSeek) {
-      for (let i = winStart; i <= winEnd; i++) {
-        const card = cachedLrcCards[i];
-        const st = lrcStack.animState[i];
-        if (card && st && st.initialized && st.blurEnabled && st.targetBlur > 0) {
-          st.settled = true;
-          st.blur = st.targetBlur;
-          applyCardVisualStateToDOM(card, st, i);
-        }
-      }
-    }
   }
 }
 

@@ -218,9 +218,6 @@
       transform: translate3d(0, 0, 0);
       will-change: auto;
     }
-    body.is-android-webview .visualizer-canvas {
-      filter: none;
-    }
     body.on-player-tab .visualizer-canvas {
       will-change: transform;
     }
@@ -770,10 +767,6 @@
       contain: layout size style;
       -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 84%, transparent 100%);
       mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 84%, transparent 100%);
-    }
-    body.is-android-webview .lyrics-stage-wrapper {
-      -webkit-mask-image: none;
-      mask-image: none;
     }
 
     .lyrics-toolbar-compact {
@@ -5029,10 +5022,6 @@
       -webkit-backdrop-filter: none !important;
       box-shadow: none !important;
     }
-    body.perf-tier-medium .visualizer-canvas {
-      filter: blur(0.8px);
-      will-change: auto;
-    }
     body.perf-tier-medium .art-glow {
       filter: none !important;
       opacity: 0.2 !important;
@@ -5050,11 +5039,6 @@
       box-shadow: none !important;
     }
 
-    body.perf-tier-low .visualizer-canvas {
-      filter: none !important;
-      will-change: auto !important;
-      opacity: 0.78;
-    }
     body.perf-tier-low .art-glow,
     body.perf-tier-low .art-glow.playing {
       display: none !important;
@@ -5062,13 +5046,6 @@
     }
     body.perf-tier-low #tonearm-pivot-base,
     body.perf-tier-low #tonearm-moving-assembly g[filter] {
-      filter: none !important;
-    }
-    body.perf-tier-low .lyrics-stage-wrapper {
-      -webkit-mask-image: none !important;
-      mask-image: none !important;
-    }
-    body.perf-tier-low .lrc-line-card {
       filter: none !important;
     }
     body.perf-tier-low .lrc-line-card::before {

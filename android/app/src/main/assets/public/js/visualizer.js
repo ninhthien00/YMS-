@@ -150,9 +150,9 @@ function resizeCanvas() {
     vizGradCache.waveKey = '';
   }
   canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  canvasCtx.imageSmoothingEnabled = vp.tier !== 'low';
+  canvasCtx.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in canvasCtx) {
-    canvasCtx.imageSmoothingQuality = vp.tier === 'high' ? 'high' : (vp.tier === 'medium' ? 'medium' : 'low');
+    canvasCtx.imageSmoothingQuality = vp.tier === 'low' ? 'medium' : 'high';
   }
 
   if (!cachedTabLyricsEl) cachedTabLyricsEl = document.getElementById('tab-lyrics');
@@ -573,7 +573,7 @@ function drawVisualizer(now) {
     canvasCtx.fillStyle = vizGradCache.barGrad;
 
     const r = Math.min(barWidth * 0.5, 4);
-    const useRoundRect = vp.tier !== 'low' && typeof canvasCtx.roundRect === 'function';
+    const useRoundRect = typeof canvasCtx.roundRect === 'function';
     for (let i = 0; i < barCount; i++) {
       const targetVal = isPlaying ? (vizData[i] / 255) : 0;
       fluidState.smoothBars[i] += (targetVal - fluidState.smoothBars[i]) * barEase;
