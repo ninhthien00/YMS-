@@ -69,8 +69,8 @@
       backdropBlurCapPx: 20,
       uiBackdropFilter: 'none',
       lyricsBlurEnabled: true,
-      lyricsBlurWindow: 3,
-      lyricsBlurScale: 0.5,
+      lyricsBlurWindow: 2,
+      lyricsBlurScale: 0.45,
       lyricsSyncFps: 60,
       lyricsDomWindowRadius: 18,
       waveformTargetFps: 30,
@@ -94,7 +94,7 @@
       backdropBlurCapPx: 64,
       uiBackdropFilter: 'full',
       lyricsBlurEnabled: true,
-      lyricsBlurWindow: 5,
+      lyricsBlurWindow: 4,
       lyricsBlurScale: 1.0,
       lyricsSyncFps: 60,
       lyricsDomWindowRadius: 24,
@@ -252,8 +252,9 @@
     var base = TIER_PROFILES[t] || TIER_PROFILES.high;
     if (!isAndroidWebViewEnv()) return base;
     return Object.assign({}, base, {
-      backdropBlurCapPx: Math.min(base.backdropBlurCapPx, 28),
-      lyricsBlurWindow: Math.min(base.lyricsBlurWindow, 4),
+      backdropBlurCapPx: Math.min(base.backdropBlurCapPx, 20),
+      lyricsBlurWindow: Math.min(base.lyricsBlurWindow, 3),
+      lyricsBlurScale: Math.min(base.lyricsBlurScale, 0.60),
       lyricsDomWindowRadius: Math.min(base.lyricsDomWindowRadius, 14)
     });
   }
@@ -271,6 +272,7 @@
     var blurOffByUser = typeof root.blurIntensity === 'number' && root.blurIntensity === 0;
     var disableUiBlur = blurOffByUser || (!forceUiBlur && prof.uiBackdropFilter === 'none');
     body.classList.toggle('no-ui-blur', disableUiBlur);
+    body.classList.toggle('force-ui-blur', forceUiBlur && !blurOffByUser);
 
     var docRoot = document.documentElement;
     if (docRoot && docRoot.style) {

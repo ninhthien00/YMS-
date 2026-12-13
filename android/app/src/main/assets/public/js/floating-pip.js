@@ -567,12 +567,12 @@
             settings.enabled = true;
             saveSettings();
             closeOverlayPermissionModal(false);
-            syncSettingsUI({ skipPermissionCheck: true });
+            if (!opts.suppressUiSync) syncSettingsUI({ skipPermissionCheck: true });
             showOverlayToastOnce('Đã cấp quyền Overlay — Floating Mode đã được kích hoạt');
             return report;
           }
 
-          syncSettingsUI({ skipPermissionCheck: true });
+          if (!opts.suppressUiSync) syncSettingsUI({ skipPermissionCheck: true });
 
           const modalEl = document.getElementById('fpip-overlay-permission-modal');
           if (modalEl && modalEl.classList.contains('active')) {
@@ -600,8 +600,10 @@
         const aggCall = callBridgeSafe(b, 'checkAllPermissions');
         const report = inspectAllPermissionsNative(b, aggCall.available ? aggCall.value : null);
         permissionReport = report;
-        renderPermissionSetup(report);
-        refreshCapabilityStatus(report);
+        if (!opts.suppressUiSync) {
+          renderPermissionSetup(report);
+          refreshCapabilityStatus(report);
+        }
 
         if (!opts.skipNativeAsync && hasCapacitorNativeAvailable()) {
           refreshNativePermissionsAsync({ ...opts, skipNativeAsync: true });
@@ -2434,6 +2436,31 @@
         return `<span class="fpip-state-badge state-unsupported" role="status">⊘ Không khả dụng</span>`;
       }
 
+      function setTextIfChanged(el, nextText) {
+        if (el && el.innerText !== nextText) el.innerText = nextText;
+      }
+
+      function setClassNameIfChanged(el, nextClass) {
+        if (el && el.className !== nextClass) el.className = nextClass;
+      }
+
+      function toggleClassIfChanged(el, cls, want) {
+        const b = !!want;
+        if (el && el.classList.contains(cls) !== b) el.classList.toggle(cls, b);
+      }
+
+      function setDisplayIfChanged(el, nextDisplay) {
+        if (el && el.style.display !== nextDisplay) el.style.display = nextDisplay;
+      }
+
+      function setCheckedIfChanged(el, val) {
+        const b = !!val;
+        if (el && el.checked !== b) el.checked = b;
+      }
+
+      let lastPermListSig = '';
+      let enableFloatingReqInFlight = false;
+
       function renderOverlayGuideCard(report) {
         const cardEl = document.getElementById('fpip-overlay-guide-card');
         const badgeEl = document.getElementById('fpip-overlay-guide-badge');
@@ -2446,66 +2473,71 @@
 
         const item = report.items.overlay;
         const ovRaw = nativeCheckCache?.permissions?.overlay || {};
-        cardEl.classList.remove('state-granted', 'state-not-granted', 'state-unsupported');
-        if (item.state === PERM_STATE.GRANTED) cardEl.classList.add('state-granted');
-        else if (item.state === PERM_STATE.NOT_GRANTED) cardEl.classList.add('state-not-granted');
-        else cardEl.classList.add('state-unsupported');
+        const isGranted = item.state === PERM_STATE.GRANTED;
+        const isNotGranted = item.state === PERM_STATE.NOT_GRANTED;
+        const stateCls = isGranted ? 'state-granted' : (isNotGranted ? 'state-not-granted' : 'state-unsupported');
+
+        toggleClassIfChanged(cardEl, 'state-granted', isGranted);
+        toggleClassIfChanged(cardEl, 'state-not-granted', isNotGranted);
+        toggleClassIfChanged(cardEl, 'state-unsupported', !isGranted && !isNotGranted);
 
         if (badgeEl) {
-          badgeEl.className = 'fpip-state-badge ' + (
-            item.state === PERM_STATE.GRANTED ? 'state-granted' :
-            item.state === PERM_STATE.NOT_GRANTED ? 'state-not-granted' : 'state-unsupported'
+          setClassNameIfChanged(badgeEl, 'fpip-state-badge ' + stateCls);
+          setTextIfChanged(
+            badgeEl,
+            isGranted ? '✓ Đã cấp' : (isNotGranted ? '! Chưa cấp' : '⊘ Không khả dụng')
           );
-          badgeEl.innerText = item.state === PERM_STATE.GRANTED
-            ? '✓ Đã cấp'
-            : (item.state === PERM_STATE.NOT_GRANTED ? '! Chưa cấp' : '⊘ Không khả dụng');
         }
 
         if (devChip) {
           const model = report.deviceInfo?.model || (report.env.isColorOsUa ? 'OnePlus / ColorOS' : (report.env.isAndroid ? 'Android' : 'Web Browser'));
           const romTxt = report.env.isColorOsUa ? (report.deviceInfo?.colorOsVersion ? ` · ColorOS ${report.deviceInfo.colorOsVersion}` : ' · ColorOS') : '';
           const sdkTxt = report.deviceInfo?.androidRelease ? ` · Android ${report.deviceInfo.androidRelease}` : '';
-          devChip.innerText = `Thiết bị: ${model}${romTxt}${sdkTxt}`;
+          setTextIfChanged(devChip, `Thiết bị: ${model}${romTxt}${sdkTxt}`);
         }
 
         if (methodChip) {
+          let nextMethodTxt = 'Nguồn: Không có Native Plugin';
           if (report.env.capacitorNativePresent) {
             const intentLabel = ovRaw.preferredIntentType === 'android_standard_package_overlay'
               ? 'Intent chuẩn Android'
               : (ovRaw.preferredIntentType ? ovRaw.preferredIntentType : 'YMSNative Kotlin');
-            methodChip.innerText = `Nguồn: ${intentLabel}`;
+            nextMethodTxt = `Nguồn: ${intentLabel}`;
           } else if (report.env.legacyBridgePresent) {
-            methodChip.innerText = 'Nguồn: WebView Bridge';
-          } else {
-            methodChip.innerText = 'Nguồn: Không có Native Plugin';
+            nextMethodTxt = 'Nguồn: WebView Bridge';
           }
+          setTextIfChanged(methodChip, nextMethodTxt);
         }
 
-        if (detailEl) {
-          detailEl.innerText = item.detail || '';
-        }
+        setTextIfChanged(detailEl, item.detail || '');
 
         if (openBtn) {
-          if (item.state === PERM_STATE.GRANTED) {
-            openBtn.classList.remove('active');
-            openBtn.innerText = 'Xem cài đặt Overlay';
-            openBtn.disabled = false;
-          } else if (item.state === PERM_STATE.NOT_GRANTED) {
-            openBtn.classList.add('active');
-            openBtn.innerText = 'Mở cài đặt Overlay';
-            openBtn.disabled = false;
+          let nextBtnActive = false;
+          let nextBtnText = '';
+          let nextBtnDisabled = false;
+          if (isGranted) {
+            nextBtnActive = false;
+            nextBtnText = 'Xem cài đặt Overlay';
+            nextBtnDisabled = false;
+          } else if (isNotGranted) {
+            nextBtnActive = true;
+            nextBtnText = 'Mở cài đặt Overlay';
+            nextBtnDisabled = false;
           } else {
-            openBtn.classList.remove('active');
-            openBtn.innerText = report.env.capacitorNativePresent ? 'Không khả dụng' : 'Cần bản APK Capacitor';
-            openBtn.disabled = !report.env.capacitorNativePresent && !report.env.legacyBridgePresent;
+            nextBtnActive = false;
+            nextBtnText = report.env.capacitorNativePresent ? 'Không khả dụng' : 'Cần bản APK Capacitor';
+            nextBtnDisabled = !report.env.capacitorNativePresent && !report.env.legacyBridgePresent;
           }
+          toggleClassIfChanged(openBtn, 'active', nextBtnActive);
+          setTextIfChanged(openBtn, nextBtnText);
+          if (openBtn.disabled !== nextBtnDisabled) openBtn.disabled = nextBtnDisabled;
         }
 
         if (stepsEl) {
           const showSteps = overlayStepsForceVisible !== null
             ? !!overlayStepsForceVisible
-            : (item.state === PERM_STATE.NOT_GRANTED || !!manualFallbackNotice.overlay);
-          stepsEl.style.display = showSteps ? 'flex' : 'none';
+            : (isNotGranted || !!manualFallbackNotice.overlay);
+          setDisplayIfChanged(stepsEl, showSteps ? 'flex' : 'none');
         }
       }
 
@@ -2544,123 +2576,134 @@
         };
 
         if (envPillEl) {
-          envPillEl.classList.remove('is-limited');
+          let nextEnvLimited = false;
+          let nextEnvText = '';
           if (report.env.bridgePresent) {
             if (missingItems.length > 0) {
-              envPillEl.classList.add('is-limited');
-              envPillEl.innerText = `! ${grantedCount}/4 sẵn sàng`;
+              nextEnvLimited = true;
+              nextEnvText = `! ${grantedCount}/4 sẵn sàng`;
             } else {
-              envPillEl.innerText = `✓ ${grantedCount}/4 sẵn sàng`;
+              nextEnvLimited = false;
+              nextEnvText = `✓ ${grantedCount}/4 sẵn sàng`;
             }
           } else if (report.env.hasDocPip) {
-            envPillEl.innerText = '● Web Doc PiP';
+            nextEnvLimited = false;
+            nextEnvText = '● Web Doc PiP';
           } else {
-            envPillEl.classList.add('is-limited');
-            envPillEl.innerText = 'Web / Không khả dụng';
+            nextEnvLimited = true;
+            nextEnvText = 'Web / Không khả dụng';
           }
+          toggleClassIfChanged(envPillEl, 'is-limited', nextEnvLimited);
+          setTextIfChanged(envPillEl, nextEnvText);
         }
 
         if (summaryEl) {
-          summaryEl.classList.remove('is-warn', 'is-ok');
+          let nextWarn = false;
+          let nextOk = false;
+          let nextSumText = '';
           if (!report.env.bridgePresent) {
-            summaryEl.classList.add('is-warn');
-            summaryEl.innerText = 'Quyền Android chỉ khả dụng khi chạy bản APK.';
+            nextWarn = true;
+            nextSumText = 'Quyền Android chỉ khả dụng khi chạy bản APK.';
           } else if (missingItems.length > 0) {
-            summaryEl.classList.add('is-warn');
-            summaryEl.innerText = `Thiếu ${missingItems.length} quyền: ${missingItems.map(m => shortNameMap[m.id] || m.name.split(' (')[0]).join(', ')}.`;
+            nextWarn = true;
+            nextSumText = `Thiếu ${missingItems.length} quyền: ${missingItems.map(m => shortNameMap[m.id] || m.name.split(' (')[0]).join(', ')}.`;
           } else if (grantedCount === 4) {
-            summaryEl.classList.add('is-ok');
-            summaryEl.innerText = 'Đầy đủ 4 quyền (Overlay, PiP, Chạy nền, Pin).';
+            nextOk = true;
+            nextSumText = 'Đầy đủ 4 quyền (Overlay, PiP, Chạy nền, Pin).';
           } else {
-            summaryEl.innerText = `Sẵn sàng ${grantedCount}/4 quyền khả dụng.`;
+            nextSumText = `Sẵn sàng ${grantedCount}/4 quyền khả dụng.`;
           }
+          toggleClassIfChanged(summaryEl, 'is-warn', nextWarn);
+          toggleClassIfChanged(summaryEl, 'is-ok', nextOk);
+          setTextIfChanged(summaryEl, nextSumText);
         }
 
         const shouldShowList = permDetailsExpanded !== null
           ? !!permDetailsExpanded
           : (report.env.bridgePresent && missingItems.length > 0);
-        listEl.hidden = !shouldShowList;
-        if (detailsBtn) {
-          detailsBtn.innerText = shouldShowList ? 'Thu gọn' : 'Chi tiết';
-        }
+        if (listEl.hidden !== !shouldShowList) listEl.hidden = !shouldShowList;
+        setTextIfChanged(detailsBtn, shouldShowList ? 'Thu gọn' : 'Chi tiết');
 
-        listEl.innerHTML = items.map(item => {
-          const title = shortNameMap[item.id] || item.name.split(' (')[0];
-          const canAct = report.env.bridgePresent || item.state !== PERM_STATE.UNSUPPORTED;
-          const btnClass = item.state === PERM_STATE.NOT_GRANTED
-            ? 'btn-tool active fpip-perm-mini-btn'
-            : 'btn-tool fpip-perm-mini-btn';
-          const btnLabel = item.state === PERM_STATE.NOT_GRANTED ? 'Cấp' : 'Mở';
-          return `
-            <div class="fpip-perm-row is-compact" data-perm-id="${item.id}" data-perm-state="${item.state}">
-              <div class="fpip-perm-compact-left">
-                <div class="fpip-perm-title">${title}</div>
+        const permListSig = items.map(i => `${i.id}:${i.state}`).join('|') + '|' + (report.env.bridgePresent ? 1 : 0);
+        if (lastPermListSig !== permListSig) {
+          lastPermListSig = permListSig;
+          listEl.innerHTML = items.map(item => {
+            const title = shortNameMap[item.id] || item.name.split(' (')[0];
+            const canAct = report.env.bridgePresent || item.state !== PERM_STATE.UNSUPPORTED;
+            const btnClass = item.state === PERM_STATE.NOT_GRANTED
+              ? 'btn-tool active fpip-perm-mini-btn'
+              : 'btn-tool fpip-perm-mini-btn';
+            const btnLabel = item.state === PERM_STATE.NOT_GRANTED ? 'Cấp' : 'Mở';
+            return `
+              <div class="fpip-perm-row is-compact" data-perm-id="${item.id}" data-perm-state="${item.state}">
+                <div class="fpip-perm-compact-left">
+                  <div class="fpip-perm-title">${title}</div>
+                </div>
+                <div class="fpip-perm-compact-right">
+                  ${renderStateBadgeHtml(item.state)}
+                  ${canAct ? `<button type="button" class="${btnClass}" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.triggerPermissionAction('${item.id}')">${btnLabel}</button>` : ''}
+                </div>
               </div>
-              <div class="fpip-perm-compact-right">
-                ${renderStateBadgeHtml(item.state)}
-                ${canAct ? `<button type="button" class="${btnClass}" onclick="if (window.YMSFloatingPiP) window.YMSFloatingPiP.triggerPermissionAction('${item.id}')">${btnLabel}</button>` : ''}
-              </div>
-            </div>
-          `;
-        }).join('');
+            `;
+          }).join('');
+        }
       }
 
       function updateFloatingModeStatusUI(report = null) {
         const chk = document.getElementById('toggle-fpip-enabled');
         const pill = document.getElementById('fpip-enable-status-pill');
-        if (chk) chk.checked = !!settings.enabled;
+        setCheckedIfChanged(chk, !!settings.enabled);
         if (!pill) return;
 
         const r = report || permissionReport;
         const ovState = r?.items?.overlay?.state || PERM_STATE.UNSUPPORTED;
-        pill.className = 'fpip-state-badge';
+        let nextCls = 'fpip-state-badge state-not-granted';
+        let nextTxt = 'Chưa kích hoạt';
         if (settings.enabled && ovState === PERM_STATE.GRANTED) {
-          pill.classList.add('state-granted');
-          pill.innerText = '✓ Đã bật';
+          nextCls = 'fpip-state-badge state-granted';
+          nextTxt = '✓ Đã bật';
         } else if (settings.enabled) {
-          pill.classList.add('state-not-granted');
-          pill.innerText = '! Thiếu quyền';
+          nextCls = 'fpip-state-badge state-not-granted';
+          nextTxt = '! Thiếu quyền';
         } else if (ovState === PERM_STATE.UNSUPPORTED && r && !r.env.bridgePresent) {
-          pill.classList.add('state-unsupported');
-          pill.innerText = '⊘ Không khả dụng';
-        } else {
-          pill.classList.add('state-not-granted');
-          pill.innerText = 'Chưa kích hoạt';
+          nextCls = 'fpip-state-badge state-unsupported';
+          nextTxt = '⊘ Không khả dụng';
         }
+        setClassNameIfChanged(pill, nextCls);
+        setTextIfChanged(pill, nextTxt);
       }
 
       function updateSystemPipStatusUI(report = null) {
         const chk = document.getElementById('toggle-fpip-system-pip');
         const pill = document.getElementById('fpip-syspip-status-pill');
-        if (chk) chk.checked = !!systemPipEnabled;
+        setCheckedIfChanged(chk, !!systemPipEnabled);
         if (!pill) return;
 
         const r = report || permissionReport;
         const pipState = r?.items?.pip?.state || PERM_STATE.UNSUPPORTED;
-        pill.className = 'fpip-state-badge';
+        let nextCls = 'fpip-state-badge state-not-granted';
+        let nextTxt = 'Chưa bật';
         if (systemPipEnabled && pipState === PERM_STATE.GRANTED) {
-          pill.classList.add('state-granted');
-          pill.innerText = '✓ Sẵn sàng';
+          nextCls = 'fpip-state-badge state-granted';
+          nextTxt = '✓ Sẵn sàng';
         } else if (pipState === PERM_STATE.NOT_GRANTED) {
-          pill.classList.add('state-not-granted');
-          pill.innerText = '! Tắt trong App Info';
+          nextCls = 'fpip-state-badge state-not-granted';
+          nextTxt = '! Tắt trong App Info';
         } else if (pipState === PERM_STATE.UNSUPPORTED && r && !r.env.hasDocPip) {
-          pill.classList.add('state-unsupported');
-          pill.innerText = '⊘ Không khả dụng';
-        } else {
-          pill.classList.add('state-not-granted');
-          pill.innerText = 'Chưa bật';
+          nextCls = 'fpip-state-badge state-unsupported';
+          nextTxt = '⊘ Không khả dụng';
         }
+        setClassNameIfChanged(pill, nextCls);
+        setTextIfChanged(pill, nextTxt);
       }
 
       function syncSettingsUI(opts = {}) {
-        const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
-        setChk('toggle-fpip-enabled', settings.enabled);
-        setChk('toggle-fpip-system-pip', systemPipEnabled);
-        setChk('toggle-fpip-lyrics', settings.showLyrics);
-        setChk('toggle-fpip-lyric-anim', settings.lyricsAnimation);
-        setChk('toggle-fpip-autosnap', settings.autoSnap);
-        setChk('toggle-fpip-restore', settings.restorePlaybackState);
+        setCheckedIfChanged(document.getElementById('toggle-fpip-enabled'), settings.enabled);
+        setCheckedIfChanged(document.getElementById('toggle-fpip-system-pip'), systemPipEnabled);
+        setCheckedIfChanged(document.getElementById('toggle-fpip-lyrics'), settings.showLyrics);
+        setCheckedIfChanged(document.getElementById('toggle-fpip-lyric-anim'), settings.lyricsAnimation);
+        setCheckedIfChanged(document.getElementById('toggle-fpip-autosnap'), settings.autoSnap);
+        setCheckedIfChanged(document.getElementById('toggle-fpip-restore'), settings.restorePlaybackState);
         if (typeof setSegmentedActive === 'function') {
           setSegmentedActive('seg-fpip-default-state', settings.defaultState);
           setSegmentedActive('seg-fpip-anim-style', settings.animationStyle);
@@ -2670,7 +2713,7 @@
         if (!opts.skipPermissionCheck) {
           checkAllPermissions({ interactive: false, source: 'syncSettingsUI', skipNativeAsync: !!opts.skipNativeAsync });
         }
-        if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
+        if (!opts.skipRefreshAll && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
           YMSSettings.refreshAll();
         }
       }
@@ -2687,91 +2730,99 @@
         if (!badgeEl || !descEl) return;
 
         const caps = detectCapabilities(existingReport);
-        badgeEl.classList.remove('is-limited');
-        if (actionsWrap) actionsWrap.style.display = 'none';
-        if (grantBtn) grantBtn.style.display = 'none';
-        if (sysPipBtn) sysPipBtn.style.display = 'none';
-        if (launchBtn) launchBtn.style.display = 'none';
-
-        if (caps.hasCapacitorSystemPip && caps.pipSupported && sysPipBtn && actionsWrap) {
-          actionsWrap.style.display = 'flex';
-          sysPipBtn.style.display = 'inline-flex';
-        }
+        let nextLimited = false;
+        let nextBadgeTxt = '';
+        let nextDescTxt = '';
+        let showSysPip = !!(caps.hasCapacitorSystemPip && caps.pipSupported && sysPipBtn && actionsWrap);
+        let showGrant = false;
+        let showLaunch = false;
 
         if (caps.hasNativeOverlay && caps.overlayGranted) {
-          badgeEl.innerText = caps.hasCapacitorSystemPip && caps.pipSupported
+          nextBadgeTxt = caps.hasCapacitorSystemPip && caps.pipSupported
             ? '● Overlay + System PiP'
             : (caps.hasCapacitorOverlay ? '● Android Floating Overlay' : '● Custom Floating Overlay');
-          descEl.innerText = caps.hasCapacitorOverlay
+          nextDescTxt = caps.hasCapacitorOverlay
             ? 'MusicOverlayService (WindowManager) & Android System PiP đều sẵn sàng độc lập trên thiết bị này.'
             : 'APK có AndroidMusicBridge & đã cấp SYSTEM_ALERT_WINDOW: tự bật bong bóng chat + lyric đồng bộ bên ngoài YMS.';
         } else if (caps.hasNativeSystemPip && caps.pipSupported) {
-          badgeEl.innerText = '● Android System PiP';
-          descEl.innerText = caps.hasNativeOverlay && !caps.overlayGranted
+          nextBadgeTxt = '● Android System PiP';
+          nextDescTxt = caps.hasNativeOverlay && !caps.overlayGranted
             ? 'Android System PiP sẵn sàng (không cần Overlay). Nếu muốn dùng Custom Floating Bubble đè lên app khác, hãy cấp thêm quyền Display over other apps.'
             : 'APK hỗ trợ Android System PiP (enterPictureInPictureMode): thu nhỏ toàn bộ trình phát khi thoát app mà không cần quyền Overlay.';
         } else if (caps.hasNativeOverlay && !caps.overlayGranted) {
-          badgeEl.classList.add('is-limited');
-          badgeEl.innerText = '! Thiếu quyền Overlay';
-          descEl.innerText = 'Floating Overlay cần quyền "Display over other apps" (SYSTEM_ALERT_WINDOW). Nhấn Grant Permission bên dưới hoặc trong Permission Setup.';
+          nextLimited = true;
+          nextBadgeTxt = '! Thiếu quyền Overlay';
+          nextDescTxt = 'Floating Overlay cần quyền "Display over other apps" (SYSTEM_ALERT_WINDOW). Nhấn Grant Permission bên dưới hoặc trong Permission Setup.';
           if (actionsWrap && grantBtn && caps.canRequestOverlayPerm) {
-            actionsWrap.style.display = 'flex';
-            grantBtn.style.display = 'inline-flex';
+            showGrant = true;
           }
         } else if (caps.hasNativeSystemPip) {
-          badgeEl.classList.add('is-limited');
-          badgeEl.innerText = '! System PiP chưa sẵn sàng';
-          descEl.innerText = caps.permissionReport.items.pip.detail || 'Kiểm tra android:supportsPictureInPicture="true" hoặc bật Ảnh trong ảnh trong App Info.';
+          nextLimited = true;
+          nextBadgeTxt = '! System PiP chưa sẵn sàng';
+          nextDescTxt = caps.permissionReport.items.pip.detail || 'Kiểm tra android:supportsPictureInPicture="true" hoặc bật Ảnh trong ảnh trong App Info.';
         } else if (caps.hasDocPip) {
-          badgeEl.innerText = '● Document PiP';
-          descEl.innerText = 'Trình duyệt hỗ trợ Document Picture-in-Picture ngoài trang web (không có Android System PiP/Overlay trong WebView chuẩn).';
+          nextBadgeTxt = '● Document PiP';
+          nextDescTxt = 'Trình duyệt hỗ trợ Document Picture-in-Picture ngoài trang web (không có Android System PiP/Overlay trong WebView chuẩn).';
           if (actionsWrap && launchBtn) {
-            actionsWrap.style.display = 'flex';
-            launchBtn.style.display = 'inline-flex';
+            showLaunch = true;
           }
         } else {
-          badgeEl.classList.add('is-limited');
-          badgeEl.innerText = hasCapacitorNativeAvailable() ? (caps.overlayGranted ? '● Quyền Overlay đã sẵn sàng' : '! Chưa cấp quyền Overlay') : 'WebView / Browser';
-          descEl.innerText = hasCapacitorNativeAvailable()
+          nextLimited = true;
+          nextBadgeTxt = hasCapacitorNativeAvailable() ? (caps.overlayGranted ? '● Quyền Overlay đã sẵn sàng' : '! Chưa cấp quyền Overlay') : 'WebView / Browser';
+          nextDescTxt = hasCapacitorNativeAvailable()
             ? (caps.overlayGranted
               ? 'YMSNative xác nhận đã cấp Settings.canDrawOverlays(). Cửa sổ nổi sẽ được kích hoạt ở giai đoạn tiếp theo.'
               : 'Floating Mode cần quyền Hiển thị trên ứng dụng khác (Settings.canDrawOverlays). Hệ thống không tự mở Settings khi bạn chưa yêu cầu.')
             : 'Môi trường trình duyệt / WebView chưa có YMSNative Kotlin Plugin. Quyền Overlay ở trạng thái Không khả dụng và không ảnh hưởng nghe nhạc.';
         }
+
+        const showActions = showSysPip || showGrant || showLaunch;
+        toggleClassIfChanged(badgeEl, 'is-limited', nextLimited);
+        setTextIfChanged(badgeEl, nextBadgeTxt);
+        setTextIfChanged(descEl, nextDescTxt);
+        setDisplayIfChanged(actionsWrap, showActions ? 'flex' : 'none');
+        setDisplayIfChanged(grantBtn, showGrant ? 'inline-flex' : 'none');
+        setDisplayIfChanged(sysPipBtn, showSysPip ? 'inline-flex' : 'none');
+        setDisplayIfChanged(launchBtn, showLaunch ? 'inline-flex' : 'none');
       }
 
       async function handleEnableFloatingModeRequest() {
-        // Keep Floating Mode unactivated until Overlay permission is explicitly verified
-        settings.enabled = false;
-        saveSettings();
-        syncSettingsUI({ skipPermissionCheck: true });
+        if (enableFloatingReqInFlight) return false;
+        enableFloatingReqInFlight = true;
+        try {
+          // Keep stored flag disabled until Overlay permission is verified, without bouncing the switch DOM mid-check
+          settings.enabled = false;
+          saveSettings();
 
-        let report;
-        if (hasCapacitorNativeAvailable()) {
-          report = await refreshNativePermissionsAsync({ interactive: false, source: 'enable-floating-mode' });
-        } else {
-          report = checkAllPermissions({ interactive: false, source: 'enable-floating-mode', skipNativeAsync: true });
-        }
+          let report;
+          if (hasCapacitorNativeAvailable()) {
+            report = await refreshNativePermissionsAsync({ interactive: false, source: 'enable-floating-mode', suppressUiSync: true });
+          } else {
+            report = checkAllPermissions({ interactive: false, source: 'enable-floating-mode', skipNativeAsync: true });
+          }
 
-        const overlayState = report?.items?.overlay?.state || PERM_STATE.UNSUPPORTED;
-        if (overlayState === PERM_STATE.GRANTED) {
-          pendingEnableAfterOverlayGrant = false;
-          settings.enabled = true;
+          const overlayState = report?.items?.overlay?.state || PERM_STATE.UNSUPPORTED;
+          if (overlayState === PERM_STATE.GRANTED) {
+            pendingEnableAfterOverlayGrant = false;
+            settings.enabled = true;
+            saveSettings();
+            syncSettingsUI({ skipPermissionCheck: true });
+            showOverlayToastOnce('Floating Mode đã bật (đã có quyền Overlay)');
+            return true;
+          }
+
+          // Permission missing or unavailable: keep unactivated and show guide modal (never auto-open Settings!)
+          settings.enabled = false;
           saveSettings();
           syncSettingsUI({ skipPermissionCheck: true });
-          showOverlayToastOnce('Floating Mode đã bật (đã có quyền Overlay)');
-          return true;
+          pendingEnableAfterOverlayGrant = (overlayState === PERM_STATE.NOT_GRANTED);
+          overlayStepsForceVisible = true;
+          renderPermissionSetup(report);
+          openOverlayPermissionModal(report);
+          return false;
+        } finally {
+          enableFloatingReqInFlight = false;
         }
-
-        // Permission missing or unavailable: keep unactivated and show guide modal (never auto-open Settings!)
-        settings.enabled = false;
-        saveSettings();
-        syncSettingsUI({ skipPermissionCheck: true });
-        pendingEnableAfterOverlayGrant = (overlayState === PERM_STATE.NOT_GRANTED);
-        overlayStepsForceVisible = true;
-        renderPermissionSetup(report);
-        openOverlayPermissionModal(report);
-        return false;
       }
 
       function openOverlaySettingsFromPrompt() {

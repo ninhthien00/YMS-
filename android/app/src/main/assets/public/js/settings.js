@@ -61,8 +61,13 @@ function setThemeMode(mode) {
 function toggleDynamicArt(enabled) {
   window.isDynamicArtEnabled = enabled;
   safeSetStorage('yms_dynamic_art', enabled);
-  if (enabled && typeof curIndex === 'number' && curIndex !== -1 && typeof applyDynamicTheme === 'function') {
+  const hasTrack = (typeof curIndex === 'number' && curIndex !== -1)
+    || (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.hasActiveTrack());
+  if (enabled && hasTrack && typeof applyDynamicTheme === 'function' && typeof artImg !== 'undefined' && artImg && artImg.src) {
     applyDynamicTheme(artImg);
+    if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshSummaries === 'function') {
+      YMSSettings.refreshSummaries();
+    }
   } else {
     setThemeMode(safeGetStorage('yms_theme_mode', 'dark'));
   }
@@ -349,7 +354,7 @@ var YMSSettings = (() => {
     const devOn = isDeveloperMode();
     setElementProgressiveHidden(document.getElementById('set-row-wv-bridge'), !devOn);
     const devBadge = document.getElementById('set-version-dev-badge');
-    if (devBadge) devBadge.hidden = !devOn;
+    if (devBadge && devBadge.hidden !== !devOn) devBadge.hidden = !devOn;
   }
 
   function focusSettingRow(rowId) {
@@ -366,50 +371,59 @@ var YMSSettings = (() => {
   function openGroup(groupId, opts = {}) {
     if (!GROUPS[groupId]) return;
     activeGroup = groupId;
-    const home = document.getElementById('settings-home-view');
-    const detail = document.getElementById('settings-detail-view');
-    const titleEl = document.getElementById('settings-detail-title');
-    if (titleEl) titleEl.innerText = getGroupTitle(groupId);
-    if (home) home.classList.add('hidden');
-    if (detail) detail.classList.add('active');
-
-    document.querySelectorAll('.settings-panel').forEach(p => {
-      p.classList.toggle('active', p.getAttribute('data-settings-panel') === groupId);
-    });
-
-    const tabEl = document.getElementById('tab-settings');
-    if (tabEl && !opts.focusRowId) tabEl.scrollTop = 0;
 
     if ((groupId === 'lyrics' || groupId === 'system')
       && typeof window.YMSFloatingPiP !== 'undefined'
       && typeof window.YMSFloatingPiP.syncSettingsUI === 'function') {
-      window.YMSFloatingPiP.syncSettingsUI({ skipNativeAsync: true });
+      window.YMSFloatingPiP.syncSettingsUI({ skipNativeAsync: true, skipRefreshAll: true });
     }
     refreshAll();
+
+    const home = document.getElementById('settings-home-view');
+    const detail = document.getElementById('settings-detail-view');
+    const titleEl = document.getElementById('settings-detail-title');
+    setTextIfChanged(titleEl, getGroupTitle(groupId));
+
+    document.querySelectorAll('.settings-panel').forEach(p => {
+      const want = p.getAttribute('data-settings-panel') === groupId;
+      if (p.classList.contains('active') !== want) p.classList.toggle('active', want);
+    });
+
+    if (home) {
+      home.classList.remove('entering');
+      if (!home.classList.contains('hidden')) home.classList.add('hidden');
+    }
+    if (detail && !detail.classList.contains('active')) detail.classList.add('active');
+
+    const tabEl = document.getElementById('tab-settings');
+    if (tabEl && !opts.focusRowId) tabEl.scrollTop = 0;
+
     if (opts.focusRowId) focusSettingRow(opts.focusRowId);
   }
 
   function closeGroup() {
     if (!activeGroup) return false;
     activeGroup = null;
+    refreshAll();
     const home = document.getElementById('settings-home-view');
     const detail = document.getElementById('settings-detail-view');
-    if (detail) detail.classList.remove('active');
+    if (detail && detail.classList.contains('active')) detail.classList.remove('active');
     if (home) {
-      home.classList.remove('hidden');
-      home.classList.add('entering');
-      setTimeout(() => home.classList.remove('entering'), 220);
+      home.classList.remove('entering');
+      if (home.classList.contains('hidden')) home.classList.remove('hidden');
     }
     const tabEl = document.getElementById('tab-settings');
     if (tabEl) tabEl.scrollTop = 0;
-    refreshAll();
     return true;
   }
 
   function onSearchInput(val) {
     currentQuery = String(val || '');
     const clearBtn = document.getElementById('settings-search-clear');
-    if (clearBtn) clearBtn.classList.toggle('visible', currentQuery.trim().length > 0);
+    const showClear = currentQuery.trim().length > 0;
+    if (clearBtn && clearBtn.classList.contains('visible') !== showClear) {
+      clearBtn.classList.toggle('visible', showClear);
+    }
     renderSearchResults();
   }
 
@@ -435,6 +449,36 @@ var YMSSettings = (() => {
     if (mirror && mirror.checked !== !!real.checked) mirror.checked = !!real.checked;
   }
 
+  function createSearchResultRow(item, lang) {
+    const title = lang === 'en' ? item.en : item.vi;
+    const grp = escapeHtml(getGroupTitle(item.group));
+    const wrap = document.createElement('div');
+    if (item.toggleId) {
+      const realEl = document.getElementById(item.toggleId);
+      const checkedAttr = realEl && realEl.checked ? 'checked' : '';
+      wrap.innerHTML = `
+        <div class="set-row inline" data-search-item-id="${item.id}" data-search-lang="${lang}">
+          <div class="set-row-text" style="cursor:pointer;" onclick="YMSSettings.openGroup('${item.group}', { focusRowId: '${item.rowId}' })">
+            <div class="settings-search-kicker">${grp}</div>
+            <div class="setting-label">${escapeHtml(title)}</div>
+          </div>
+          <label class="switch"><input type="checkbox" data-search-toggle="${item.toggleId}" ${checkedAttr} onchange="YMSSettings.toggleFromSearch('${item.toggleId}', this.checked)"><span class="slider"></span></label>
+        </div>
+      `;
+    } else {
+      wrap.innerHTML = `
+        <button type="button" class="set-row tap" data-search-item-id="${item.id}" data-search-lang="${lang}" onclick="YMSSettings.openGroup('${item.group}', { focusRowId: '${item.rowId}' })">
+          <div class="set-row-text">
+            <div class="settings-search-kicker">${grp}</div>
+            <div class="setting-label">${escapeHtml(title)}</div>
+          </div>
+          <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+        </button>
+      `;
+    }
+    return wrap.firstElementChild;
+  }
+
   function renderSearchResults(forceRebuild = false) {
     const resultsEl = document.getElementById('settings-search-results');
     const groupsEl = document.getElementById('settings-groups-list');
@@ -443,7 +487,7 @@ var YMSSettings = (() => {
     const qFold = foldText(currentQuery);
     if (!qFold) {
       lastRenderedSearchKey = '';
-      resultsEl.classList.remove('active');
+      if (resultsEl.classList.contains('active')) resultsEl.classList.remove('active');
       if (resultsEl.innerHTML !== '') resultsEl.innerHTML = '';
       if (groupsEl.style.display !== '') groupsEl.style.display = '';
       return;
@@ -476,36 +520,67 @@ var YMSSettings = (() => {
     lastRenderedSearchKey = searchKey;
 
     if (!matches.length) {
-      resultsEl.innerHTML = `<div class="settings-empty-search">${lang === 'en' ? 'No matching settings found.' : 'Không tìm thấy cài đặt phù hợp.'}</div>`;
+      const emptyTxt = lang === 'en' ? 'No matching settings found.' : 'Không tìm thấy cài đặt phù hợp.';
+      const existingEmpty = resultsEl.firstElementChild && resultsEl.firstElementChild.classList.contains('settings-empty-search')
+        ? resultsEl.firstElementChild
+        : null;
+      if (existingEmpty) {
+        if (existingEmpty.textContent !== emptyTxt) existingEmpty.textContent = emptyTxt;
+      } else {
+        resultsEl.innerHTML = `<div class="settings-empty-search">${emptyTxt}</div>`;
+      }
       return;
     }
 
-    resultsEl.innerHTML = `<div class="settings-section-surface">${matches.map(item => {
-      const title = lang === 'en' ? item.en : item.vi;
-      const grp = escapeHtml(getGroupTitle(item.group));
-      if (item.toggleId) {
-        const realEl = document.getElementById(item.toggleId);
-        const checkedAttr = realEl && realEl.checked ? 'checked' : '';
-        return `
-          <div class="set-row inline">
-            <div class="set-row-text" style="cursor:pointer;" onclick="YMSSettings.openGroup('${item.group}', { focusRowId: '${item.rowId}' })">
-              <div class="settings-search-kicker">${grp}</div>
-              <div class="setting-label">${escapeHtml(title)}</div>
-            </div>
-            <label class="switch"><input type="checkbox" data-search-toggle="${item.toggleId}" ${checkedAttr} onchange="YMSSettings.toggleFromSearch('${item.toggleId}', this.checked)"><span class="slider"></span></label>
-          </div>
-        `;
+    let surface = resultsEl.firstElementChild && resultsEl.firstElementChild.classList.contains('settings-section-surface')
+      ? resultsEl.firstElementChild
+      : null;
+    if (forceRebuild || !surface) {
+      resultsEl.innerHTML = '';
+      surface = document.createElement('div');
+      surface.className = 'settings-section-surface';
+      matches.forEach(item => {
+        const node = createSearchResultRow(item, lang);
+        if (node) surface.appendChild(node);
+      });
+      resultsEl.appendChild(surface);
+      return;
+    }
+
+    const existingMap = new Map();
+    Array.from(surface.children).forEach(child => {
+      const id = child.getAttribute('data-search-item-id');
+      if (id) existingMap.set(id, child);
+    });
+
+    const desiredIds = new Set(matches.map(m => m.id));
+    existingMap.forEach((node, id) => {
+      if (!desiredIds.has(id) && node.parentNode === surface) {
+        surface.removeChild(node);
+        existingMap.delete(id);
       }
-      return `
-        <button type="button" class="set-row tap" onclick="YMSSettings.openGroup('${item.group}', { focusRowId: '${item.rowId}' })">
-          <div class="set-row-text">
-            <div class="settings-search-kicker">${grp}</div>
-            <div class="setting-label">${escapeHtml(title)}</div>
-          </div>
-          <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
-        </button>
-      `;
-    }).join('')}</div>`;
+    });
+
+    matches.forEach((item, idx) => {
+      let rowNode = existingMap.get(item.id);
+      if (!rowNode || rowNode.getAttribute('data-search-lang') !== lang) {
+        const fresh = createSearchResultRow(item, lang);
+        if (rowNode && rowNode.parentNode === surface) {
+          surface.replaceChild(fresh, rowNode);
+        }
+        rowNode = fresh;
+      } else if (item.toggleId) {
+        const realEl = document.getElementById(item.toggleId);
+        const mirror = rowNode.querySelector(`[data-search-toggle="${item.toggleId}"]`);
+        if (realEl && mirror && mirror.checked !== !!realEl.checked) {
+          mirror.checked = !!realEl.checked;
+        }
+      }
+      const currentAtIdx = surface.children[idx] || null;
+      if (rowNode && currentAtIdx !== rowNode) {
+        surface.insertBefore(rowNode, currentAtIdx);
+      }
+    });
   }
 
   function openOptionSheet({ title, subtitle = '', options = [], currentVal, onSelect }) {

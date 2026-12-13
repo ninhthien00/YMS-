@@ -747,10 +747,10 @@ function ensureLyricCard(i) {
   const item = getSafeLrcData()[i];
   if (!item) return null;
   const card = document.createElement('div');
-  card.className = 'lrc-line-card lyric-line';
   card.dataset.lrcIdx = String(i);
   const allowWordMode = !!lrcStack.allowWordMode;
   const hasWords = allowWordMode && Array.isArray(item.words) && item.words.length > 0;
+  card.className = hasWords ? 'lrc-line-card lyric-line has-word-sync' : 'lrc-line-card lyric-line';
   const isInterlude = !hasWords && isInstrumentalLyricText(item.text);
   const lineHtml = hasWords
     ? buildWordKaraokeHtml(item.words)
@@ -834,12 +834,12 @@ function getFocusVisualProfile(absDist) {
 function getNormalFocusVisualProfile(absDist) {
   switch (absDist) {
     case 0: return { opacity: 1.0, blur: 0, scale: 1.0 };
-    case 1: return { opacity: 0.56, blur: 0.6, scale: 1.0 };
-    case 2: return { opacity: 0.34, blur: 1.4, scale: 1.0 };
-    case 3: return { opacity: 0.22, blur: 2.2, scale: 1.0 };
-    case 4: return { opacity: 0.15, blur: 2.9, scale: 1.0 };
-    case 5: return { opacity: 0.11, blur: 3.5, scale: 1.0 };
-    case 6: return { opacity: 0.08, blur: 4.0, scale: 1.0 };
+    case 1: return { opacity: 0.56, blur: 0, scale: 1.0 };
+    case 2: return { opacity: 0.34, blur: 1.2, scale: 1.0 };
+    case 3: return { opacity: 0.22, blur: 2.0, scale: 1.0 };
+    case 4: return { opacity: 0.15, blur: 0, scale: 1.0 };
+    case 5: return { opacity: 0.11, blur: 0, scale: 1.0 };
+    case 6: return { opacity: 0.08, blur: 0, scale: 1.0 };
     default: return { opacity: 0.06, blur: 0, scale: 1.0 };
   }
 }
@@ -920,12 +920,6 @@ function applyCardVisualStateToDOM(card, st, idx) {
     st.lastDomVis = vis;
   }
 
-  const wantAnimClass = inViewport && !st.settled;
-  if (st.lastDomAnim !== wantAnimClass) {
-    card.classList.toggle('is-animating', wantAnimClass);
-    st.lastDomAnim = wantAnimClass;
-  }
-
   if (!inViewport) {
     if (st.lastDomBlur !== 0) {
       card.style.filter = 'none';
@@ -958,23 +952,17 @@ function applyCardVisualStateToDOM(card, st, idx) {
 
   const rawBlur = (st.blurEnabled && st.blur > 0.03) ? st.blur : 0;
   let blurQ = Number.isNaN(st.lastDomBlur) ? 0 : st.lastDomBlur;
-  if (rawBlur === 0) {
+  if (lrcStack.isFastSeekMode || !st.blurEnabled) {
     blurQ = 0;
-  } else if (st.settled) {
-    blurQ = Math.round(rawBlur * 20) / 20;
-  } else if (lrcStack.isFastSeekMode) {
+  } else if (st.settled && (isNormal || lrcStack.trackSettled)) {
+    blurQ = st.targetBlur > 0.03 ? Math.round(st.targetBlur * 20) / 20 : 0;
+  } else if (rawBlur === 0) {
     blurQ = 0;
-  } else if (isAndroidWebViewLyricsEnv()) {
-    const targetBlur = (st.blurEnabled && st.targetBlur > 0.03) ? Math.round(st.targetBlur * 20) / 20 : 0;
-    if (Number.isNaN(st.lastDomBlur)) {
-      blurQ = targetBlur;
-    } else if (targetBlur === 0 && rawBlur <= 0.85) {
-      blurQ = 0;
-    } else if (targetBlur > 0 && Math.abs(st.targetBlur - st.blur) <= Math.abs(st.targetBlur - (st.lastDomBlur || 0)) * 0.55) {
-      blurQ = targetBlur;
+  } else {
+    const stepThreshold = isAndroidWebViewLyricsEnv() ? 0.72 : 0.48;
+    if (Number.isNaN(st.lastDomBlur) || Math.abs(rawBlur - st.lastDomBlur) >= stepThreshold) {
+      blurQ = Math.round(rawBlur * 4) / 4;
     }
-  } else if (Number.isNaN(st.lastDomBlur) || Math.abs(rawBlur - st.lastDomBlur) >= 0.95) {
-    blurQ = Math.round(rawBlur * 2) / 2;
   }
   if (st.lastDomBlur !== blurQ) {
     card.style.filter = blurQ > 0 ? `blur(${blurQ.toFixed(2)}px)` : 'none';
@@ -1109,18 +1097,21 @@ function stepLyricsPhysicsFrame(rafNow) {
       }
 
       if (!st.blurDone) {
-        st.blurElapsed += dtMs;
-        if (st.blurDur <= 0 || st.blurElapsed >= st.blurDelay + st.blurDur) {
+        if (!lineMoving) {
           st.blur = st.targetBlur;
           st.blurDone = true;
-        } else if (st.blurElapsed <= st.blurDelay) {
-          st.blur = st.startBlur;
-          lineMoving = true;
         } else {
-          const rawP = Math.max(0, Math.min(1, (st.blurElapsed - st.blurDelay) / st.blurDur));
-          const easeOut = 1 - (1 - rawP) * (1 - rawP);
-          st.blur = Math.max(0, st.startBlur + (st.targetBlur - st.startBlur) * easeOut);
-          lineMoving = true;
+          st.blurElapsed += dtMs;
+          if (st.blurDur <= 0 || st.blurElapsed >= st.blurDelay + st.blurDur) {
+            st.blur = st.targetBlur;
+            st.blurDone = true;
+          } else if (st.blurElapsed <= st.blurDelay) {
+            st.blur = st.startBlur;
+          } else {
+            const rawP = Math.max(0, Math.min(1, (st.blurElapsed - st.blurDelay) / st.blurDur));
+            const easeOut = 1 - (1 - rawP) * (1 - rawP);
+            st.blur = Math.max(0, st.startBlur + (st.targetBlur - st.startBlur) * easeOut);
+          }
         }
       }
 
@@ -1137,8 +1128,7 @@ function stepLyricsPhysicsFrame(rafNow) {
     if (
       Math.abs(dScale) < 0.0004 &&
       Math.abs(st.vScale) < 0.004 &&
-      Math.abs(dOp) < 0.003 &&
-      Math.abs(dBlur) < 0.04
+      Math.abs(dOp) < 0.003
     ) {
       if (!st.settled || !lrcStack.trackSettled || trackJustSettled) {
         st.scale = st.targetScale;
@@ -1393,7 +1383,7 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
           ? (i === 0 ? { opacity: 0.62, blur: 0, scale: 1.00 } : getFocusVisualProfile(absDist + 1))
           : getFocusVisualProfile(absDist))
       : (isIntro
-          ? (i === 0 ? { opacity: 0.56, blur: 0.6, scale: 1.0 } : getNormalFocusVisualProfile(absDist + 1))
+          ? (i === 0 ? { opacity: 0.56, blur: 0, scale: 1.0 } : getNormalFocusVisualProfile(absDist + 1))
           : getNormalFocusVisualProfile(absDist));
 
     const withinBlurWindow = perf.blurEnabled && absDist <= maxBlurWindow;
@@ -1519,7 +1509,7 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
         lastDomY: NaN,
         lastDomScale: NaN,
         lastDomOp: NaN,
-        lastDomBlur: targetBlur === 0 ? 0 : NaN,
+        lastDomBlur: st && typeof st.lastDomBlur === 'number' ? st.lastDomBlur : (targetBlur === 0 ? 0 : NaN),
         lastDomVis: ''
       };
       lrcStack.animState[i] = st;

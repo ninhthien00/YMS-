@@ -395,7 +395,8 @@
     if (lastAppliedBlurKey !== blurKey) {
       lastAppliedBlurKey = blurKey;
       var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
-      var glowBlur = tierName === 'high' ? Math.round(effectiveBlur * 0.32) : 0;
+      var isWebView = typeof document !== 'undefined' && document.body && document.body.classList.contains('is-android-webview');
+      var glowBlur = (!isWebView && tierName === 'high') ? Math.min(12, Math.round(effectiveBlur * 0.25)) : 0;
       var uiGlassBlur = uiBlurDisabled ? 0 : 16;
 
       var docRoot = document.documentElement;
@@ -431,7 +432,9 @@
     root._lastRawBackdropCover = rawSrc;
 
     if (!rawSrc) {
-      bgEl.classList.remove('is-preblurred');
+      bgEl._ymsRawCover = '';
+      root._lastBackdropBakeKey = '';
+      bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
       bgEl.removeAttribute('src');
       return;
     }
@@ -439,29 +442,44 @@
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
     var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
-    var isSvg = rawSrc === defaultSvgCover || rawSrc.indexOf('data:image/svg') === 0 || /\.svg(\?|$)/i.test(rawSrc);
 
-    if (blurPx <= 0 || isSvg) {
-      bgEl.classList.remove('is-preblurred');
+    if (blurPx <= 0) {
+      bgEl._ymsRawCover = rawSrc;
+      root._lastBackdropBakeKey = '';
+      bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
       if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
       return;
     }
 
     var cacheKey = rawSrc + '|' + blurPx;
+    root._lastBackdropBakeKey = cacheKey;
     if (_backdropBakeCache.has(cacheKey)) {
       var cachedUrl = _backdropBakeCache.get(cacheKey);
+      bgEl._ymsRawCover = rawSrc;
+      bgEl.classList.remove('blur-fallback-lite');
       bgEl.classList.add('is-preblurred');
       if (bgEl.src !== cachedUrl) bgEl.src = cachedUrl;
       return;
     }
 
-    bgEl.classList.remove('is-preblurred');
-    if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
+    var sameCoverPreblurred = bgEl._ymsRawCover === rawSrc && bgEl.classList.contains('is-preblurred') && !!bgEl.src;
+    bgEl._ymsRawCover = rawSrc;
+    if (!sameCoverPreblurred) {
+      bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
+      if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
+    }
 
     var loader = new Image();
     if (/^https?:\/\//i.test(rawSrc)) {
       loader.crossOrigin = 'anonymous';
     }
+    loader.onerror = function () {
+      if (root._lastRawBackdropCover !== rawSrc || root._lastBackdropBakeKey !== cacheKey) return;
+      var activeBg = root.bgBlur || document.getElementById('bg-blur');
+      if (activeBg && !activeBg.classList.contains('is-preblurred')) {
+        activeBg.classList.add('blur-fallback-lite');
+      }
+    };
     loader.onload = function () {
       if (root._lastRawBackdropCover !== rawSrc) return;
       try {
@@ -500,15 +518,22 @@
             if (firstKey !== undefined) _backdropBakeCache.delete(firstKey);
           }
           _backdropBakeCache.set(cacheKey, bakedUrl);
-          if (root._lastRawBackdropCover === rawSrc) {
+          if (root._lastRawBackdropCover === rawSrc && root._lastBackdropBakeKey === cacheKey) {
             var activeBg = root.bgBlur || document.getElementById('bg-blur');
             if (activeBg) {
+              activeBg._ymsRawCover = rawSrc;
+              activeBg.classList.remove('blur-fallback-lite');
               activeBg.classList.add('is-preblurred');
-              activeBg.src = bakedUrl;
+              if (activeBg.src !== bakedUrl) activeBg.src = bakedUrl;
             }
           }
         }
-      } catch (e) {}
+      } catch (e) {
+        var activeBgErr = root.bgBlur || document.getElementById('bg-blur');
+        if (activeBgErr && root._lastRawBackdropCover === rawSrc && root._lastBackdropBakeKey === cacheKey && !activeBgErr.classList.contains('is-preblurred')) {
+          activeBgErr.classList.add('blur-fallback-lite');
+        }
+      }
     };
     loader.src = rawSrc;
   };
