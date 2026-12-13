@@ -384,7 +384,7 @@
       rtSmoothWindows = 0;
       rtSmoothMs = 0;
       rtSlowWindows++;
-      if (rtSlowWindows >= 2) {
+      if (rtSlowWindows >= 4) {
         rtSlowWindows = 0;
         rtLastSwitchCooldownUntil = now + 8000;
         applyAutoDowngrade(active === 'high' ? 'medium' : 'low');

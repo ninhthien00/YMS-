@@ -80,6 +80,7 @@ const lrcStack = {
   scrubRafId: null,
   animRafId: null,
   lastAnimFrameMs: 0,
+  lastTransitionFrameNow: 0,
   isFastSeekMode: false,
   resumeTimer: null,
   resizeObserver: null,
@@ -494,14 +495,20 @@ function toggleTranslation() {
   }
 }
 
-function applyTranslatedDom(idx, text) {
+function applyTranslatedDom(idx, text, markGlobalDirty = true) {
   if (cachedLrcCards[idx]) {
     const sub = cachedLrcCards[idx].querySelector('.lrc-sub-trans');
     if (sub) {
       if (sub.textContent === text && sub.classList.contains('visible')) return;
       if (sub.textContent !== text) sub.textContent = text;
       sub.classList.add('visible');
-      lrcStack.metricsDirty = true;
+      const track = lrcStack.track;
+      const isMounted = !!(track && cachedLrcCards[idx].parentNode === track);
+      if (isMounted) {
+        if (markGlobalDirty) lrcStack.metricsDirty = true;
+      } else if (lrcStack.metrics[idx] && !lrcStack.metrics[idx].measured) {
+        lrcStack.metrics[idx].height = estimateUnmountedCardHeight(idx, getSafeFontSize(), lrcStack.vpWidth || 320);
+      }
     }
   }
 }
@@ -541,7 +548,7 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
       batch.forEach((item, offset) => {
         const idx = start + offset;
         if (item.translatedText) {
-          applyTranslatedDom(idx, item.translatedText);
+          applyTranslatedDom(idx, item.translatedText, false);
           showedCachedSub = true;
         } else if (item.text) {
           uncachedIndices.push(idx);
@@ -564,7 +571,7 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
             const transLine = (splitLines[k] || '').trim();
             if (transLine && dataList[realIdx]) {
               dataList[realIdx].translatedText = transLine;
-              applyTranslatedDom(realIdx, transLine);
+              applyTranslatedDom(realIdx, transLine, false);
               updatedAny = true;
             }
           });
@@ -578,13 +585,16 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
       saveCachedLyricsToDB(songKey, dataList, activeLocal ? { title: activeLocal.title, artist: activeLocal.artist } : null);
     }
     if ((updatedAny || showedCachedSub) && activeToken === getSafePlaybackToken()) {
-      lrcStack.metricsDirty = true;
-      lyricsViewSyncDirty = true;
       const lyricsTab = document.getElementById('tab-lyrics');
       const onLyricsTab = !!(lyricsTab && lyricsTab.classList.contains('active'));
-      if (onLyricsTab) {
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => reflowVirtualStack(true));
-        else reflowVirtualStack(true);
+      if (onLyricsTab && lrcStack.metrics.length === cachedLrcCards.length && computeLineTops()) {
+        const keepGliding = !lrcStack.userInteracting && (lrcStack.animRafId !== null || !lrcStack.trackSettled);
+        if (!keepGliding && !lrcStack.userInteracting) {
+          applyVirtualStackLayout(lastActiveLrcIdx, { instant: false, prevIdx: lastActiveLrcIdx });
+        }
+      } else {
+        lrcStack.metricsDirty = true;
+        lyricsViewSyncDirty = true;
       }
     }
   } finally {
@@ -933,9 +943,17 @@ function applyCardVisualStateToDOM(card, st, idx) {
     st.lastDomOp = opQ;
   }
 
-  const blurQ = (st.blurEnabled && st.blur > 0.03)
-    ? (st.settled ? (Math.round(st.blur * 20) / 20) : (Math.round(st.blur * 4) / 4))
-    : 0;
+  const rawBlur = (st.blurEnabled && st.blur > 0.03) ? st.blur : 0;
+  let blurQ = Number.isNaN(st.lastDomBlur) ? 0 : st.lastDomBlur;
+  if (rawBlur === 0) {
+    blurQ = 0;
+  } else if (st.settled) {
+    blurQ = Math.round(rawBlur * 20) / 20;
+  } else if (lrcStack.isFastSeekMode) {
+    blurQ = 0;
+  } else if (Number.isNaN(st.lastDomBlur) || Math.abs(rawBlur - st.lastDomBlur) >= 0.95) {
+    blurQ = Math.round(rawBlur * 2) / 2;
+  }
   if (st.lastDomBlur !== blurQ) {
     card.style.filter = blurQ > 0 ? `blur(${blurQ.toFixed(2)}px)` : 'none';
     st.lastDomBlur = blurQ;
@@ -948,6 +966,7 @@ function cancelLyricsPhysicsLoop() {
     lrcStack.animRafId = null;
   }
   lrcStack.lastAnimFrameMs = 0;
+  lrcStack.lastTransitionFrameNow = 0;
 }
 
 function startLyricsPhysicsLoop(anchorNowMs = 0) {
@@ -962,17 +981,27 @@ function stepLyricsPhysicsFrame(rafNow) {
   lrcStack.animRafId = null;
   if (lrcStack.userInteracting || !lrcStack.viewport || !cachedLrcCards.length) {
     lrcStack.lastAnimFrameMs = 0;
+    lrcStack.lastTransitionFrameNow = 0;
     return;
   }
   if (typeof document !== 'undefined' && document.hidden) {
     lyricsViewSyncDirty = true;
     lrcStack.lastAnimFrameMs = 0;
+    lrcStack.lastTransitionFrameNow = 0;
     return;
   }
 
   const nowMs = (typeof rafNow === 'number' && isFinite(rafNow) && rafNow > 0)
     ? rafNow
     : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  if (lrcStack.lastTransitionFrameNow > 0 && Math.abs(nowMs - lrcStack.lastTransitionFrameNow) < 1) {
+    lrcStack.lastTransitionFrameNow = 0;
+    lrcStack.lastAnimFrameMs = nowMs;
+    lrcStack.animRafId = requestAnimationFrame(stepLyricsPhysicsFrame);
+    return;
+  }
+  lrcStack.lastTransitionFrameNow = 0;
+
   let rawDt = lrcStack.lastAnimFrameMs > 0 ? (nowMs - lrcStack.lastAnimFrameMs) / 1000 : (1 / 60);
   lrcStack.lastAnimFrameMs = nowMs;
   if (!(rawDt > 0)) rawDt = 1 / 60;
@@ -987,6 +1016,7 @@ function stepLyricsPhysicsFrame(rafNow) {
   const dtMs = frameDt * 1000 * effectiveSpeed;
 
   let anyActive = false;
+  const wasTrackSettled = lrcStack.trackSettled;
 
   if (isSpotifyMode) {
     const trackDy = lrcStack.targetTrackY - lrcStack.trackY;
@@ -1011,6 +1041,7 @@ function stepLyricsPhysicsFrame(rafNow) {
     lrcStack.trackSettled = true;
     applyTrackTransformToDOM(true);
   }
+  const trackJustSettled = !wasTrackSettled && lrcStack.trackSettled;
 
   const len = cachedLrcCards.length;
   const winStart = Math.max(0, lrcStack.windowStart);
@@ -1087,7 +1118,7 @@ function stepLyricsPhysicsFrame(rafNow) {
       Math.abs(dOp) < 0.003 &&
       Math.abs(dBlur) < 0.04
     ) {
-      if (!st.settled || !lrcStack.trackSettled) {
+      if (!st.settled || !lrcStack.trackSettled || trackJustSettled) {
         st.scale = st.targetScale;
         st.vScale = 0;
         st.op = st.targetOp;
@@ -1113,9 +1144,21 @@ function stepLyricsPhysicsFrame(rafNow) {
   if (anyActive) {
     lrcStack.animRafId = requestAnimationFrame(stepLyricsPhysicsFrame);
   } else {
+    const wasFastSeek = lrcStack.isFastSeekMode;
     lrcStack.isFastSeekMode = false;
     lrcStack.lastAnimFrameMs = 0;
     applyTrackTransformToDOM(true);
+    if (wasFastSeek) {
+      for (let i = winStart; i <= winEnd; i++) {
+        const card = cachedLrcCards[i];
+        const st = lrcStack.animState[i];
+        if (card && st && st.initialized && st.blurEnabled && st.targetBlur > 0) {
+          st.settled = true;
+          st.blur = st.targetBlur;
+          applyCardVisualStateToDOM(card, st, i);
+        }
+      }
+    }
   }
 }
 
@@ -1126,12 +1169,37 @@ function syncMountedLyricWindow(centerIdx, winRadius, anchorIdxOverride) {
 
   const safeCenter = Math.max(0, Math.min(len - 1, centerIdx));
   const safeAnchor = Math.max(0, Math.min(len - 1, typeof anchorIdxOverride === 'number' ? anchorIdxOverride : safeCenter));
-  const start = (len <= winRadius * 2 + 8) ? 0 : Math.max(0, safeCenter - winRadius);
-  const end = (len <= winRadius * 2 + 8) ? (len - 1) : Math.min(len - 1, safeCenter + winRadius);
+  const fullMountThreshold = winRadius * 2 + 8;
+
+  if (len <= fullMountThreshold) {
+    lrcStack.isWindowed = false;
+    const start = 0;
+    const end = len - 1;
+    if (lrcStack.windowStart === start && lrcStack.windowEnd === end && cachedLrcCards[0] && cachedLrcCards[0].parentNode === track) {
+      return { start, end };
+    }
+  } else {
+    const prevStart = lrcStack.windowStart;
+    const prevEnd = lrcStack.windowEnd;
+    const margin = Math.max(6, Math.floor(winRadius * 0.4));
+    const hasValidWindow = lrcStack.isWindowed && prevEnd >= prevStart && prevStart >= 0 && prevEnd < len;
+    if (hasValidWindow) {
+      const topOk = (prevStart === 0) || ((safeCenter - prevStart) >= margin);
+      const botOk = (prevEnd === len - 1) || ((prevEnd - safeCenter) >= margin);
+      if (topOk && botOk) {
+        return { start: prevStart, end: prevEnd };
+      }
+    }
+  }
+
+  const start = (len <= fullMountThreshold) ? 0 : Math.max(0, safeCenter - winRadius);
+  const end = (len <= fullMountThreshold) ? (len - 1) : Math.min(len - 1, safeCenter + winRadius);
   lrcStack.isWindowed = !(start === 0 && end === len - 1);
 
-  if (lrcStack.isWindowed) {
-    for (let i = 0; i < len; i++) {
+  if (lrcStack.isWindowed && lrcStack.windowEnd >= lrcStack.windowStart) {
+    const prevS = Math.max(0, lrcStack.windowStart);
+    const prevE = Math.min(len - 1, lrcStack.windowEnd);
+    for (let i = prevS; i <= prevE; i++) {
       if (i >= start && i <= end) continue;
       const card = cachedLrcCards[i];
       if (card && card.parentNode === track) {
@@ -1464,6 +1532,10 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
   }
 
   if (!instant && anyNeedAnim) {
+    if (opts.frameNow > 0) {
+      lrcStack.lastTransitionFrameNow = opts.frameNow;
+      lrcStack.lastAnimFrameMs = opts.frameNow;
+    }
     startLyricsPhysicsLoop(opts.frameNow || 0);
   }
 }
@@ -1824,17 +1896,20 @@ function initLyricScrollController() {
           cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
           if (cachedLyricsTabEl?.classList.contains('active')) {
             const safeAnchor = Math.max(0, Math.min(cachedLrcCards.length - 1, lastActiveLrcIdx));
-            const keepGliding = !lrcStack.userInteracting && (lrcStack.animRafId !== null || !lrcStack.trackSettled);
-            if ((keepGliding || minChangedIdx > safeAnchor) && computeLineTops()) {
+            const prevBaseTrackY = (lrcStack.lineTops.length === cachedLrcCards.length) ? computeTargetTrackY(safeAnchor) : 0;
+            if (!lrcStack.userInteracting && computeLineTops()) {
               const winStart = Math.max(0, lrcStack.windowStart);
               const winEnd = Math.min(cachedLrcCards.length - 1, lrcStack.windowEnd);
               const nextTrackY = computeTargetTrackY(safeAnchor);
+              const deltaTrackY = nextTrackY - prevBaseTrackY;
               if (isSafeLyricAnimEnabled()) {
                 for (let i = winStart; i <= winEnd; i++) {
                   applyCardTopToDOM(cachedLrcCards[i], lrcStack.animState[i], lrcStack.lineTops[i]);
                 }
-                if (minChangedIdx <= safeAnchor) {
+                if (minChangedIdx <= safeAnchor && Math.abs(deltaTrackY) > 0.05) {
+                  lrcStack.trackY += deltaTrackY;
                   lrcStack.targetTrackY = nextTrackY;
+                  applyTrackTransformToDOM(lrcStack.trackSettled);
                 }
               } else {
                 for (let i = winStart; i <= winEnd; i++) {
@@ -1924,6 +1999,7 @@ function resetLyricScrollController() {
   lrcStack.startManualOffsetY = 0;
   lrcStack.activePointerId = null;
   lrcStack.scrubMoved = false;
+  lrcStack.lastTransitionFrameNow = 0;
   lrcStack.isFastSeekMode = false;
   lrcStack.metrics = [];
   lrcStack.lineTops = [];
@@ -2045,7 +2121,13 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
       setPeekLyricState(data[aIdx]?.text || '', nextPeekTxt);
     }
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
-      window.YMSFloatingPiP.notifyLyricsStateChanged('line');
+      setTimeout(() => {
+        try {
+          if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
+            window.YMSFloatingPiP.notifyLyricsStateChanged('line');
+          }
+        } catch (e) {}
+      }, 0);
     }
 
     if (!allowFullDomUpdate) {
@@ -2133,6 +2215,9 @@ function shouldRunPlaybackSyncLoop() {
   return !!(isPlaying && !window.isSeekScrubbing && (onPlayer || onLyrics || inSystemPip));
 }
 
+let _lastLyricsRafRawTs = 0;
+let _lyricsRafWarmupFrames = 0;
+
 function stopPlaybackSyncLoop() {
   if (playbackSyncRafId !== null) {
     cancelAnimationFrame(playbackSyncRafId);
@@ -2140,6 +2225,7 @@ function stopPlaybackSyncLoop() {
   }
   lastPlaybackSyncTickTs = 0;
   _lastLyricsRafRawTs = 0;
+  _lyricsRafWarmupFrames = 0;
 }
 
 function ensurePlaybackSyncLoop() {
@@ -2150,15 +2236,16 @@ function ensurePlaybackSyncLoop() {
   if (playbackSyncRafId !== null) return;
   lastPlaybackSyncTickTs = 0;
   _lastLyricsRafRawTs = 0;
+  _lyricsRafWarmupFrames = 0;
   playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
 }
 
-let _lastLyricsRafRawTs = 0;
 function update120fpsLoop(now) {
   playbackSyncRafId = null;
   const inSystemPip = document.body.classList.contains('yms-in-pip');
   if (document.hidden && !inSystemPip) {
     _lastLyricsRafRawTs = 0;
+    _lyricsRafWarmupFrames = 0;
     return;
   }
 
@@ -2171,17 +2258,23 @@ function update120fpsLoop(now) {
 
   if (!isPlaying || window.isSeekScrubbing || (!onPlayer && !onLyrics && !inSystemPip)) {
     _lastLyricsRafRawTs = 0;
+    _lyricsRafWarmupFrames = 0;
     return;
   }
 
   const frameNow = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
   if (!inSystemPip && !document.hidden && (onLyrics || onPlayer)) {
-    if (_lastLyricsRafRawTs > 0 && typeof window.YMSPerf !== 'undefined' && typeof window.YMSPerf.reportRuntimeFrame === 'function') {
-      window.YMSPerf.reportRuntimeFrame(frameNow - _lastLyricsRafRawTs);
+    _lyricsRafWarmupFrames++;
+    if (_lyricsRafWarmupFrames > 3 && _lastLyricsRafRawTs > 0) {
+      const rawGap = frameNow - _lastLyricsRafRawTs;
+      if (rawGap > 0 && rawGap < 90 && typeof window.YMSPerf !== 'undefined' && typeof window.YMSPerf.reportRuntimeFrame === 'function') {
+        window.YMSPerf.reportRuntimeFrame(rawGap);
+      }
     }
     _lastLyricsRafRawTs = frameNow;
   } else {
     _lastLyricsRafRawTs = 0;
+    _lyricsRafWarmupFrames = 0;
   }
 
   const perf = getLyricsPerfConfig();

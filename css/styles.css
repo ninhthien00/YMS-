@@ -4943,6 +4943,10 @@
     body.perf-tier-low #tonearm-moving-assembly g[filter] {
       filter: none !important;
     }
+    body.perf-tier-low .lyrics-stage-wrapper {
+      -webkit-mask-image: none !important;
+      mask-image: none !important;
+    }
     body.perf-tier-low .lrc-line-card {
       filter: none !important;
     }
