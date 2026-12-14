@@ -118,7 +118,7 @@ function shouldRunVisualizer() {
   if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) return false;
   if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) return false;
   if (isVisualizerPlaybackActive()) return true;
-  if (vp.reducedMotion || vp.batterySaver || !vp.idleEnabled) return false;
+  if (vp.reducedMotion || !vp.idleEnabled) return false;
   if (visualizerStyle === 'liquid') return true;
   return fluidState.activityMix >= 0.01;
 }
@@ -360,7 +360,7 @@ function drawVisualizer(now) {
   const isYtPlaying = isYouTubePlaybackActiveSafe();
   const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
   const isPlaying = isLocalPlaying || isYtPlaying;
-  const allowIdleLiquid = vp.idleEnabled && !vp.reducedMotion && !vp.batterySaver && visualizerStyle === 'liquid';
+  const allowIdleLiquid = vp.idleEnabled && !vp.reducedMotion && visualizerStyle === 'liquid';
 
   if (!isPlaying && !allowIdleLiquid && fluidState.activityMix < 0.01) {
     stopVisualizerLoop(true);
@@ -369,21 +369,12 @@ function drawVisualizer(now) {
 
   const frameNow = now || performance.now();
   const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.92;
-  if (!isPlaying && allowIdleLiquid && fluidState.activityMix < 0.02) {
-    const idleGap = Math.max(48, minFrameMs);
-    if (lastVizIdleDrawTs && (frameNow - lastVizIdleDrawTs) < idleGap) {
-      visualizerRunning = true;
-      vizRafId = requestAnimationFrame(drawVisualizer);
-      return;
-    }
-    lastVizIdleDrawTs = frameNow;
-  } else if (minFrameMs > 0 && lastVizDrawTs && (frameNow - lastVizDrawTs) < minFrameMs) {
+  if (minFrameMs > 0 && lastVizDrawTs && (frameNow - lastVizDrawTs) < minFrameMs) {
     visualizerRunning = true;
     vizRafId = requestAnimationFrame(drawVisualizer);
     return;
-  } else {
-    lastVizIdleDrawTs = frameNow;
   }
+  lastVizIdleDrawTs = frameNow;
   lastVizDrawTs = frameNow;
 
   visualizerRunning = true;

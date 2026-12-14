@@ -35,12 +35,12 @@
       tier: 'low',
       visualizerEnabled: true,
       visualizerAllowComplex: true,
-      visualizerIdleEnabled: false,
-      visualizerFps: 24,
-      visualizerDprCap: 1.35,
-      visualizerLiquidSegments: 24,
-      visualizerBarCount: 28,
-      visualizerWavePoints: 36,
+      visualizerIdleEnabled: true,
+      visualizerFps: 30,
+      visualizerDprCap: 1.5,
+      visualizerLiquidSegments: 32,
+      visualizerBarCount: 36,
+      visualizerWavePoints: 44,
       backdropBlurCapPx: 8,
       uiBackdropFilter: 'none',
       lyricsBlurEnabled: false,
@@ -61,11 +61,11 @@
       visualizerEnabled: true,
       visualizerAllowComplex: true,
       visualizerIdleEnabled: true,
-      visualizerFps: 36,
-      visualizerDprCap: 1.65,
-      visualizerLiquidSegments: 32,
-      visualizerBarCount: 36,
-      visualizerWavePoints: 48,
+      visualizerFps: 45,
+      visualizerDprCap: 1.75,
+      visualizerLiquidSegments: 36,
+      visualizerBarCount: 42,
+      visualizerWavePoints: 52,
       backdropBlurCapPx: 14,
       uiBackdropFilter: 'none',
       lyricsBlurEnabled: true,
@@ -364,9 +364,8 @@
       prof.lyricsDomWindowRadius = Math.min(prof.lyricsDomWindowRadius, 18);
     }
     if (batterySaver) {
-      prof.visualizerFps = Math.min(prof.visualizerFps, 20);
-      prof.visualizerIdleEnabled = false;
-      prof.visualizerDprCap = Math.min(prof.visualizerDprCap, 1.35);
+      prof.visualizerFps = Math.min(prof.visualizerFps, 30);
+      prof.visualizerDprCap = Math.min(prof.visualizerDprCap, 1.5);
       prof.lyricsBlurEnabled = false;
       prof.lyricsBlurWindow = 0;
       prof.lyricsBlurScale = 0;

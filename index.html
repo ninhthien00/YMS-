@@ -798,7 +798,7 @@
               <div class="set-row" id="set-row-yt-lrc-offset">
                 <div class="set-row-head-inline">
                   <div>
-                    <span class="setting-label" data-i18n="yt_lrc_offset">Vị trí theo chiều ngang</span>
+                    <span class="setting-label" data-i18n="yt_lrc_offset">Vị trí theo chiều ngang (Ox)</span>
                     <div class="set-row-sub" data-i18n="yt_lrc_offset_sub">Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video</div>
                   </div>
                   <span id="yt-lrc-offset-x-badge" class="blur-val-badge">0px</span>
@@ -810,6 +810,24 @@
                   <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetX" data-param="-32">-32px</button>
                   <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetX" data-param="0">Giữa (0)</button>
                   <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetX" data-param="32">+32px</button>
+                </div>
+              </div>
+
+              <div class="set-row" id="set-row-yt-lrc-offset-y">
+                <div class="set-row-head-inline">
+                  <div>
+                    <span class="setting-label" data-i18n="yt_lrc_offset_y">Vị trí theo chiều dọc (Oy)</span>
+                    <div class="set-row-sub" data-i18n="yt_lrc_offset_y_sub">Dịch chuyển khối lời nhạc lên hoặc xuống dưới video</div>
+                  </div>
+                  <span id="yt-lrc-offset-y-badge" class="blur-val-badge">0px</span>
+                </div>
+                <div class="blur-slider-row">
+                  <input type="range" id="yt-lrc-offset-y-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetY">
+                </div>
+                <div class="segmented-group" id="seg-yt-lrc-offset-y-presets">
+                  <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetY" data-param="-32">-32px</button>
+                  <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetY" data-param="0">Mặc định (0)</button>
+                  <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetY" data-param="32">+32px</button>
                 </div>
               </div>
 

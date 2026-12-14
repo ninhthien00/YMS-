@@ -1982,6 +1982,11 @@ const YMS_DELEGATED_ACTIONS = {
       setYouTubeLyricsOffsetX(param !== undefined && param !== '' ? Number(param) : el.value);
     }
   },
+  setYouTubeLyricsOffsetY: (el, param) => {
+    if (typeof setYouTubeLyricsOffsetY === 'function') {
+      setYouTubeLyricsOffsetY(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
   setYouTubeLyricsFontSize: (el, param) => {
     if (typeof setYouTubeLyricsFontSize === 'function') {
       setYouTubeLyricsFontSize(param !== undefined && param !== '' ? Number(param) : el.value);

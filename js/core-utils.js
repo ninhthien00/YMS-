@@ -211,8 +211,10 @@
       lyric_anim_speed: 'Tốc độ animation lời',
       grp_yt_player_lyrics: 'Lời nhạc dưới video YouTube',
       yt_lrc_align: 'Căn chỉnh nội dung',
-      yt_lrc_offset: 'Vị trí theo chiều ngang',
+      yt_lrc_offset: 'Vị trí theo chiều ngang (Ox)',
       yt_lrc_offset_sub: 'Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video',
+      yt_lrc_offset_y: 'Vị trí theo chiều dọc (Oy)',
+      yt_lrc_offset_y_sub: 'Dịch chuyển khối lời nhạc lên hoặc xuống dưới video',
       yt_lrc_fontsize: 'Kích thước font chữ',
       yt_lrc_fontsize_sub: 'Cỡ chữ lời bài hát hiển thị bên dưới video YouTube',
       language: 'Ngôn ngữ', sleep_timer: 'Hẹn giờ tắt nhạc',
@@ -271,8 +273,10 @@
       lyric_anim_speed: 'Lyrics Animation Speed',
       grp_yt_player_lyrics: 'YouTube Video Lyrics',
       yt_lrc_align: 'Content Alignment',
-      yt_lrc_offset: 'Horizontal Position',
+      yt_lrc_offset: 'Horizontal Position (X-Axis)',
       yt_lrc_offset_sub: 'Shift the lyrics block left or right below the video',
+      yt_lrc_offset_y: 'Vertical Position (Y-Axis)',
+      yt_lrc_offset_y_sub: 'Shift the lyrics block up or down below the video',
       yt_lrc_fontsize: 'Font Size',
       yt_lrc_fontsize_sub: 'Text size for lyrics shown directly beneath YouTube video',
       language: 'Language', sleep_timer: 'Sleep Timer',
@@ -350,6 +354,8 @@
   root.ytLyricsAlign = (savedYtAlign === 'left' || savedYtAlign === 'right') ? savedYtAlign : 'center';
   var parsedYtOffsetX = parseInt(safeGetStorage('yms_yt_lrc_offset_x', '0'), 10);
   root.ytLyricsOffsetX = isFinite(parsedYtOffsetX) ? Math.max(-60, Math.min(60, parsedYtOffsetX)) : 0;
+  var parsedYtOffsetY = parseInt(safeGetStorage('yms_yt_lrc_offset_y', '0'), 10);
+  root.ytLyricsOffsetY = isFinite(parsedYtOffsetY) ? Math.max(-60, Math.min(60, parsedYtOffsetY)) : 0;
   var parsedYtFontSize = parseInt(safeGetStorage('yms_yt_lrc_fontsize', '16'), 10);
   root.ytLyricsFontSize = isFinite(parsedYtFontSize) ? Math.max(12, Math.min(24, parsedYtFontSize)) : 16;
   root.playerLayout = safeGetStorage('yms_player_layout', 'poweramp');

@@ -891,6 +891,7 @@
             lyricAnimSpeed: root.lyricAnimSpeed,
             ytLyricsAlign: root.ytLyricsAlign,
             ytLyricsOffsetX: root.ytLyricsOffsetX,
+            ytLyricsOffsetY: root.ytLyricsOffsetY,
             ytLyricsFontSize: root.ytLyricsFontSize,
             autoTrans: root.isTranslationEnabled,
             wvMediaSession: root.wvMediaSessionEnabled,
@@ -1000,6 +1001,9 @@
         }
         if (typeof s.ytLyricsOffsetX === 'number' && isFinite(s.ytLyricsOffsetX) && typeof root.setYouTubeLyricsOffsetX === 'function') {
           root.setYouTubeLyricsOffsetX(s.ytLyricsOffsetX, false);
+        }
+        if (typeof s.ytLyricsOffsetY === 'number' && isFinite(s.ytLyricsOffsetY) && typeof root.setYouTubeLyricsOffsetY === 'function') {
+          root.setYouTubeLyricsOffsetY(s.ytLyricsOffsetY, false);
         }
         if (typeof s.ytLyricsFontSize === 'number' && isFinite(s.ytLyricsFontSize) && typeof root.setYouTubeLyricsFontSize === 'function') {
           root.setYouTubeLyricsFontSize(s.ytLyricsFontSize, false);

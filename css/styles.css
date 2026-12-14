@@ -436,14 +436,7 @@
       -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       transform: translate3d(0, 0, 0);
-      will-change: auto;
-    }
-    body.on-player-tab:not(.yms-battery-saver):not(.yms-reduced-motion):not(.perf-tier-low) .visualizer-canvas {
       will-change: transform;
-    }
-    body.perf-tier-low .visualizer-canvas,
-    body.yms-battery-saver .visualizer-canvas {
-      filter: none;
     }
 
     /* Top Status Bar */
@@ -2772,6 +2765,8 @@
       -webkit-backdrop-filter: none;
       overflow: hidden;
       pointer-events: none;
+      transform: translate3d(0, var(--yt-lrc-offset-y, 0px), 0);
+      transition: transform 0.2s var(--ease-out-expo);
       z-index: 16;
     }
     body.source-youtube.on-player-tab:not(.player-mode-half-vinyl):not(.yms-in-pip) .yt-player-lyrics {

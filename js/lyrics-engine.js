@@ -550,11 +550,15 @@ function applyYouTubeLyricsStyleUI() {
   const rawOffset = Number(window.ytLyricsOffsetX);
   const offsetX = isFinite(rawOffset) ? Math.max(-60, Math.min(60, Math.round(rawOffset / 2) * 2)) : 0;
 
+  const rawOffsetY = Number(window.ytLyricsOffsetY);
+  const offsetY = isFinite(rawOffsetY) ? Math.max(-60, Math.min(60, Math.round(rawOffsetY / 2) * 2)) : 0;
+
   const rawFz = Number(window.ytLyricsFontSize);
   const fontSize = isFinite(rawFz) ? Math.max(12, Math.min(24, Math.round(rawFz))) : 16;
 
   window.ytLyricsAlign = align;
   window.ytLyricsOffsetX = offsetX;
+  window.ytLyricsOffsetY = offsetY;
   window.ytLyricsFontSize = fontSize;
 
   const docRoot = document.documentElement;
@@ -562,12 +566,14 @@ function applyYouTubeLyricsStyleUI() {
     docRoot.style.setProperty('--yt-lrc-align', align);
     docRoot.style.setProperty('--yt-lrc-justify', justify);
     docRoot.style.setProperty('--yt-lrc-offset-x', offsetX + 'px');
+    docRoot.style.setProperty('--yt-lrc-offset-y', offsetY + 'px');
     docRoot.style.setProperty('--yt-lrc-font-size', fontSize + 'px');
   }
 
   if (typeof setSegmentedActive === 'function') {
     setSegmentedActive('seg-yt-lrc-align', align);
     setSegmentedActive('seg-yt-lrc-offset-presets', String(offsetX));
+    setSegmentedActive('seg-yt-lrc-offset-y-presets', String(offsetY));
     setSegmentedActive('seg-yt-lrc-fontsize-presets', String(fontSize));
   }
 
@@ -576,6 +582,12 @@ function applyYouTubeLyricsStyleUI() {
   if (offSlider && parseInt(offSlider.value, 10) !== offsetX) offSlider.value = String(offsetX);
   const offLabel = (offsetX > 0 ? '+' : '') + offsetX + 'px';
   if (offBadge && offBadge.innerText !== offLabel) offBadge.innerText = offLabel;
+
+  const offYSlider = document.getElementById('yt-lrc-offset-y-slider');
+  const offYBadge = document.getElementById('yt-lrc-offset-y-badge');
+  if (offYSlider && parseInt(offYSlider.value, 10) !== offsetY) offYSlider.value = String(offsetY);
+  const offYLabel = (offsetY > 0 ? '+' : '') + offsetY + 'px';
+  if (offYBadge && offYBadge.innerText !== offYLabel) offYBadge.innerText = offYLabel;
 
   const fzSlider = document.getElementById('yt-lrc-fontsize-slider');
   const fzBadge = document.getElementById('yt-lrc-fontsize-badge');
@@ -606,6 +618,19 @@ function setYouTubeLyricsOffsetX(val, skipPersist = false) {
   const changed = window.ytLyricsOffsetX !== clamped;
   window.ytLyricsOffsetX = clamped;
   if (!skipPersist && typeof safeSetStorage === 'function') safeSetStorage('yms_yt_lrc_offset_x', String(clamped));
+  applyYouTubeLyricsStyleUI();
+  if (!skipPersist && changed && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshSummaries === 'function') {
+    YMSSettings.refreshSummaries();
+  }
+  if (!skipPersist && changed && typeof vibrate === 'function') vibrate();
+}
+
+function setYouTubeLyricsOffsetY(val, skipPersist = false) {
+  const parsed = Number(val);
+  const clamped = isFinite(parsed) ? Math.max(-60, Math.min(60, Math.round(parsed / 2) * 2)) : 0;
+  const changed = window.ytLyricsOffsetY !== clamped;
+  window.ytLyricsOffsetY = clamped;
+  if (!skipPersist && typeof safeSetStorage === 'function') safeSetStorage('yms_yt_lrc_offset_y', String(clamped));
   applyYouTubeLyricsStyleUI();
   if (!skipPersist && changed && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshSummaries === 'function') {
     YMSSettings.refreshSummaries();
@@ -2793,6 +2818,7 @@ window.refreshYouTubePlayerLyrics = refreshYouTubePlayerLyrics;
 window.applyYouTubeLyricsStyleUI = applyYouTubeLyricsStyleUI;
 window.setYouTubeLyricsAlign = setYouTubeLyricsAlign;
 window.setYouTubeLyricsOffsetX = setYouTubeLyricsOffsetX;
+window.setYouTubeLyricsOffsetY = setYouTubeLyricsOffsetY;
 window.setYouTubeLyricsFontSize = setYouTubeLyricsFontSize;
 window.syncLyricsRealTime = syncLyricsRealTime;
 window.resumeAutoScroll = resumeAutoScroll;
