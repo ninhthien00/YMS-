@@ -1931,6 +1931,9 @@ const YMS_DELEGATED_ACTIONS = {
   toggleBgGradForLists: (el) => {
     if (typeof toggleBgGradForLists === 'function') toggleBgGradForLists(!!el.checked);
   },
+  toggleAmoledGradient: (el) => {
+    if (typeof toggleAmoledGradient === 'function') toggleAmoledGradient(!!el.checked);
+  },
   setBgIntensity: (el, param) => {
     if (typeof setBgIntensity === 'function') {
       setBgIntensity(param !== undefined && param !== '' ? Number(param) : el.value);

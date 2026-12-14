@@ -882,6 +882,7 @@
             bgGradColorMode: root.bgGradColorMode,
             bgGradColor: root.bgGradColor,
             bgGradForLists: root.bgGradForLists,
+            amoledGradientEnabled: !!root.amoledGradientEnabled,
             bgIntensity: root.bgIntensity,
             bgSaturation: root.bgSaturation,
             bgScope: root.bgScope,
@@ -975,6 +976,7 @@
           root.setBgGradientColorMode(s.bgGradColorMode);
         }
         if (typeof s.bgGradForLists === 'boolean' && typeof root.toggleBgGradForLists === 'function') root.toggleBgGradForLists(s.bgGradForLists);
+        if (typeof s.amoledGradientEnabled === 'boolean' && typeof root.toggleAmoledGradient === 'function') root.toggleAmoledGradient(s.amoledGradientEnabled, false);
         if (typeof s.bgIntensity === 'number' && typeof root.setBgIntensity === 'function') root.setBgIntensity(s.bgIntensity);
         if (typeof s.bgSaturation === 'number' && typeof root.setBgSaturation === 'function') root.setBgSaturation(s.bgSaturation);
         if (typeof s.bgScope === 'string' && typeof root.setBgScope === 'function') root.setBgScope(s.bgScope);

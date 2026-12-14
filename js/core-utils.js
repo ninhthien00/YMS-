@@ -183,6 +183,9 @@
       grp_bg_settings: 'Nền & Gradient (Background)',
       bg_preview_player: 'Player', bg_preview_lists: 'Danh sách',
       bg_amoled_notice: 'Chế độ AMOLED đang bật — nền thuần đen #000000 được giữ nguyên.',
+      bg_amoled_notice_grad: 'Chế độ AMOLED đang bật — lớp phủ Gradient hiển thị trên nền đen #000000.',
+      bg_amoled_gradient: 'Dùng nền Gradient trong AMOLED',
+      bg_amoled_gradient_sub: 'Hiển thị lớp phủ màu gradient trên nền thuần đen #000000 khi bật chế độ AMOLED',
       bg_mode: 'Kiểu nền (Background Mode)',
       bg_mode_sub: 'Chọn nền ảnh tĩnh, gradient tùy chỉnh hoặc nền động từ ảnh bìa',
       bg_mode_static: 'Nền tĩnh',
@@ -245,6 +248,9 @@
       grp_bg_settings: 'Background & Gradient',
       bg_preview_player: 'Player', bg_preview_lists: 'Lists',
       bg_amoled_notice: 'AMOLED Mode active — pure #000000 black background is preserved.',
+      bg_amoled_notice_grad: 'AMOLED Mode active — Gradient overlay is enabled over pure #000000 black.',
+      bg_amoled_gradient: 'Gradient Background in AMOLED',
+      bg_amoled_gradient_sub: 'Show color gradient overlay over pure #000000 OLED black in AMOLED mode',
       bg_mode: 'Background Mode',
       bg_mode_sub: 'Choose static artwork, custom gradient, or animated dynamic artwork',
       bg_mode_static: 'Static',
@@ -373,6 +379,7 @@
     bgGradColorMode: 'auto',
     bgGradColor: '#7c4dff',
     bgGradForLists: false,
+    amoledGradientEnabled: false,
     blurIntensity: 56,
     bgIntensity: 48,
     bgSaturation: 150,
@@ -405,6 +412,7 @@
   var savedBgColor = String(safeGetStorage('yms_bg_grad_color', BG_SETTINGS_DEFAULTS.bgGradColor) || '').trim();
   root.bgGradColor = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(savedBgColor) ? savedBgColor.toLowerCase() : BG_SETTINGS_DEFAULTS.bgGradColor;
   root.bgGradForLists = safeGetStorage('yms_bg_grad_lists', 'false') === 'true';
+  root.amoledGradientEnabled = safeGetStorage('yms_amoled_gradient', 'false') === 'true';
   var parsedBgIntensity = parseInt(safeGetStorage('yms_bg_intensity', String(BG_SETTINGS_DEFAULTS.bgIntensity)), 10);
   root.bgIntensity = isFinite(parsedBgIntensity) ? Math.max(0, Math.min(100, parsedBgIntensity)) : BG_SETTINGS_DEFAULTS.bgIntensity;
   var parsedBgSat = parseInt(safeGetStorage('yms_bg_saturation', String(BG_SETTINGS_DEFAULTS.bgSaturation)), 10);
@@ -649,6 +657,9 @@
     var activeTab = root.getActiveTabName();
     var inScope = root.isTabInBackgroundScope(activeTab, scope);
 
+    var isAmoled = !!(body && body.classList.contains('theme-amoled'));
+    var wantAmoledGrad = !!root.amoledGradientEnabled;
+
     if (docRoot && docRoot.style) {
       docRoot.style.setProperty('--bg-grad-strength', (gradInt / 100).toFixed(3));
       if (gradMode === 'custom') {
@@ -656,10 +667,11 @@
         docRoot.style.setProperty('--bg-grad-rgb', rgbStr);
         docRoot.style.setProperty('--bg-grad-secondary-rgb', rgbStr);
       } else {
-        var autoPrimary = (root.artworkPalette && Array.isArray(root.artworkPalette.primary) && root.isDynamicArtEnabled)
+        var useArtworkGrad = !!(root.artworkPalette && Array.isArray(root.artworkPalette.primary) && (root.isDynamicArtEnabled || (isAmoled && wantAmoledGrad)));
+        var autoPrimary = useArtworkGrad
           ? root.artworkPalette.primary.join(', ')
           : 'var(--primary-rgb)';
-        var autoSecondary = (root.artworkPalette && Array.isArray(root.artworkPalette.secondary) && root.isDynamicArtEnabled)
+        var autoSecondary = (useArtworkGrad && Array.isArray(root.artworkPalette.secondary))
           ? root.artworkPalette.secondary.join(', ')
           : 'var(--cover-secondary-rgb, var(--primary-rgb))';
         docRoot.style.setProperty('--bg-grad-rgb', autoPrimary);
@@ -692,6 +704,9 @@
       }
       if (body.classList.contains('bg-grad-lists-enabled') !== listsGradActive) {
         body.classList.toggle('bg-grad-lists-enabled', listsGradActive);
+      }
+      if (body.classList.contains('amoled-gradient-enabled') !== wantAmoledGrad) {
+        body.classList.toggle('amoled-gradient-enabled', wantAmoledGrad);
       }
       if (body.classList.contains('bg-out-of-scope') !== !inScope) {
         body.classList.toggle('bg-out-of-scope', !inScope);
@@ -817,9 +832,25 @@
       previewListPane.classList.toggle('is-disabled', !listsInScope);
     }
 
+    var amoledGradToggle = document.getElementById('toggle-amoled-gradient');
+    if (amoledGradToggle && amoledGradToggle.checked !== !!root.amoledGradientEnabled) {
+      amoledGradToggle.checked = !!root.amoledGradientEnabled;
+    }
+
     var amoledNotice = document.getElementById('bg-amoled-notice');
-    if (amoledNotice && amoledNotice.hidden !== !isAmoled) {
-      amoledNotice.hidden = !isAmoled;
+    if (amoledNotice) {
+      if (amoledNotice.hidden !== !isAmoled) {
+        amoledNotice.hidden = !isAmoled;
+      }
+      var noticeKey = root.amoledGradientEnabled ? 'bg_amoled_notice_grad' : 'bg_amoled_notice';
+      if (amoledNotice.getAttribute('data-i18n') !== noticeKey) {
+        amoledNotice.setAttribute('data-i18n', noticeKey);
+      }
+      var dict = (i18nDict && i18nDict[lang]) ? i18nDict[lang] : null;
+      var nextNoticeTxt = (dict && dict[noticeKey]) ? dict[noticeKey] : amoledNotice.innerText;
+      if (amoledNotice.innerText !== nextNoticeTxt) {
+        amoledNotice.innerText = nextNoticeTxt;
+      }
     }
   };
 
@@ -901,6 +932,22 @@
     if (!skipPersist) vibrate();
   };
 
+  root.toggleAmoledGradient = function (enabled, skipPersist) {
+    root.amoledGradientEnabled = !!enabled;
+    if (!skipPersist) safeSetStorage('yms_amoled_gradient', root.amoledGradientEnabled ? 'true' : 'false');
+    if (root.amoledGradientEnabled && !skipPersist && root.bgMode === 'static') {
+      root.bgMode = 'gradient';
+      root.lastNonDynBgMode = 'gradient';
+      safeSetStorage('yms_bg_mode', 'gradient');
+      safeSetStorage('yms_bg_non_dyn_mode', 'gradient');
+    }
+    root.applyBackgroundSettingsToDOM();
+    if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
+      root.YMSSettings.refreshSummaries();
+    }
+    if (!skipPersist) vibrate();
+  };
+
   root.setBgIntensity = function (val, skipPersist) {
     var clamped = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
     root.bgIntensity = clamped;
@@ -933,6 +980,7 @@
     root.bgGradColorMode = BG_SETTINGS_DEFAULTS.bgGradColorMode;
     root.bgGradColor = BG_SETTINGS_DEFAULTS.bgGradColor;
     root.bgGradForLists = BG_SETTINGS_DEFAULTS.bgGradForLists;
+    root.amoledGradientEnabled = BG_SETTINGS_DEFAULTS.amoledGradientEnabled;
     root.bgIntensity = BG_SETTINGS_DEFAULTS.bgIntensity;
     root.bgSaturation = BG_SETTINGS_DEFAULTS.bgSaturation;
     root.bgScope = BG_SETTINGS_DEFAULTS.bgScope;
@@ -945,6 +993,7 @@
     safeSetStorage('yms_bg_grad_color_mode', BG_SETTINGS_DEFAULTS.bgGradColorMode);
     safeSetStorage('yms_bg_grad_color', BG_SETTINGS_DEFAULTS.bgGradColor);
     safeSetStorage('yms_bg_grad_lists', BG_SETTINGS_DEFAULTS.bgGradForLists ? 'true' : 'false');
+    safeSetStorage('yms_amoled_gradient', BG_SETTINGS_DEFAULTS.amoledGradientEnabled ? 'true' : 'false');
     safeSetStorage('yms_bg_intensity', String(BG_SETTINGS_DEFAULTS.bgIntensity));
     safeSetStorage('yms_bg_saturation', String(BG_SETTINGS_DEFAULTS.bgSaturation));
     safeSetStorage('yms_bg_scope', BG_SETTINGS_DEFAULTS.bgScope);

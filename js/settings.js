@@ -282,6 +282,7 @@ var YMSSettings = (() => {
     { id: 'bg-gradient', group: 'appearance', rowId: 'set-row-bg-gradient', vi: 'Background Gradient (Cường độ)', en: 'Background Gradient', keywords: 'background gradient nen mau none max cuong do' },
     { id: 'bg-grad-color', group: 'appearance', rowId: 'set-row-bg-grad-color', vi: 'Background Gradient Color (Màu nền)', en: 'Background Gradient Color', keywords: 'background gradient color mau nen tuy chinh hex' },
     { id: 'bg-grad-lists', group: 'appearance', rowId: 'set-row-bg-grad-lists', vi: 'Background Gradient For Lists', en: 'Background Gradient For Lists', toggleId: 'toggle-bg-grad-lists', keywords: 'background gradient lists danh sach thu vien' },
+    { id: 'amoled-gradient', group: 'appearance', rowId: 'set-row-amoled-gradient', vi: 'Dùng nền Gradient trong AMOLED', en: 'Gradient Background in AMOLED', toggleId: 'toggle-amoled-gradient', keywords: 'amoled gradient nen mau den oled background' },
     { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Background Blur (Độ mờ nền)', en: 'Background Blur', keywords: 'blur mo nen background cuong do hieu ung' },
     { id: 'bg-intensity', group: 'appearance', rowId: 'set-row-bg-intensity', vi: 'Background Intensity (Cường độ hiển thị)', en: 'Background Intensity', keywords: 'background intensity do sang nen hien thi' },
     { id: 'bg-saturation', group: 'appearance', rowId: 'set-row-bg-saturation', vi: 'Background Saturation (Độ bão hòa màu)', en: 'Background Saturation', keywords: 'background saturation bao hoa mau sac ruc ro' },
