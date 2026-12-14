@@ -38,20 +38,28 @@ function setThemeMode(mode) {
   if (prevAmoled !== wantAmoled) document.body.classList.toggle('theme-amoled', wantAmoled);
   if (prevLight !== wantLight) document.body.classList.toggle('theme-light', wantLight);
 
-  if (wantLight || (typeof isDynamicArtEnabled !== 'undefined' && !isDynamicArtEnabled)) {
+  if (wantAmoled || wantLight || (typeof isDynamicArtEnabled !== 'undefined' && !isDynamicArtEnabled)) {
     const docRoot = document.documentElement;
     if (docRoot && docRoot.style) {
       docRoot.style.removeProperty('--primary');
       docRoot.style.removeProperty('--primary-rgb');
+      docRoot.style.removeProperty('--on-primary');
+      docRoot.style.removeProperty('--primary-container');
     }
     const appContainer = document.querySelector('.app-container');
     if (appContainer && appContainer.style.background) {
       appContainer.style.background = '';
     }
+  } else if (typeof reapplyDynamicThemeForCurrentMode === 'function') {
+    reapplyDynamicThemeForCurrentMode();
   }
 
   if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-theme-mode', targetMode);
   safeSetStorage('yms_theme_mode', targetMode);
+  if (prevAmoled && !wantAmoled && typeof window._lastRawBackdropCover === 'string' && window._lastRawBackdropCover && typeof setBackdropCover === 'function') {
+    setBackdropCover(window._lastRawBackdropCover);
+  }
+  if (typeof applyBackgroundSettingsToDOM === 'function') applyBackgroundSettingsToDOM();
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
   }
@@ -70,6 +78,7 @@ function toggleDynamicArt(enabled) {
     }
   } else {
     setThemeMode(safeGetStorage('yms_theme_mode', 'dark'));
+    if (typeof applyBackgroundSettingsToDOM === 'function') applyBackgroundSettingsToDOM();
   }
 }
 
@@ -264,8 +273,20 @@ var YMSSettings = (() => {
     { id: 'theme', group: 'appearance', rowId: 'set-row-theme', vi: 'Chủ đề màu (Tối / AMOLED / Sáng)', en: 'Theme Mode (Dark / AMOLED / Light)', keywords: 'theme dark amoled light mau sac chu de toi sang' },
     { id: 'dynamic-art', group: 'appearance', rowId: 'set-row-dynamic-art', vi: 'Đổi màu nền theo ảnh bìa', en: 'Dynamic cover backdrop', toggleId: 'toggle-dynamic-art', keywords: 'dynamic art anh bia mau nen phoi mau' },
     { id: 'layout', group: 'appearance', rowId: 'set-row-layout', vi: 'Kiểu trình phát (Poweramp / Đĩa than)', en: 'Player Layout', keywords: 'layout trinh phat poweramp vinyl dia than' },
+    { id: 'vinyl-cover-rotate', group: 'appearance', rowId: 'set-row-vinyl-cover-rotate', vi: 'Xoay ảnh cover theo đĩa', en: 'Rotate Cover with Vinyl', toggleId: 'toggle-vinyl-cover-rotate', keywords: 'xoay anh cover dia than vinyl rotate spin' },
     { id: 'cover-size', group: 'appearance', rowId: 'set-row-cover-size', vi: 'Kích thước ảnh cover', en: 'Cover Art Size', keywords: 'cover size kich thuoc anh bia to nho poweramp vinyl' },
-    { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Cường độ Blur nền', en: 'Backdrop Blur Intensity', keywords: 'blur mo nen cuong do hieu ung' },
+    { id: 'bg-mode', group: 'appearance', rowId: 'set-row-bg-mode', vi: 'Kiểu nền (Tĩnh / Gradient / Dynamic Art)', en: 'Background Mode (Static / Gradient / Dynamic)', keywords: 'background mode kieu nen tinh static gradient dynamic album artwork' },
+    { id: 'dynamic-bg', group: 'appearance', rowId: 'set-row-dynamic-bg', vi: 'Dynamic Album Artwork Background', en: 'Dynamic Album Artwork Background', toggleId: 'toggle-dynamic-bg', keywords: 'dynamic background album artwork salt player nen dong radial gradient crossfade' },
+    { id: 'dyn-bg-speed', group: 'appearance', rowId: 'set-row-dyn-bg-speed', vi: 'Tốc độ animation nền động', en: 'Dynamic Background Animation Speed', keywords: 'animation speed toc do nen dong dynamic background quy dao' },
+    { id: 'dyn-bg-visibility', group: 'appearance', rowId: 'set-row-dyn-bg-visibility', vi: 'Mức độ hiển thị nền động', en: 'Dynamic Background Visibility', keywords: 'visibility muc do hien thi nen dong dynamic background do sang' },
+    { id: 'bg-gradient', group: 'appearance', rowId: 'set-row-bg-gradient', vi: 'Background Gradient (Cường độ)', en: 'Background Gradient', keywords: 'background gradient nen mau none max cuong do' },
+    { id: 'bg-grad-color', group: 'appearance', rowId: 'set-row-bg-grad-color', vi: 'Background Gradient Color (Màu nền)', en: 'Background Gradient Color', keywords: 'background gradient color mau nen tuy chinh hex' },
+    { id: 'bg-grad-lists', group: 'appearance', rowId: 'set-row-bg-grad-lists', vi: 'Background Gradient For Lists', en: 'Background Gradient For Lists', toggleId: 'toggle-bg-grad-lists', keywords: 'background gradient lists danh sach thu vien' },
+    { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Background Blur (Độ mờ nền)', en: 'Background Blur', keywords: 'blur mo nen background cuong do hieu ung' },
+    { id: 'bg-intensity', group: 'appearance', rowId: 'set-row-bg-intensity', vi: 'Background Intensity (Cường độ hiển thị)', en: 'Background Intensity', keywords: 'background intensity do sang nen hien thi' },
+    { id: 'bg-saturation', group: 'appearance', rowId: 'set-row-bg-saturation', vi: 'Background Saturation (Độ bão hòa màu)', en: 'Background Saturation', keywords: 'background saturation bao hoa mau sac ruc ro' },
+    { id: 'bg-scope', group: 'appearance', rowId: 'set-row-bg-scope', vi: 'Background Scope (Phạm vi áp dụng)', en: 'Background Scope', keywords: 'background scope pham vi player lyrics list all' },
+    { id: 'bg-restore', group: 'appearance', rowId: 'set-row-bg-restore', vi: 'Restore Defaults (Khôi phục mặc định nền)', en: 'Restore Background Defaults', keywords: 'restore defaults khoi phuc mac dinh background' },
     { id: 'viz', group: 'appearance', rowId: 'set-row-viz', vi: 'Sóng âm & Visualizer', en: 'Visualizer Style', keywords: 'visualizer song am liquid bars waveform' },
     { id: 'eq-enable', group: 'appearance', rowId: 'set-row-eq-toggle', vi: 'Bật Equalizer 10 dải', en: 'Enable 10-Band Equalizer', toggleId: 'toggle-eq-enabled', keywords: 'eq equalizer am thanh bass treble 10 band' },
     { id: 'eq-preset', group: 'appearance', rowId: 'set-row-eq-preset-picker', vi: 'Preset & Tùy chỉnh Equalizer', en: 'Equalizer Presets & Faders', keywords: 'eq preset flat bass pop rock vocal equalizer 10 dai tuy chinh' },
@@ -275,6 +296,9 @@ var YMSSettings = (() => {
     { id: 'auto-trans', group: 'lyrics', rowId: 'set-row-auto-trans', vi: 'Dịch lời sang tiếng Việt', en: 'Translate lyrics to Vietnamese', toggleId: 'toggle-auto-trans', keywords: 'dich loi tieng viet translate lyrics' },
     { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics' },
     { id: 'lrc-anim-speed', group: 'lyrics', rowId: 'set-row-lrc-anim-speed', vi: 'Tốc độ animation lời bài hát', en: 'Lyrics Animation Speed', keywords: 'toc do speed animation hieu ung cuon nhanh cham lyric' },
+    { id: 'yt-lrc-align', group: 'lyrics', rowId: 'set-row-yt-lrc-align', vi: 'Căn chỉnh lời dưới video YouTube', en: 'YouTube Lyrics Alignment', keywords: 'youtube lyrics can le align trai giua phai' },
+    { id: 'yt-lrc-offset', group: 'lyrics', rowId: 'set-row-yt-lrc-offset', vi: 'Vị trí ngang lời dưới video YouTube', en: 'YouTube Lyrics Horizontal Offset', keywords: 'youtube lyrics vi tri ngang offset trai phai' },
+    { id: 'yt-lrc-fontsize', group: 'lyrics', rowId: 'set-row-yt-lrc-fontsize', vi: 'Cỡ chữ lời dưới video YouTube', en: 'YouTube Lyrics Font Size', keywords: 'youtube lyrics co chu font size nho lon' },
     { id: 'fpip-enabled', group: 'lyrics', rowId: 'set-row-fpip-enabled', vi: 'Chế độ cửa sổ nổi', en: 'Floating Window Mode', toggleId: 'toggle-fpip-enabled', keywords: 'floating bubble cua so noi bong bong overlay' },
     { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời bài hát nổi', en: 'Show Floating Lyrics', toggleId: 'toggle-fpip-lyrics', isVisible: isFloatingModeEnabled, keywords: 'floating lyrics bong bong noi' },
     { id: 'fpip-anim', group: 'lyrics', rowId: 'set-row-fpip-lyric-anim', vi: 'Hiệu ứng lời nổi', en: 'Floating Lyrics Animation', toggleId: 'toggle-fpip-lyric-anim', isVisible: isFloatingModeEnabled, keywords: 'floating lyric animation chuyen dong' },
@@ -846,6 +870,16 @@ var YMSSettings = (() => {
       applyLyricAnimSpeedUI(typeof lyricAnimSpeed === 'number' ? lyricAnimSpeed : 1.0);
     }
 
+    const vinylCoverChk = document.getElementById('toggle-vinyl-cover-rotate');
+    const wantVinylCoverRotate = typeof isVinylCoverRotateEnabled === 'boolean' ? !!isVinylCoverRotateEnabled : true;
+    if (vinylCoverChk && vinylCoverChk.checked !== wantVinylCoverRotate) {
+      vinylCoverChk.checked = wantVinylCoverRotate;
+    }
+
+    if (typeof applyYouTubeLyricsStyleUI === 'function') {
+      applyYouTubeLyricsStyleUI();
+    }
+
     const perfValEl = document.getElementById('set-perf-mode-val');
     const perfSubEl = document.getElementById('set-perf-mode-sub');
     if (window.YMSPerf) {
@@ -876,6 +910,10 @@ var YMSSettings = (() => {
       if (coverSlider && parseInt(coverSlider.value, 10) !== playerCoverSize) coverSlider.value = playerCoverSize;
       setTextIfChanged(coverBadge, `${playerCoverSize}%`);
       if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-cover-size-presets', playerCoverSize);
+    }
+
+    if (typeof refreshBackgroundSettingsUI === 'function') {
+      refreshBackgroundSettingsUI();
     }
 
     if (activeGroup) {

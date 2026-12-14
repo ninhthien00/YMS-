@@ -79,17 +79,24 @@
     safeCall('initPlaylistManager');
 
     // 3. Apply persisted visual preferences, language & theme
+    if (typeof document !== 'undefined' && document.body && !document.body.classList.contains('on-player-tab')) {
+      document.body.classList.add('on-player-tab');
+    }
     safeCall('applyPlayerLayoutUI', [root.playerLayout]);
     safeCall('setSegmentedActive', ['seg-player-layout', root.playerLayout]);
     safeCall('setSegmentedActive', ['seg-viz-style', root.visualizerStyle]);
     safeCall('setBlurIntensity', [root.blurIntensity, true]);
     safeCall('setPlayerCoverSize', [root.playerCoverSize]);
     safeCall('setLyricAnimSpeed', [root.lyricAnimSpeed, true]);
+    safeCall('setVinylCoverRotateEnabled', [root.isVinylCoverRotateEnabled, true]);
+    safeCall('applyYouTubeLyricsStyleUI');
     safeCall('applyLanguage', [root.currentLang]);
     if (typeof root.setThemeMode === 'function') {
       var savedTheme = typeof root.safeGetStorage === 'function' ? root.safeGetStorage('yms_theme_mode', 'dark') : 'dark';
       safeCall('setThemeMode', [savedTheme]);
     }
+    safeCall('reapplyDynamicThemeForCurrentMode');
+    safeCall('applyBackgroundSettingsToDOM');
 
     // 5. Hydrate IndexedDB local library immediately
     safeCall('initIndexedDB');
@@ -117,13 +124,18 @@
       if (!root.__ymsAppVisibilityBound) {
         root.__ymsAppVisibilityBound = true;
         document.addEventListener('visibilitychange', function () {
+          safeCall('syncDynamicBgMotion');
           if (document.hidden) {
             safeCall('stopVisualizerLoop', [true]);
             safeCall('stopPlaybackSyncLoop');
+            if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') root.YMSVinylRotation.sync();
           } else {
             if (typeof root.shouldRunVisualizer === 'function' && root.shouldRunVisualizer()) {
               safeCall('startVisualizerLoop');
             }
+            if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') root.YMSVinylRotation.sync();
+            safeCall('refreshPeekLyricMarquee');
+            safeCall('refreshYouTubePlayerLyrics', [true]);
             safeCall('ensurePlaybackSyncLoop');
             var lyricsTab = document.getElementById('tab-lyrics');
             if (lyricsTab && lyricsTab.classList.contains('active') && Array.isArray(root.lrcData) && root.lrcData.length > 0) {

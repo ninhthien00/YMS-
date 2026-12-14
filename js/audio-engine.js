@@ -58,6 +58,7 @@ function seekActivePlayback(targetSec) {
       cachedTimeCurrEl = getCachedAudioEl(cachedTimeCurrEl, 'time-curr');
       if (cachedTimeCurrEl) cachedTimeCurrEl.innerText = fmtTime(clamped);
     }
+    if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(false);
     if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyPositionSeek === 'function') {
       window.YMSFloatingPiP.notifyPositionSeek(clamped);
@@ -76,6 +77,7 @@ function seekActivePlayback(targetSec) {
     if (cachedTimeCurrEl) cachedTimeCurrEl.innerText = fmtTime(clamped);
     lastSecCurr = Math.floor(clamped);
   }
+  if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(false);
   if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
   if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyPositionSeek === 'function') {
     window.YMSFloatingPiP.notifyPositionSeek(clamped);
@@ -521,6 +523,272 @@ window.detectMatchingEqPreset = detectMatchingEqPreset;
 window.scheduleEqStorageFlush = scheduleEqStorageFlush;
 
 /* ==========================================
+   UNIFIED VINYL DISC, CURVED TEXT & COVER ROTATION CONTROLLER
+   - Single 26000ms revolution timing shared by .vinyl-disc (includes .vinyl-svg-text) & #vinyl-cover-rotor
+   - Exact pause/resume phase preservation with zero jump on track change or layout toggle
+   ========================================== */
+const YMSVinylRotation = (() => {
+  const SPIN_PERIOD_MS = 26000;
+  let phaseMs = 0;
+  let discAnim = null;
+  let discElRef = null;
+  let coverAnim = null;
+  let coverElRef = null;
+  let lastPlayingFlag = false;
+  let fallbackRunning = false;
+  let fallbackStartedAtMs = 0;
+
+  function normPhase(ms) {
+    const n = Number(ms);
+    if (!isFinite(n)) return 0;
+    return ((n % SPIN_PERIOD_MS) + SPIN_PERIOD_MS) % SPIN_PERIOD_MS;
+  }
+
+  function getPerfNow() {
+    return (typeof performance !== 'undefined' && typeof performance.now === 'function')
+      ? performance.now()
+      : Date.now();
+  }
+
+  function supportsWaapi(el) {
+    return !!(el && typeof el.animate === 'function');
+  }
+
+  function ensureWaapiAnim(el, existingAnim, existingRef) {
+    if (!supportsWaapi(el)) return null;
+    if (existingAnim && existingRef === el && existingAnim.effect && existingAnim.playState !== 'finished') {
+      return existingAnim;
+    }
+    if (existingAnim) {
+      try { existingAnim.cancel(); } catch (e) {}
+    }
+    try {
+      const anim = el.animate(
+        [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+        { duration: SPIN_PERIOD_MS, iterations: Infinity, easing: 'linear' }
+      );
+      anim.pause();
+      return anim;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearCssFallback(el) {
+    if (!el) return;
+    el.classList.remove('is-spin-fallback', 'is-spin-running');
+    if (el.style && el.style.animationDelay) el.style.animationDelay = '';
+  }
+
+  function applyCssFallback(el, running) {
+    if (!el) return;
+    el.classList.add('is-spin-fallback');
+    el.classList.toggle('is-spin-running', !!running);
+    if (!running && el.style) {
+      el.style.animationDelay = `-${phaseMs.toFixed(1)}ms`;
+    }
+  }
+
+  function captureLivePhase() {
+    if (discAnim && discAnim.playState === 'running' && typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime)) {
+      phaseMs = normPhase(discAnim.currentTime);
+      return;
+    }
+    if (coverAnim && coverAnim.playState === 'running' && typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime)) {
+      phaseMs = normPhase(coverAnim.currentTime);
+      return;
+    }
+    if (fallbackRunning && fallbackStartedAtMs > 0) {
+      const now = getPerfNow();
+      phaseMs = normPhase(phaseMs + Math.max(0, now - fallbackStartedAtMs));
+      fallbackStartedAtMs = now;
+    }
+  }
+
+  function sync(explicitPlaying = undefined) {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (typeof explicitPlaying === 'boolean') {
+      lastPlayingFlag = explicitPlaying;
+    } else if (typeof window.isAppPlayingNow === 'function') {
+      lastPlayingFlag = !!window.isAppPlayingNow();
+    } else {
+      const az = document.getElementById('art-touch-zone');
+      lastPlayingFlag = !!(az && az.classList.contains('playing'));
+    }
+
+    const discEl = document.querySelector('#art-touch-zone .vinyl-disc');
+    const coverEl = document.getElementById('vinyl-cover-rotor');
+    const layout = typeof window.playerLayout === 'string' && window.playerLayout ? window.playerLayout : 'poweramp';
+    const inPip = document.body.classList.contains('yms-in-pip');
+    const isVinylMode = !inPip && (layout === 'vinyl' || layout === 'half-vinyl');
+    const onPlayerTab = document.body.classList.contains('on-player-tab');
+    const coverRotateOn = window.isVinylCoverRotateEnabled !== false;
+    const perfProf = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? window.YMSPerf.getProfile() : null;
+    const isLowPerf = document.body.classList.contains('perf-tier-low') || (perfProf && perfProf.tier === 'low');
+    const reducedMotion = !!(perfProf ? perfProf.reducedMotion : document.body.classList.contains('yms-reduced-motion'));
+    const batterySaver = !!(perfProf ? perfProf.batterySaver : document.body.classList.contains('yms-battery-saver'));
+
+    const shouldSpinDisc = isVinylMode && lastPlayingFlag && onPlayerTab && !document.hidden && !isLowPerf && !reducedMotion && !batterySaver;
+    const shouldSpinCover = shouldSpinDisc && coverRotateOn;
+
+    captureLivePhase();
+
+    if (!isVinylMode) {
+      fallbackRunning = false;
+      fallbackStartedAtMs = 0;
+      if (discEl) {
+        discEl.classList.remove('is-spin-active');
+        clearCssFallback(discEl);
+      }
+      if (discAnim && discAnim.playState !== 'paused') {
+        try {
+          discAnim.pause();
+          discAnim.currentTime = phaseMs;
+        } catch (e) {}
+      }
+      if (coverEl) {
+        coverEl.classList.remove('is-spin-active');
+        clearCssFallback(coverEl);
+      }
+      if (coverAnim) {
+        try { coverAnim.cancel(); } catch (e) {}
+        coverAnim = null;
+        coverElRef = null;
+      }
+      return;
+    }
+
+    // 1. Sync vinyl disc (which contains .vinyl-svg-text curved text, sharing identical angle)
+    if (discEl) {
+      discEl.classList.toggle('is-spin-active', shouldSpinDisc);
+      if (supportsWaapi(discEl)) {
+        clearCssFallback(discEl);
+        discAnim = ensureWaapiAnim(discEl, discAnim, discElRef);
+        discElRef = discEl;
+        if (discAnim) {
+          if (shouldSpinDisc) {
+            if (discAnim.playbackRate !== 1) discAnim.playbackRate = 1;
+            if (discAnim.playState !== 'running') {
+              try { discAnim.currentTime = phaseMs; } catch (e) {}
+              discAnim.play();
+            }
+          } else {
+            if (discAnim.playState !== 'paused') discAnim.pause();
+            try { discAnim.currentTime = phaseMs; } catch (e) {}
+          }
+        }
+      } else {
+        applyCssFallback(discEl, shouldSpinDisc);
+      }
+    }
+
+    // 2. Sync album cover rotor (#vinyl-cover-rotor)
+    if (coverEl) {
+      if (!coverRotateOn) {
+        coverEl.classList.remove('is-spin-active');
+        clearCssFallback(coverEl);
+        if (coverAnim) {
+          try { coverAnim.cancel(); } catch (e) {}
+          coverAnim = null;
+          coverElRef = null;
+        }
+      } else {
+        coverEl.classList.toggle('is-spin-active', shouldSpinCover);
+        if (supportsWaapi(coverEl)) {
+          clearCssFallback(coverEl);
+          coverAnim = ensureWaapiAnim(coverEl, coverAnim, coverElRef);
+          coverElRef = coverEl;
+          if (coverAnim) {
+            const liveDiscPhase = (discAnim && typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime))
+              ? normPhase(discAnim.currentTime)
+              : phaseMs;
+            if (shouldSpinCover) {
+              if (coverAnim.playbackRate !== 1) coverAnim.playbackRate = 1;
+              const curCoverPhase = (typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime))
+                ? normPhase(coverAnim.currentTime)
+                : -1;
+              const drift = Math.abs(curCoverPhase - liveDiscPhase);
+              const circularDrift = Math.min(drift, SPIN_PERIOD_MS - drift);
+              if (coverAnim.playState !== 'running' || circularDrift > 12) {
+                try { coverAnim.currentTime = liveDiscPhase; } catch (e) {}
+              }
+              if (coverAnim.playState !== 'running') coverAnim.play();
+            } else {
+              if (coverAnim.playState !== 'paused') coverAnim.pause();
+              try { coverAnim.currentTime = liveDiscPhase; } catch (e) {}
+            }
+          }
+        } else {
+          applyCssFallback(coverEl, shouldSpinCover);
+        }
+      }
+    }
+
+    if (shouldSpinDisc && (!discEl || !supportsWaapi(discEl))) {
+      if (!fallbackRunning) {
+        fallbackRunning = true;
+        fallbackStartedAtMs = getPerfNow();
+      }
+    } else {
+      fallbackRunning = false;
+      fallbackStartedAtMs = 0;
+    }
+  }
+
+  function getState() {
+    captureLivePhase();
+    const livePhase = (discAnim && typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime))
+      ? normPhase(discAnim.currentTime)
+      : phaseMs;
+    const coverPhase = (coverAnim && typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime))
+      ? normPhase(coverAnim.currentTime)
+      : 0;
+    return {
+      periodMs: SPIN_PERIOD_MS,
+      phaseMs: livePhase,
+      angleDeg: (livePhase / SPIN_PERIOD_MS) * 360,
+      discPlayState: discAnim ? discAnim.playState : (fallbackRunning ? 'running' : 'paused'),
+      coverEnabled: window.isVinylCoverRotateEnabled !== false,
+      coverPlayState: coverAnim ? coverAnim.playState : 'cancelled',
+      coverAngleDeg: coverAnim ? ((coverPhase / SPIN_PERIOD_MS) * 360) : 0
+    };
+  }
+
+  return {
+    SPIN_PERIOD_MS,
+    sync,
+    getState
+  };
+})();
+
+function setVinylCoverRotateEnabled(enabled, skipPersist = false) {
+  const nextVal = enabled !== false;
+  const changed = window.isVinylCoverRotateEnabled !== nextVal;
+  window.isVinylCoverRotateEnabled = nextVal;
+  if (!skipPersist && typeof safeSetStorage === 'function') {
+    safeSetStorage('yms_vinyl_cover_rotate', String(nextVal));
+  }
+  const cb = document.getElementById('toggle-vinyl-cover-rotate');
+  if (cb && cb.checked !== nextVal) cb.checked = nextVal;
+  YMSVinylRotation.sync();
+  if (!skipPersist && changed && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
+    YMSSettings.refreshAll();
+  }
+  if (!skipPersist && changed && typeof vibrate === 'function') vibrate();
+}
+
+function toggleVinylCoverRotate(enabled, skipPersist = false) {
+  setVinylCoverRotateEnabled(!!enabled, skipPersist);
+  if (!skipPersist && typeof showToast === 'function') {
+    showToast(enabled ? 'Đã bật xoay ảnh cover theo đĩa' : 'Đã tắt xoay ảnh cover theo đĩa');
+  }
+}
+
+window.YMSVinylRotation = YMSVinylRotation;
+window.setVinylCoverRotateEnabled = setVinylCoverRotateEnabled;
+window.toggleVinylCoverRotate = toggleVinylCoverRotate;
+
+/* ==========================================
    LOCAL & UNIFIED PLAYBACK STATE SYNC
    ========================================== */
 function syncPlaybackUI(isPlaying) {
@@ -531,6 +799,7 @@ function syncPlaybackUI(isPlaying) {
   if (artGlow) artGlow.classList.toggle('playing', isPlaying);
   const artTouch = document.getElementById('art-touch-zone');
   if (artTouch) artTouch.classList.toggle('playing', isPlaying);
+  YMSVinylRotation.sync(!!isPlaying);
   if (typeof updateEqState === 'function') updateEqState(isPlaying);
 
   const hvIcon = document.getElementById('hv-play-icon');
@@ -601,6 +870,24 @@ async function togglePlayLocal() {
   }
 }
 
+let _artSlideTimer = null;
+function triggerCoverSlideTransition(direction) {
+  if (!artImg) return;
+  if (_artSlideTimer) {
+    clearTimeout(_artSlideTimer);
+    _artSlideTimer = null;
+  }
+  artImg.classList.remove('slide-next', 'slide-prev');
+  const perfProf = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? window.YMSPerf.getProfile() : null;
+  if (perfProf && perfProf.reducedMotion) return;
+  const slideCls = direction === 'prev' ? 'slide-prev' : 'slide-next';
+  artImg.classList.add(slideCls);
+  _artSlideTimer = setTimeout(() => {
+    _artSlideTimer = null;
+    if (artImg) artImg.classList.remove('slide-next', 'slide-prev');
+  }, 260);
+}
+
 async function playByIndexLocal(idx, direction = 'next', options = {}) {
   if (idx < 0 || idx >= allSongs.length) return;
   const myToken = bumpPlaybackToken();
@@ -624,11 +911,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
   activeHqCoverBlobUrl = null;
   window.activeHqCoverBlobUrl = null;
 
-  const slideCls = direction === 'prev' ? 'slide-prev' : 'slide-next';
-  if (artImg) {
-    artImg.classList.add(slideCls);
-    setTimeout(() => artImg.classList.remove(slideCls), 260);
-  }
+  triggerCoverSlideTransition(direction);
 
   if (typeof checkTitleMarquee === 'function') checkTitleMarquee(song.title);
   const artistAlbumStr = song.album && song.album !== song.folder ? `${song.artist} - ${song.album}` : song.artist;
@@ -967,23 +1250,34 @@ var UnifiedPlaybackController = (() => {
       const cropSize = Math.max(1, Math.min(nw, activeH));
       const sx = Math.round((nw - cropSize) * 0.5);
       const sy = Math.round((nh - cropSize) * 0.5);
-      const outSize = Math.min(1024, cropSize);
+      const maxDim = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
+        ? (window.YMSPerf.getProfile().hqCoverMaxDim || 768)
+        : 1024;
+      const outSize = Math.min(maxDim, cropSize);
       const cvs = document.createElement('canvas');
       cvs.width = outSize;
       cvs.height = outSize;
       const ctx = cvs.getContext('2d');
-      ctx.drawImage(imgEl, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
-      return cvs.toDataURL('image/jpeg', 0.92);
+      let outUrl = null;
+      if (ctx) {
+        ctx.drawImage(imgEl, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
+        outUrl = cvs.toDataURL('image/jpeg', 0.90);
+      }
+      cvs.width = 0;
+      cvs.height = 0;
+      return outUrl;
     } catch (e) {
       return null;
     }
   }
 
-  function applyCroppedYouTubeCoverFromUrl(url, videoId) {
+  function applyCroppedYouTubeCoverFromUrl(url, videoId, targetToken = playbackToken) {
     const loader = new Image();
     loader.crossOrigin = 'anonymous';
     loader.onload = () => {
-      if (activeSource !== 'youtube') return;
+      loader.onload = null;
+      loader.onerror = null;
+      if (targetToken !== playbackToken || activeSource !== 'youtube') return;
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       const squareDataUrl = cropYouTubeImageToSquareCover(loader);
@@ -994,26 +1288,28 @@ var UnifiedPlaybackController = (() => {
       else if (bgBlur) bgBlur.src = finalSrc;
       if (miniArt) miniArt.src = finalSrc;
       if (lrcHeaderArt) lrcHeaderArt.src = finalSrc;
-      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
+      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
     };
     loader.onerror = () => {
-      if (activeSource !== 'youtube') return;
+      loader.onload = null;
+      loader.onerror = null;
+      if (targetToken !== playbackToken || activeSource !== 'youtube') return;
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       if (artImg) artImg.src = url;
       if (typeof window.setBackdropCover === 'function') window.setBackdropCover(url);
       else if (bgBlur) bgBlur.src = url;
       if (miniArt) miniArt.src = url;
-      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
+      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
     };
     loader.src = url;
   }
 
-  function loadBestYouTubeCoverImage(track) {
+  function loadBestYouTubeCoverImage(track, targetToken = playbackToken) {
     if (!track || !track.videoId) return;
     const videoId = track.videoId;
     const immediateUrl = track.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-    applyCroppedYouTubeCoverFromUrl(immediateUrl, videoId);
+    applyCroppedYouTubeCoverFromUrl(immediateUrl, videoId, targetToken);
 
     const maxresUrl = `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`;
     if (immediateUrl === maxresUrl) return;
@@ -1021,7 +1317,9 @@ var UnifiedPlaybackController = (() => {
     const probe = new Image();
     probe.crossOrigin = 'anonymous';
     probe.onload = () => {
-      if (activeSource !== 'youtube') return;
+      probe.onload = null;
+      probe.onerror = null;
+      if (targetToken !== playbackToken || activeSource !== 'youtube') return;
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       if (probe.naturalWidth > 120) {
@@ -1033,9 +1331,13 @@ var UnifiedPlaybackController = (() => {
         else if (bgBlur) bgBlur.src = squareHdUrl;
         if (miniArt) miniArt.src = squareHdUrl;
         if (lrcHeaderArt) lrcHeaderArt.src = squareHdUrl;
-        if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
+        if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
         if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
       }
+    };
+    probe.onerror = () => {
+      probe.onload = null;
+      probe.onerror = null;
     };
     probe.src = maxresUrl;
   }
@@ -1046,10 +1348,7 @@ var UnifiedPlaybackController = (() => {
       : { artist: track.channelTitle || 'YouTube', title: track.title };
     const displayArtist = track.channelTitle || track.artist || cleanMeta.artist || 'YouTube Music';
 
-    if (artImg) {
-      artImg.classList.add('slide-next');
-      setTimeout(() => artImg.classList.remove('slide-next'), 260);
-    }
+    triggerCoverSlideTransition('next');
 
     if (typeof checkTitleMarquee === 'function') checkTitleMarquee(track.title);
     const artistEl = document.getElementById('artist');
@@ -1068,7 +1367,7 @@ var UnifiedPlaybackController = (() => {
       curvedLabel.textContent = (phrase.repeat(5)).slice(0, 88);
     }
 
-    loadBestYouTubeCoverImage(track);
+    loadBestYouTubeCoverImage(track, activeToken);
 
     const specBadge = document.getElementById('audio-spec-badge');
     if (specBadge) specBadge.innerText = 'YOUTUBE MUSIC • POWERAMP STREAM';
@@ -1106,6 +1405,9 @@ var UnifiedPlaybackController = (() => {
 
     if (wasYouTube && savedLocalLayout && playerLayout !== savedLocalLayout) {
       setPlayerLayout(savedLocalLayout, true);
+    } else if (wasYouTube) {
+      if (typeof updateYouTubeDockGeometry === 'function') updateYouTubeDockGeometry();
+      if (typeof refreshYouTubePlayerLyrics === 'function') refreshYouTubePlayerLyrics(true);
     }
 
     if (Array.isArray(queueOverride)) {

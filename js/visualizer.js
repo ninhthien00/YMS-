@@ -53,6 +53,8 @@ function getVizPerf() {
     enabled: perf.visualizerEnabled !== false,
     allowComplex: perf.visualizerAllowComplex !== false,
     idleEnabled: perf.visualizerIdleEnabled !== false,
+    batterySaver: !!perf.batterySaver,
+    reducedMotion: !!perf.reducedMotion,
     fps: Number(perf.visualizerFps) || 60,
     dprCap: Number(perf.visualizerDprCap) || 2.25,
     liquidSegments: Math.min(VIZ_LIQUID_SEGMENTS, Math.max(8, Number(perf.visualizerLiquidSegments) || VIZ_LIQUID_SEGMENTS)),
@@ -113,10 +115,11 @@ function isVisualizerPlaybackActive() {
 
 function shouldRunVisualizer() {
   const vp = getVizPerf();
-  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab')) return false;
+  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) return false;
   if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) return false;
   if (isVisualizerPlaybackActive()) return true;
-  if (vp.idleEnabled && visualizerStyle === 'liquid') return true;
+  if (vp.reducedMotion || vp.batterySaver || !vp.idleEnabled) return false;
+  if (visualizerStyle === 'liquid') return true;
   return fluidState.activityMix >= 0.01;
 }
 
@@ -345,7 +348,7 @@ function strokeSmoothLiquidCrest(ctx, points, count = points.length) {
 function drawVisualizer(now) {
   vizRafId = null;
   const vp = getVizPerf();
-  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab')) {
+  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) {
     stopVisualizerLoop(true);
     return;
   }
@@ -357,16 +360,17 @@ function drawVisualizer(now) {
   const isYtPlaying = isYouTubePlaybackActiveSafe();
   const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
   const isPlaying = isLocalPlaying || isYtPlaying;
+  const allowIdleLiquid = vp.idleEnabled && !vp.reducedMotion && !vp.batterySaver && visualizerStyle === 'liquid';
 
-  if (!isPlaying && !(vp.idleEnabled && visualizerStyle === 'liquid') && fluidState.activityMix < 0.01) {
+  if (!isPlaying && !allowIdleLiquid && fluidState.activityMix < 0.01) {
     stopVisualizerLoop(true);
     return;
   }
 
   const frameNow = now || performance.now();
-  const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.9;
-  if (!isPlaying && vp.idleEnabled && visualizerStyle === 'liquid' && fluidState.activityMix < 0.02) {
-    const idleGap = Math.max(32, minFrameMs);
+  const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.92;
+  if (!isPlaying && allowIdleLiquid && fluidState.activityMix < 0.02) {
+    const idleGap = Math.max(48, minFrameMs);
     if (lastVizIdleDrawTs && (frameNow - lastVizIdleDrawTs) < idleGap) {
       visualizerRunning = true;
       vizRafId = requestAnimationFrame(drawVisualizer);

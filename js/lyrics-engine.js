@@ -101,8 +101,20 @@ let lastPlaybackSyncTickTs = 0;
 let cachedLyricsTabEl = null;
 let cachedPlayerTabEl = null;
 let cachedPeekTextEl = null;
+let cachedPeekTrackEl = null;
+let cachedPeekMarqueeEl = null;
+let cachedPeekPrimaryEl = null;
+let cachedPeekCloneEl = null;
 let cachedPeekNextEl = null;
 let cachedPeekGhostEl = null;
+let peekMarqueeResizeBound = false;
+let peekMarqueeResizeRaf = null;
+
+let cachedYtLyricsWrapEl = null;
+let cachedYtLrcCurEl = null;
+let cachedYtLrcNextEl = null;
+let ytLrcSwapAltToggle = false;
+let lastYtLrcRenderState = { state: '', current: '\u0000', next: '\u0000', empty: null };
 
 function getLyricsDomEl(cacheRef, id) {
   if (cacheRef && cacheRef.isConnected) return cacheRef;
@@ -120,7 +132,9 @@ function getLyricsPerfConfig() {
       blurScale: 1.0,
       syncFps: 60,
       waveformFps: 60,
-      windowRadius: 24
+      windowRadius: 24,
+      reducedMotion: false,
+      batterySaver: false
     };
   }
   return {
@@ -129,7 +143,9 @@ function getLyricsPerfConfig() {
     blurScale: typeof perf.lyricsBlurScale === 'number' ? Math.max(0, Math.min(1, perf.lyricsBlurScale)) : 1.0,
     syncFps: Number(perf.lyricsSyncFps) || 60,
     waveformFps: Number(perf.waveformTargetFps) || 60,
-    windowRadius: Math.max(10, Number(perf.lyricsDomWindowRadius) || 24)
+    windowRadius: Math.max(10, Number(perf.lyricsDomWindowRadius) || 24),
+    reducedMotion: !!perf.reducedMotion,
+    batterySaver: !!perf.batterySaver
   };
 }
 
@@ -257,11 +273,92 @@ function createTimedAbortSignal(parentCtrl, timeoutMs = 9000) {
   };
 }
 
+function isHalfVinylPeekVisible() {
+  if (typeof document === 'undefined' || !document.body) return false;
+  if (document.body.classList.contains('yms-in-pip') || document.hidden) return false;
+  cachedPlayerTabEl = getLyricsDomEl(cachedPlayerTabEl, 'tab-player');
+  return !!(cachedPlayerTabEl && cachedPlayerTabEl.classList.contains('active') && cachedPlayerTabEl.classList.contains('layout-half-vinyl'));
+}
+
+function resetPeekMarqueeAnimation(marqueeEl, cloneEl) {
+  if (!marqueeEl) return;
+  marqueeEl.classList.remove('is-marquee', 'has-marquee');
+  marqueeEl.style.removeProperty('--peek-marquee-shift');
+  marqueeEl.style.removeProperty('--peek-marquee-dur');
+  if (cloneEl && cloneEl.textContent !== '') cloneEl.textContent = '';
+}
+
+function refreshPeekLyricMarquee() {
+  cachedPeekTrackEl = getLyricsDomEl(cachedPeekTrackEl, 'hv-lyric-peek-track') || document.querySelector('#hv-lyric-peek .hv-lyric-peek-track');
+  cachedPeekTextEl = getLyricsDomEl(cachedPeekTextEl, 'hv-lyric-peek-text');
+  cachedPeekMarqueeEl = getLyricsDomEl(cachedPeekMarqueeEl, 'hv-lyric-peek-marquee');
+  cachedPeekPrimaryEl = getLyricsDomEl(cachedPeekPrimaryEl, 'hv-lyric-peek-primary');
+  cachedPeekCloneEl = getLyricsDomEl(cachedPeekCloneEl, 'hv-lyric-peek-clone');
+
+  const marqueeEl = cachedPeekMarqueeEl;
+  const primaryEl = cachedPeekPrimaryEl;
+  const cloneEl = cachedPeekCloneEl;
+  const trackEl = cachedPeekTrackEl;
+  if (!marqueeEl || !primaryEl || !trackEl) return false;
+
+  if (!isHalfVinylPeekVisible()) {
+    resetPeekMarqueeAnimation(marqueeEl, cloneEl);
+    return false;
+  }
+
+  const rawText = (cachedPeekTextEl && typeof cachedPeekTextEl.dataset?.rawText === 'string')
+    ? cachedPeekTextEl.dataset.rawText
+    : (primaryEl.textContent || '');
+  if (!rawText) {
+    resetPeekMarqueeAnimation(marqueeEl, cloneEl);
+    return false;
+  }
+
+  if (primaryEl.textContent !== rawText) primaryEl.textContent = rawText;
+
+  const perfCfg = getLyricsPerfConfig();
+  if (perfCfg.reducedMotion || document.hidden) {
+    resetPeekMarqueeAnimation(marqueeEl, cloneEl);
+    return false;
+  }
+
+  const trackWidth = trackEl.clientWidth || 0;
+  const primaryWidth = Math.max(primaryEl.scrollWidth || 0, primaryEl.offsetWidth || 0);
+  if (trackWidth <= 0 || primaryWidth <= trackWidth + 2) {
+    resetPeekMarqueeAnimation(marqueeEl, cloneEl);
+    return false;
+  }
+
+  const gapPx = 48;
+  const shiftPx = Math.ceil(primaryWidth + gapPx);
+  // Continuous slow scroll (~26px/s during 66% moving segment) with built-in pause before & after
+  const durSec = Math.max(7.5, Math.min(28, (shiftPx / 26) / 0.66));
+  const durStr = durSec.toFixed(2) + 's';
+  const shiftStr = shiftPx + 'px';
+
+  if (cloneEl && cloneEl.textContent !== rawText) {
+    cloneEl.textContent = rawText;
+  }
+  marqueeEl.style.setProperty('--peek-marquee-shift', shiftStr);
+  marqueeEl.style.setProperty('--peek-marquee-dur', durStr);
+  if (!marqueeEl.classList.contains('is-marquee')) {
+    marqueeEl.classList.add('is-marquee', 'has-marquee');
+  }
+  return true;
+}
+
 function setPeekLyricState(txt, nextTxt = '') {
   cachedPeekTextEl = getLyricsDomEl(cachedPeekTextEl, 'hv-lyric-peek-text');
+  cachedPeekMarqueeEl = getLyricsDomEl(cachedPeekMarqueeEl, 'hv-lyric-peek-marquee');
+  cachedPeekPrimaryEl = getLyricsDomEl(cachedPeekPrimaryEl, 'hv-lyric-peek-primary');
+  cachedPeekCloneEl = getLyricsDomEl(cachedPeekCloneEl, 'hv-lyric-peek-clone');
   cachedPeekNextEl = getLyricsDomEl(cachedPeekNextEl, 'hv-lyric-peek-next');
   cachedPeekGhostEl = getLyricsDomEl(cachedPeekGhostEl, 'hv-lyric-peek-ghost');
+
   const el = cachedPeekTextEl;
+  const marqueeEl = cachedPeekMarqueeEl;
+  const primaryEl = cachedPeekPrimaryEl;
+  const cloneEl = cachedPeekCloneEl;
   const nextEl = cachedPeekNextEl;
   const ghostEl = cachedPeekGhostEl;
   const curStr = String(txt || '');
@@ -272,14 +369,22 @@ function setPeekLyricState(txt, nextTxt = '') {
     nextEl.style.display = nxtStr ? '' : 'none';
   }
   if (!el) return;
-  const prevStr = el.textContent || '';
+
+  const prevStr = (el.dataset && typeof el.dataset.rawText === 'string')
+    ? el.dataset.rawText
+    : (primaryEl ? (primaryEl.textContent || '') : (el.textContent || ''));
   if (prevStr === curStr) return;
-  el.textContent = curStr;
+
+  if (el.dataset) el.dataset.rawText = curStr;
+  resetPeekMarqueeAnimation(marqueeEl, cloneEl);
+  if (primaryEl) {
+    primaryEl.textContent = curStr;
+  } else {
+    el.textContent = curStr;
+  }
 
   const inSystemPip = document.body.classList.contains('yms-in-pip');
-  cachedPlayerTabEl = getLyricsDomEl(cachedPlayerTabEl, 'tab-player');
-  const tabPlayer = cachedPlayerTabEl;
-  const isHalfVinylVisible = !inSystemPip && !document.hidden && tabPlayer && tabPlayer.classList.contains('active') && tabPlayer.classList.contains('layout-half-vinyl');
+  const isHalfVinylVisible = isHalfVinylPeekVisible();
   if (!inSystemPip && !isHalfVinylVisible) return;
 
   if (peekGhostTimer !== null) {
@@ -287,35 +392,238 @@ function setPeekLyricState(txt, nextTxt = '') {
     peekGhostTimer = null;
   }
 
-  peekEnterAltToggle = !peekEnterAltToggle;
-  const enterCls = peekEnterAltToggle ? 'lyric-enter' : 'lyric-enter-alt';
-  const leaveCls = peekEnterAltToggle ? 'lyric-leave' : 'lyric-leave-alt';
-
+  const perfCfg = getLyricsPerfConfig();
   el.classList.remove('lyric-enter', 'lyric-enter-alt');
   if (nextEl) nextEl.classList.remove('lyric-enter', 'lyric-enter-alt');
   if (ghostEl) {
     ghostEl.classList.remove('lyric-leave', 'lyric-leave-alt');
-    if (isHalfVinylVisible && prevStr && prevStr !== curStr) {
+    ghostEl.textContent = '';
+  }
+
+  if (!perfCfg.reducedMotion && !document.hidden) {
+    peekEnterAltToggle = !peekEnterAltToggle;
+    const enterCls = peekEnterAltToggle ? 'lyric-enter' : 'lyric-enter-alt';
+    const leaveCls = peekEnterAltToggle ? 'lyric-leave' : 'lyric-leave-alt';
+    if (ghostEl && isHalfVinylVisible && prevStr && prevStr !== curStr) {
       ghostEl.textContent = prevStr;
-    } else {
-      ghostEl.textContent = '';
+    }
+    el.classList.add(enterCls);
+    if (nextEl && nxtStr) nextEl.classList.add(enterCls);
+    if (ghostEl && isHalfVinylVisible && ghostEl.textContent) {
+      ghostEl.classList.add(leaveCls);
+      peekGhostTimer = setTimeout(() => {
+        peekGhostTimer = null;
+        ghostEl.classList.remove('lyric-leave', 'lyric-leave-alt');
+        ghostEl.textContent = '';
+      }, 540);
     }
   }
 
-  el.classList.add(enterCls);
-  if (nextEl && nxtStr) nextEl.classList.add(enterCls);
-  if (ghostEl && isHalfVinylVisible && ghostEl.textContent) {
-    ghostEl.classList.add(leaveCls);
-    peekGhostTimer = setTimeout(() => {
-      peekGhostTimer = null;
-      ghostEl.classList.remove('lyric-leave', 'lyric-leave-alt');
-      ghostEl.textContent = '';
-    }, 540);
+  if (isHalfVinylVisible) {
+    refreshPeekLyricMarquee();
   }
 }
 
 function setPeekLyricText(txt) {
   setPeekLyricState(txt, '');
+}
+
+function resolveYouTubePlayerLyricsState() {
+  const loadState = typeof window !== 'undefined' && typeof window.ymsLyricsLoadState === 'string'
+    ? window.ymsLyricsLoadState
+    : 'idle';
+  const data = getSafeLrcData();
+  if (loadState === 'loading') {
+    return { state: 'loading', current: 'Đang tải lời bài hát...', next: '', isEmpty: true };
+  }
+  if (!data.length) {
+    return { state: 'empty', current: 'Chưa có lời bài hát', next: '', isEmpty: true };
+  }
+
+  const curTime = typeof getActivePlaybackCurrentTime === 'function' ? getActivePlaybackCurrentTime() : 0;
+  const aIdx = findActiveLyricIndex(curTime + getSafeLrcOffset());
+  let current = '';
+  let next = '';
+  let isEmpty = false;
+
+  if (aIdx < 0) {
+    for (let k = 0; k < data.length; k++) {
+      const cand = String(data[k]?.text || '').trim();
+      if (cand) {
+        next = cand;
+        break;
+      }
+    }
+    current = next ? '♪' : '';
+    isEmpty = true;
+  } else {
+    current = String(data[aIdx]?.text || '').trim();
+    for (let k = aIdx + 1; k < data.length; k++) {
+      const cand = String(data[k]?.text || '').trim();
+      if (cand) {
+        next = cand;
+        break;
+      }
+    }
+    if (!current && !next) {
+      current = '♪';
+      isEmpty = true;
+    } else if (!current) {
+      current = '♪';
+      isEmpty = true;
+    }
+  }
+  return { state: 'active', current, next, isEmpty };
+}
+
+function updateYouTubePlayerLyricsDOM(stateObj = null, opts = {}) {
+  cachedYtLyricsWrapEl = getLyricsDomEl(cachedYtLyricsWrapEl, 'yt-player-lyrics');
+  cachedYtLrcCurEl = getLyricsDomEl(cachedYtLrcCurEl, 'yt-lrc-current');
+  cachedYtLrcNextEl = getLyricsDomEl(cachedYtLrcNextEl, 'yt-lrc-next');
+  const wrapEl = cachedYtLyricsWrapEl;
+  const curEl = cachedYtLrcCurEl;
+  const nextEl = cachedYtLrcNextEl;
+  if (!wrapEl || !curEl || !nextEl) return;
+
+  const isYtSource = typeof document !== 'undefined' && document.body && document.body.classList.contains('source-youtube');
+  cachedPlayerTabEl = getLyricsDomEl(cachedPlayerTabEl, 'tab-player');
+  const isHalfVinyl = !!(cachedPlayerTabEl && cachedPlayerTabEl.classList.contains('layout-half-vinyl')) || window.playerLayout === 'half-vinyl';
+  const inSystemPip = !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('yms-in-pip'));
+  const onPlayer = !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('on-player-tab'));
+
+  const shouldEnable = isYtSource && !isHalfVinyl && !inSystemPip;
+  const nextAriaHidden = shouldEnable ? 'false' : 'true';
+  if (wrapEl.getAttribute('aria-hidden') !== nextAriaHidden) {
+    wrapEl.setAttribute('aria-hidden', nextAriaHidden);
+  }
+  if (!shouldEnable) return;
+
+  const resolved = stateObj || resolveYouTubePlayerLyricsState();
+  const curTxt = String(resolved.current || '');
+  const nxtTxt = String(resolved.next || '');
+  const isEmpty = !!resolved.isEmpty;
+
+  const curChanged = lastYtLrcRenderState.current !== curTxt;
+  const nxtChanged = lastYtLrcRenderState.next !== nxtTxt;
+  const emptyChanged = lastYtLrcRenderState.empty !== isEmpty;
+  if (!curChanged && !nxtChanged && !emptyChanged) return;
+
+  lastYtLrcRenderState.state = resolved.state || '';
+  lastYtLrcRenderState.current = curTxt;
+  lastYtLrcRenderState.next = nxtTxt;
+  lastYtLrcRenderState.empty = isEmpty;
+
+  if (emptyChanged || curEl.classList.contains('is-empty-state') !== isEmpty) {
+    curEl.classList.toggle('is-empty-state', isEmpty);
+  }
+  if (curEl.textContent !== curTxt) curEl.textContent = curTxt;
+  if (nextEl.textContent !== nxtTxt) nextEl.textContent = nxtTxt;
+  const nextDisplay = nxtTxt ? '' : 'none';
+  if (nextEl.style.display !== nextDisplay) nextEl.style.display = nextDisplay;
+
+  const perfCfg = getLyricsPerfConfig();
+  const allowAnimate = !opts.instant && !perfCfg.reducedMotion && onPlayer && !document.hidden && resolved.state === 'active' && !isEmpty && curChanged;
+  if (allowAnimate) {
+    ytLrcSwapAltToggle = !ytLrcSwapAltToggle;
+    const cls = ytLrcSwapAltToggle ? 'yt-lrc-swap' : 'yt-lrc-swap-alt';
+    curEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
+    curEl.classList.add(cls);
+    if (nxtTxt && nxtChanged) {
+      nextEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
+      nextEl.classList.add(cls);
+    }
+  } else {
+    curEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
+    nextEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
+  }
+}
+
+function refreshYouTubePlayerLyrics(instant = true) {
+  updateYouTubePlayerLyricsDOM(null, { instant: !!instant });
+}
+
+function applyYouTubeLyricsStyleUI() {
+  const rawAlign = typeof window.ytLyricsAlign === 'string' ? window.ytLyricsAlign : 'center';
+  const align = (rawAlign === 'left' || rawAlign === 'right') ? rawAlign : 'center';
+  const justify = align === 'left' ? 'flex-start' : (align === 'right' ? 'flex-end' : 'center');
+
+  const rawOffset = Number(window.ytLyricsOffsetX);
+  const offsetX = isFinite(rawOffset) ? Math.max(-60, Math.min(60, Math.round(rawOffset / 2) * 2)) : 0;
+
+  const rawFz = Number(window.ytLyricsFontSize);
+  const fontSize = isFinite(rawFz) ? Math.max(12, Math.min(24, Math.round(rawFz))) : 16;
+
+  window.ytLyricsAlign = align;
+  window.ytLyricsOffsetX = offsetX;
+  window.ytLyricsFontSize = fontSize;
+
+  const docRoot = document.documentElement;
+  if (docRoot && docRoot.style) {
+    docRoot.style.setProperty('--yt-lrc-align', align);
+    docRoot.style.setProperty('--yt-lrc-justify', justify);
+    docRoot.style.setProperty('--yt-lrc-offset-x', offsetX + 'px');
+    docRoot.style.setProperty('--yt-lrc-font-size', fontSize + 'px');
+  }
+
+  if (typeof setSegmentedActive === 'function') {
+    setSegmentedActive('seg-yt-lrc-align', align);
+    setSegmentedActive('seg-yt-lrc-offset-presets', String(offsetX));
+    setSegmentedActive('seg-yt-lrc-fontsize-presets', String(fontSize));
+  }
+
+  const offSlider = document.getElementById('yt-lrc-offset-x-slider');
+  const offBadge = document.getElementById('yt-lrc-offset-x-badge');
+  if (offSlider && parseInt(offSlider.value, 10) !== offsetX) offSlider.value = String(offsetX);
+  const offLabel = (offsetX > 0 ? '+' : '') + offsetX + 'px';
+  if (offBadge && offBadge.innerText !== offLabel) offBadge.innerText = offLabel;
+
+  const fzSlider = document.getElementById('yt-lrc-fontsize-slider');
+  const fzBadge = document.getElementById('yt-lrc-fontsize-badge');
+  if (fzSlider && parseInt(fzSlider.value, 10) !== fontSize) fzSlider.value = String(fontSize);
+  const fzLabel = fontSize + 'px';
+  if (fzBadge && fzBadge.innerText !== fzLabel) fzBadge.innerText = fzLabel;
+
+  if (typeof updateYouTubeDockGeometry === 'function') {
+    updateYouTubeDockGeometry();
+  }
+}
+
+function setYouTubeLyricsAlign(align, skipPersist = false) {
+  const nextAlign = (align === 'left' || align === 'right') ? align : 'center';
+  const changed = window.ytLyricsAlign !== nextAlign;
+  window.ytLyricsAlign = nextAlign;
+  if (!skipPersist && typeof safeSetStorage === 'function') safeSetStorage('yms_yt_lrc_align', nextAlign);
+  applyYouTubeLyricsStyleUI();
+  if (!skipPersist && changed && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshSummaries === 'function') {
+    YMSSettings.refreshSummaries();
+  }
+  if (!skipPersist && changed && typeof vibrate === 'function') vibrate();
+}
+
+function setYouTubeLyricsOffsetX(val, skipPersist = false) {
+  const parsed = Number(val);
+  const clamped = isFinite(parsed) ? Math.max(-60, Math.min(60, Math.round(parsed / 2) * 2)) : 0;
+  const changed = window.ytLyricsOffsetX !== clamped;
+  window.ytLyricsOffsetX = clamped;
+  if (!skipPersist && typeof safeSetStorage === 'function') safeSetStorage('yms_yt_lrc_offset_x', String(clamped));
+  applyYouTubeLyricsStyleUI();
+  if (!skipPersist && changed && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshSummaries === 'function') {
+    YMSSettings.refreshSummaries();
+  }
+  if (!skipPersist && changed && typeof vibrate === 'function') vibrate();
+}
+
+function setYouTubeLyricsFontSize(val, skipPersist = false) {
+  const parsed = Number(val);
+  const clamped = isFinite(parsed) ? Math.max(12, Math.min(24, Math.round(parsed))) : 16;
+  const changed = window.ytLyricsFontSize !== clamped;
+  window.ytLyricsFontSize = clamped;
+  if (!skipPersist && typeof safeSetStorage === 'function') safeSetStorage('yms_yt_lrc_fontsize', String(clamped));
+  applyYouTubeLyricsStyleUI();
+  if (!skipPersist && changed && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshSummaries === 'function') {
+    YMSSettings.refreshSummaries();
+  }
+  if (!skipPersist && changed && typeof vibrate === 'function') vibrate();
 }
 
 async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
@@ -342,6 +650,7 @@ async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
   window.lrcData = [];
   window.ymsLyricsLoadState = 'loading';
   window.ymsLyricsOwnerToken = activeToken;
+  updateYouTubePlayerLyricsDOM({ state: 'loading', current: 'Đang tải lời bài hát...', next: '', isEmpty: true }, { instant: true });
   cachedLrcCards = [];
   cachedActiveWordSpans = [];
   lastActiveLrcIdx = -1;
@@ -676,10 +985,12 @@ function renderLyricsView(data, activeToken = getSafePlaybackToken()) {
     const msg = navigator.onLine ? 'Không tìm thấy lời cho bài hát này' : 'Ngoại tuyến — Chưa có lời được lưu sẵn';
     trackMain.innerHTML = `<div class="lrc-line-card lyric-line active" style="top:38%;transform:translate3d(0,-50%,0);opacity:1;"><div class="lrc-line">${msg}</div></div>`;
     setPeekLyricState(msg, '');
+    updateYouTubePlayerLyricsDOM({ state: 'empty', current: 'Chưa có lời bài hát', next: '', isEmpty: true }, { instant: true });
     return;
   }
 
   setPeekLyricState(data[0].text, data[1]?.text || '');
+  refreshYouTubePlayerLyrics(true);
 
   const allowWordMode = !!window.isWordSyncEnabled;
   const perf = getLyricsPerfConfig();
@@ -994,7 +1305,8 @@ function stepLyricsPhysicsFrame(rafNow) {
     lrcStack.lastTransitionFrameNow = 0;
     return;
   }
-  if (typeof document !== 'undefined' && document.hidden) {
+  cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
+  if ((typeof document !== 'undefined' && document.hidden) || (cachedLyricsTabEl && !cachedLyricsTabEl.classList.contains('active'))) {
     lyricsViewSyncDirty = true;
     lrcStack.lastAnimFrameMs = 0;
     lrcStack.lastTransitionFrameNow = 0;
@@ -1302,7 +1614,7 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
   const nextTargetTrackY = computeTargetTrackY(safeAnchor);
 
   const isSpotifyMode = isSafeLyricAnimEnabled();
-  const instant = !!opts.instant;
+  const instant = !!opts.instant || !!perf.reducedMotion;
   const prevIdx = typeof opts.prevIdx === 'number' ? opts.prevIdx : -1;
   const stepDelta = prevIdx >= 0 ? (safeAnchor - prevIdx) : 0;
   const isFastSeek = !instant && (prevIdx < 0 || Math.abs(stepDelta) > 1);
@@ -2060,6 +2372,7 @@ function resumeAutoScroll(instant = false, targetIdxOverride = null) {
         }
         setPeekLyricState(data[syncedIdx]?.text || '', nextPeekTxt);
       }
+      refreshYouTubePlayerLyrics(true);
     }
   }
 
@@ -2121,6 +2434,7 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
       }
       setPeekLyricState(data[aIdx]?.text || '', nextPeekTxt);
     }
+    updateYouTubePlayerLyricsDOM(null, { instant: !!instantScroll });
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
       const fpipState = typeof window.YMSFloatingPiP.getState === 'function' ? window.YMSFloatingPiP.getState() : null;
       const needsLivePipNotify = inSystemPip || document.hidden || !!(fpipState && fpipState.active);
@@ -2298,7 +2612,8 @@ function update120fpsLoop(now) {
       updateWaveformProgress(activeCurr / activeDur);
     }
   }
-  if (getSafeLrcData().length > 0 && (onLyrics || inSystemPip || (onPlayer && cachedPlayerTabEl?.classList.contains('layout-half-vinyl')))) {
+  const isYtBelowLyrics = onPlayer && !inSystemPip && document.body.classList.contains('source-youtube') && !cachedPlayerTabEl?.classList.contains('layout-half-vinyl');
+  if (getSafeLrcData().length > 0 && (onLyrics || inSystemPip || (onPlayer && cachedPlayerTabEl?.classList.contains('layout-half-vinyl')) || isYtBelowLyrics)) {
     syncLyricsRealTime(false, frameNow);
   }
 
@@ -2441,6 +2756,7 @@ function initLyricsEngine() {
   updateFontSizeDisplay();
   applyLyricAnimSpeedUI(getSafeLyricAnimSpeed());
   applySpotifyLyricStyleUI(isSafeLyricAnimEnabled());
+  applyYouTubeLyricsStyleUI();
   updateTranslationButtonsUI();
   updateWordSyncButtonsUI();
   const off = getSafeLrcOffset();
@@ -2448,6 +2764,19 @@ function initLyricsEngine() {
   if (offsetEl) {
     offsetEl.innerText = (off >= 0 ? '+' : '') + off.toFixed(1) + 's';
   }
+  if (!peekMarqueeResizeBound && typeof window !== 'undefined' && window.addEventListener) {
+    peekMarqueeResizeBound = true;
+    window.addEventListener('resize', () => {
+      if (peekMarqueeResizeRaf !== null) cancelAnimationFrame(peekMarqueeResizeRaf);
+      peekMarqueeResizeRaf = requestAnimationFrame(() => {
+        peekMarqueeResizeRaf = null;
+        refreshPeekLyricMarquee();
+        refreshYouTubePlayerLyrics(true);
+      });
+    });
+  }
+  refreshPeekLyricMarquee();
+  refreshYouTubePlayerLyrics(true);
   ensurePlaybackSyncLoop();
 }
 
@@ -2457,3 +2786,13 @@ window.onLyricsTabDeactivated = onLyricsTabDeactivated;
 window.toggleWordByWordSync = toggleWordByWordSync;
 window.setLyricAnimSpeed = setLyricAnimSpeed;
 window.applyLyricAnimSpeedUI = applyLyricAnimSpeedUI;
+window.setPeekLyricState = setPeekLyricState;
+window.setPeekLyricText = setPeekLyricText;
+window.refreshPeekLyricMarquee = refreshPeekLyricMarquee;
+window.refreshYouTubePlayerLyrics = refreshYouTubePlayerLyrics;
+window.applyYouTubeLyricsStyleUI = applyYouTubeLyricsStyleUI;
+window.setYouTubeLyricsAlign = setYouTubeLyricsAlign;
+window.setYouTubeLyricsOffsetX = setYouTubeLyricsOffsetX;
+window.setYouTubeLyricsFontSize = setYouTubeLyricsFontSize;
+window.syncLyricsRealTime = syncLyricsRealTime;
+window.resumeAutoScroll = resumeAutoScroll;

@@ -871,13 +871,27 @@
             lang: root.currentLang,
             themeMode: root.safeGetStorage('yms_theme_mode', 'dark'),
             playerLayout: root.playerLayout,
+            vinylCoverRotate: root.isVinylCoverRotateEnabled,
             coverSize: root.playerCoverSize,
             visualizerStyle: root.visualizerStyle,
+            bgMode: root.bgMode,
+            dynBgSpeed: root.dynBgSpeed,
+            dynBgVisibility: root.dynBgVisibility,
             blurIntensity: root.blurIntensity,
+            bgGradIntensity: root.bgGradIntensity,
+            bgGradColorMode: root.bgGradColorMode,
+            bgGradColor: root.bgGradColor,
+            bgGradForLists: root.bgGradForLists,
+            bgIntensity: root.bgIntensity,
+            bgSaturation: root.bgSaturation,
+            bgScope: root.bgScope,
             fontSize: root.currentFontSize,
             dynamicArt: root.isDynamicArtEnabled,
             lyricAnim: root.isLyricAnimEnabled,
             lyricAnimSpeed: root.lyricAnimSpeed,
+            ytLyricsAlign: root.ytLyricsAlign,
+            ytLyricsOffsetX: root.ytLyricsOffsetX,
+            ytLyricsFontSize: root.ytLyricsFontSize,
             autoTrans: root.isTranslationEnabled,
             wvMediaSession: root.wvMediaSessionEnabled,
             wvHeadsetPause: root.wvHeadsetPauseEnabled,
@@ -940,9 +954,29 @@
         if (s.lang) root.setLanguage(s.lang);
         if (s.themeMode && typeof root.setThemeMode === 'function') root.setThemeMode(s.themeMode);
         if (s.playerLayout) root.setPlayerLayout(s.playerLayout, true);
+        if (typeof s.vinylCoverRotate === 'boolean' && typeof root.setVinylCoverRotateEnabled === 'function') {
+          root.setVinylCoverRotateEnabled(s.vinylCoverRotate, false);
+        }
         if (typeof s.coverSize === 'number' && typeof root.setPlayerCoverSize === 'function') root.setPlayerCoverSize(s.coverSize);
         if (s.visualizerStyle && typeof root.setVisualizerStyle === 'function') root.setVisualizerStyle(s.visualizerStyle);
+        if (typeof s.bgMode === 'string' && typeof root.setBgMode === 'function') root.setBgMode(s.bgMode);
+        if (typeof s.dynBgSpeed === 'number' && isFinite(s.dynBgSpeed) && typeof root.setDynBgSpeed === 'function') root.setDynBgSpeed(s.dynBgSpeed);
+        if (typeof s.dynBgVisibility === 'number' && isFinite(s.dynBgVisibility) && typeof root.setDynBgVisibility === 'function') root.setDynBgVisibility(s.dynBgVisibility);
         if (typeof s.blurIntensity === 'number') root.setBlurIntensity(s.blurIntensity);
+        if (typeof s.bgGradIntensity === 'number' && typeof root.setBgGradientIntensity === 'function') root.setBgGradientIntensity(s.bgGradIntensity);
+        if (typeof s.bgGradColor === 'string' && typeof root.setBgGradientCustomColor === 'function' && s.bgGradColorMode === 'custom') {
+          root.setBgGradientCustomColor(s.bgGradColor);
+        } else if (typeof s.bgGradColorMode === 'string' && typeof root.setBgGradientColorMode === 'function') {
+          if (typeof s.bgGradColor === 'string') {
+            root.bgGradColor = s.bgGradColor;
+            root.safeSetStorage('yms_bg_grad_color', s.bgGradColor);
+          }
+          root.setBgGradientColorMode(s.bgGradColorMode);
+        }
+        if (typeof s.bgGradForLists === 'boolean' && typeof root.toggleBgGradForLists === 'function') root.toggleBgGradForLists(s.bgGradForLists);
+        if (typeof s.bgIntensity === 'number' && typeof root.setBgIntensity === 'function') root.setBgIntensity(s.bgIntensity);
+        if (typeof s.bgSaturation === 'number' && typeof root.setBgSaturation === 'function') root.setBgSaturation(s.bgSaturation);
+        if (typeof s.bgScope === 'string' && typeof root.setBgScope === 'function') root.setBgScope(s.bgScope);
         if (typeof s.fontSize === 'number' && !isNaN(s.fontSize)) {
           root.currentFontSize = Math.min(32, Math.max(14, Math.round(s.fontSize)));
           root.safeSetStorage('yms_lrc_fontsize', root.currentFontSize);
@@ -960,6 +994,15 @@
         }
         if (typeof s.lyricAnimSpeed === 'number' && isFinite(s.lyricAnimSpeed) && typeof root.setLyricAnimSpeed === 'function') {
           root.setLyricAnimSpeed(s.lyricAnimSpeed, false);
+        }
+        if (typeof s.ytLyricsAlign === 'string' && typeof root.setYouTubeLyricsAlign === 'function') {
+          root.setYouTubeLyricsAlign(s.ytLyricsAlign, false);
+        }
+        if (typeof s.ytLyricsOffsetX === 'number' && isFinite(s.ytLyricsOffsetX) && typeof root.setYouTubeLyricsOffsetX === 'function') {
+          root.setYouTubeLyricsOffsetX(s.ytLyricsOffsetX, false);
+        }
+        if (typeof s.ytLyricsFontSize === 'number' && isFinite(s.ytLyricsFontSize) && typeof root.setYouTubeLyricsFontSize === 'function') {
+          root.setYouTubeLyricsFontSize(s.ytLyricsFontSize, false);
         }
         if (typeof s.autoTrans === 'boolean' && typeof root.setAutoTranslate === 'function') {
           var cb3 = document.getElementById('toggle-auto-trans');

@@ -330,23 +330,250 @@ function getUiNavItems() {
   return _cachedNavItems;
 }
 
+const DYN_PALETTE_CACHE_MAX = 24;
+const _dynamicPaletteCache = new Map();
+let _dynBgActiveBuffer = 'a';
+let _lastDynStageSignature = '';
+let _dynBgCrossfadeRaf = 0;
+
+function clampByte(n) {
+  return Math.max(0, Math.min(255, Math.round(Number(n) || 0)));
+}
+
+function rgbToHsl(r, g, b) {
+  const rn = r / 255, gn = g / 255, bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const d = max - min;
+  let h = 0;
+  const l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (d !== 0) {
+    if (max === rn) h = ((gn - bn) / d) % 6;
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h /= 6;
+    if (h < 0) h += 1;
+  }
+  return [h, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  const hue2rgb = (p, q, t) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  if (s <= 0) {
+    const v = clampByte(l * 255);
+    return [v, v, v];
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    clampByte(hue2rgb(p, q, h + 1 / 3) * 255),
+    clampByte(hue2rgb(p, q, h) * 255),
+    clampByte(hue2rgb(p, q, h - 1 / 3) * 255)
+  ];
+}
+
+function relativeLuminance(r, g, b) {
+  const lin = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function wcagContrastRatio(lumA, lumB) {
+  const hi = Math.max(lumA, lumB);
+  const lo = Math.min(lumA, lumB);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function calibrateDarkModeAccent(r, g, b) {
+  let [h, s, l] = rgbToHsl(r, g, b);
+  if (s < 0.14) {
+    // Low-saturation cover: tint softly toward refined lavender-neutral so UI stays cohesive
+    h = 0.73;
+    s = 0.24;
+  } else if (s > 0.70) {
+    // Gently desaturate harsh neon colors so accents stay harmonious and comfortable
+    s = Math.min(0.74, 0.70 + (s - 0.70) * 0.14);
+  }
+  l = Math.max(0.54, Math.min(0.76, l));
+
+  // Target >= 5.5:1 WCAG contrast on dark surface (#191624 -> luminance ~0.0115) while avoiding blinding white (> 0.68 lum)
+  const DARK_SURFACE_LUM = 0.0115;
+  let rgb = hslToRgb(h, s, l);
+  let lum = relativeLuminance(rgb[0], rgb[1], rgb[2]);
+  for (let i = 0; i < 12; i++) {
+    const ratio = wcagContrastRatio(lum, DARK_SURFACE_LUM);
+    if (ratio < 5.5 && l < 0.84) {
+      l = Math.min(0.84, l + 0.03);
+    } else if (lum > 0.68 && l > 0.44) {
+      l = Math.max(0.44, l - 0.03);
+    } else {
+      break;
+    }
+    rgb = hslToRgb(h, s, l);
+    lum = relativeLuminance(rgb[0], rgb[1], rgb[2]);
+  }
+  const onPrimary = lum >= 0.24 ? '#14111d' : '#ffffff';
+  return { rgb, onPrimary, lum };
+}
+
+function calibrateOrbColor(r, g, b, roleIdx = 0) {
+  let [h, s, l] = rgbToHsl(r, g, b);
+  if (s < 0.08) {
+    // Monochrome cover -> nuanced atmospheric slate-violet / cool twilight depth
+    h = (0.72 + roleIdx * 0.06) % 1;
+    s = 0.22 + roleIdx * 0.04;
+  } else if (s > 0.78) {
+    s = 0.78;
+  }
+  // Keep orbs rich & atmospheric: lift near-black and tame bright white glare
+  const targetMinL = 0.20 + (roleIdx % 2) * 0.04;
+  const targetMaxL = 0.44 - (roleIdx % 2) * 0.03;
+  l = Math.max(targetMinL, Math.min(targetMaxL, l < 0.22 ? l * 0.5 + 0.14 : (l > 0.58 ? 0.38 + (l - 0.58) * 0.14 : l)));
+  return hslToRgb(h, s, l);
+}
+
+function updateDynamicBgStage(orbs, immediate = false) {
+  if (typeof document === 'undefined') return;
+  const safeOrbs = Array.isArray(orbs) && orbs.length >= 4
+    ? orbs.slice(0, 4)
+    : [[112, 78, 178], [76, 108, 176], [148, 86, 152], [68, 84, 148]];
+  const signature = safeOrbs.map(c => c.join(',')).join('|');
+
+  const docRoot = document.documentElement;
+  if (docRoot && docRoot.style) {
+    for (let i = 0; i < 4; i++) {
+      docRoot.style.setProperty(`--dyn-bg-c${i + 1}`, safeOrbs[i].join(', '));
+    }
+  }
+
+  const stage = document.getElementById('dyn-bg-stage');
+  if (!stage) return;
+  const layerA = stage.querySelector('.dyn-bg-layer-a');
+  const layerB = stage.querySelector('.dyn-bg-layer-b');
+  if (!layerA || !layerB) return;
+
+  if (signature === _lastDynStageSignature) return;
+  _lastDynStageSignature = signature;
+
+  const applyColorsToLayer = (layer) => {
+    for (let i = 0; i < 4; i++) {
+      layer.style.setProperty(`--dyn-c${i + 1}`, safeOrbs[i].join(', '));
+    }
+  };
+
+  if (immediate || typeof requestAnimationFrame !== 'function') {
+    const activeLayer = _dynBgActiveBuffer === 'a' ? layerA : layerB;
+    const idleLayer = _dynBgActiveBuffer === 'a' ? layerB : layerA;
+    applyColorsToLayer(activeLayer);
+    activeLayer.classList.add('is-active');
+    idleLayer.classList.remove('is-active');
+    return;
+  }
+
+  const nextBuf = _dynBgActiveBuffer === 'a' ? 'b' : 'a';
+  const incomingLayer = nextBuf === 'a' ? layerA : layerB;
+  const outgoingLayer = nextBuf === 'a' ? layerB : layerA;
+
+  applyColorsToLayer(incomingLayer);
+  if (_dynBgCrossfadeRaf) cancelAnimationFrame(_dynBgCrossfadeRaf);
+  _dynBgCrossfadeRaf = requestAnimationFrame(() => {
+    _dynBgCrossfadeRaf = 0;
+    incomingLayer.classList.add('is-active');
+    outgoingLayer.classList.remove('is-active');
+    _dynBgActiveBuffer = nextBuf;
+    if (typeof syncDynamicBgMotion === 'function') syncDynamicBgMotion();
+  });
+}
+
+function deriveFallbackPaletteFromKey(keyStr) {
+  let hash = 2166136261;
+  const s = String(keyStr || 'yms-default');
+  for (let i = 0; i < s.length; i++) {
+    hash ^= s.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const h1 = ((hash >>> 0) % 360) / 360;
+  const h2 = (h1 + 0.14) % 1;
+  const h3 = (h1 + 0.86) % 1;
+  const h4 = (h1 + 0.42) % 1;
+  const p = hslToRgb(h1, 0.54, 0.64);
+  const sec = hslToRgb(h2, 0.48, 0.56);
+  const orbs = [
+    calibrateOrbColor(...hslToRgb(h1, 0.62, 0.34), 0),
+    calibrateOrbColor(...hslToRgb(h2, 0.56, 0.30), 1),
+    calibrateOrbColor(...hslToRgb(h3, 0.54, 0.28), 2),
+    calibrateOrbColor(...hslToRgb(h4, 0.48, 0.26), 3)
+  ];
+  return { primary: p, secondary: sec, orbs };
+}
+
 function applyCachedDynamicPalette(pal) {
   if (!pal) return;
+  lastDynamicThemePalette = pal;
   const [r, g, b] = pal.primary;
   const [secR, secG, secB] = pal.secondary;
+  const isAmoled = document.body.classList.contains('theme-amoled');
+  const isLight = document.body.classList.contains('theme-light');
+  const isStandardDark = !isAmoled && !isLight;
+
+  const calibrated = isStandardDark ? calibrateDarkModeAccent(r, g, b) : null;
+  const uiRgb = calibrated ? calibrated.rgb : [r, g, b];
+
   if (window.artworkPalette) {
-    window.artworkPalette.primary = [r, g, b];
+    window.artworkPalette.primary = uiRgb;
     window.artworkPalette.secondary = [secR, secG, secB];
   }
-  if (!isDynamicArtEnabled || document.body.classList.contains('theme-light')) return;
+
   const root = document.documentElement;
-  root.style.setProperty('--primary', `rgb(${r}, ${g}, ${b})`);
-  root.style.setProperty('--primary-rgb', `${r}, ${g}, ${b}`);
+  if (root && root.style) {
+    root.style.setProperty('--cover-primary-rgb', `${r}, ${g}, ${b}`);
+    root.style.setProperty('--cover-secondary-rgb', `${secR}, ${secG}, ${secB}`);
+
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+    const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
+    const lumWeight = 1 - Math.abs(lum - 0.52) * 0.45;
+    const glowIntensity = Math.max(0.78, Math.min(1.14, 0.80 + sat * 0.26 + lumWeight * 0.08));
+    root.style.setProperty('--vinyl-glow-intensity', glowIntensity.toFixed(3));
+  }
+
+  if (isDynamicArtEnabled && isStandardDark) {
+    root.style.setProperty('--primary', `rgb(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]})`);
+    root.style.setProperty('--primary-rgb', `${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}`);
+    root.style.setProperty('--on-primary', calibrated.onPrimary);
+    root.style.setProperty('--primary-container', `rgba(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}, 0.24)`);
+  }
+
+  const orbColors = Array.isArray(pal.orbs) && pal.orbs.length >= 4
+    ? pal.orbs
+    : [
+        calibrateOrbColor(r, g, b, 0),
+        calibrateOrbColor(secR, secG, secB, 1),
+        calibrateOrbColor(Math.round((r + secR) * 0.5), Math.round((g + secG) * 0.5), Math.round((b + secB) * 0.5), 2),
+        calibrateOrbColor(Math.round(r * 0.7 + 28), Math.round(g * 0.7 + 24), Math.round(b * 0.75 + 42), 3)
+      ];
+  updateDynamicBgStage(orbColors);
+
   if (!_cachedAppContainerEl || !_cachedAppContainerEl.isConnected) {
     _cachedAppContainerEl = document.querySelector('.app-container');
   }
-  if (_cachedAppContainerEl) {
-    _cachedAppContainerEl.style.background = `radial-gradient(circle at 50% 20%, rgba(${r}, ${g}, ${b}, 0.36) 0%, var(--bg) 90%)`;
+  if (_cachedAppContainerEl && _cachedAppContainerEl.style.background) {
+    _cachedAppContainerEl.style.background = '';
+  }
+  if (typeof applyBackgroundSettingsToDOM === 'function') {
+    applyBackgroundSettingsToDOM();
   }
 }
 
@@ -393,7 +620,12 @@ function setTab(name, el, opts = {}) {
   const isPlayer = (name === 'player');
   document.body.classList.toggle('on-player-tab', isPlayer);
   document.body.classList.toggle('on-lyrics-tab', name === 'lyrics');
+  document.body.classList.toggle('on-folders-tab', name === 'folders');
   document.body.classList.toggle('on-youtube-tab', name === 'youtube');
+  document.body.classList.toggle('on-settings-tab', name === 'settings');
+  if (typeof applyBackgroundSettingsToDOM === 'function') {
+    applyBackgroundSettingsToDOM();
+  }
   if (isPlayer) {
     if (typeof updateYouTubeDockGeometry === 'function') {
       updateYouTubeDockGeometry();
@@ -404,6 +636,13 @@ function setTab(name, el, opts = {}) {
     }
   } else {
     if (typeof stopVisualizerLoop === 'function') stopVisualizerLoop(true);
+  }
+
+  if (typeof YMSVinylRotation !== 'undefined' && typeof YMSVinylRotation.sync === 'function') {
+    YMSVinylRotation.sync();
+  }
+  if (typeof refreshPeekLyricMarquee === 'function') {
+    refreshPeekLyricMarquee();
   }
 
   if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility(name);
@@ -421,6 +660,13 @@ function setTab(name, el, opts = {}) {
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
   } else if (isPlayer) {
     if (typeof syncActiveWaveformProgress === 'function') syncActiveWaveformProgress();
+    if (Array.isArray(window.lrcData) && window.lrcData.length > 0 && typeof syncLyricsRealTime === 'function') {
+      syncLyricsRealTime(true);
+    }
+    if (typeof refreshYouTubePlayerLyrics === 'function') refreshYouTubePlayerLyrics(true);
+    if (typeof requestAnimationFrame === 'function' && typeof refreshPeekLyricMarquee === 'function') {
+      requestAnimationFrame(() => refreshPeekLyricMarquee());
+    }
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
   } else if (name === 'folders' && window._libNeedsPlayingHighlightSync && typeof updateLibraryNowPlayingState === 'function') {
     window._libNeedsPlayingHighlightSync = false;
@@ -453,20 +699,176 @@ function updateMiniPlayerVisibility() {
 let _dynamicThemeCanvas = null;
 let _dynamicThemeCtx = null;
 
+function extractFourOrbsFromPixels(data) {
+  const buckets = new Map();
+  let sumR = 0, sumG = 0, sumB = 0, totalCount = 0;
+  let bestSatR = 0, bestSatG = 0, bestSatB = 0, maxSat = -1;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a < 32) continue;
+    const pr = data[i], pg = data[i + 1], pb = data[i + 2];
+    const br = (pr * 299 + pg * 587 + pb * 114) / 1000;
+    const maxC = Math.max(pr, pg, pb);
+    const minC = Math.min(pr, pg, pb);
+    const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+
+    if (br > 16 && br < 242) {
+      sumR += pr; sumG += pg; sumB += pb; totalCount++;
+      if (sat > maxSat) {
+        maxSat = sat;
+        bestSatR = pr; bestSatG = pg; bestSatB = pb;
+      }
+    }
+
+    // 4-bit quantized color clustering for fast 4-color dominant palette extraction
+    const qr = pr >> 4, qg = pg >> 4, qb = pb >> 4;
+    const bKey = (qr << 8) | (qg << 4) | qb;
+    let entry = buckets.get(bKey);
+    if (!entry) {
+      entry = { r: 0, g: 0, b: 0, n: 0, scoreSum: 0 };
+      buckets.set(bKey, entry);
+    }
+    const midLumWeight = 1 - Math.abs(br / 255 - 0.48) * 0.72;
+    const pixelWeight = (0.35 + sat * 1.45) * Math.max(0.25, midLumWeight);
+    entry.r += pr;
+    entry.g += pg;
+    entry.b += pb;
+    entry.n += 1;
+    entry.scoreSum += pixelWeight;
+  }
+
+  let r = 185, g = 158, b = 248;
+  if (totalCount > 0) {
+    r = Math.round(sumR / totalCount);
+    g = Math.round(sumG / totalCount);
+    b = Math.round(sumB / totalCount);
+    if (maxSat > 0.22) {
+      r = Math.round(r * 0.55 + bestSatR * 0.45);
+      g = Math.round(g * 0.55 + bestSatG * 0.45);
+      b = Math.round(b * 0.55 + bestSatB * 0.45);
+    }
+  }
+
+  const ranked = Array.from(buckets.values())
+    .map((entry) => ({
+      rgb: [Math.round(entry.r / entry.n), Math.round(entry.g / entry.n), Math.round(entry.b / entry.n)],
+      weight: entry.scoreSum
+    }))
+    .sort((a, bItem) => bItem.weight - a.weight);
+
+  const selectedRaw = [];
+  const colorDist = (c1, c2) => {
+    const dr = c1[0] - c2[0], dg = c1[1] - c2[1], db = c1[2] - c2[2];
+    return Math.sqrt(dr * dr * 0.30 + dg * dg * 0.59 + db * db * 0.11);
+  };
+
+  for (const minDist of [54, 34, 18]) {
+    for (let i = 0; i < ranked.length && selectedRaw.length < 4; i++) {
+      const candidate = ranked[i].rgb;
+      const farEnough = selectedRaw.every(existing => colorDist(existing, candidate) >= minDist);
+      if (farEnough) selectedRaw.push(candidate);
+    }
+    if (selectedRaw.length >= 4) break;
+  }
+
+  if (!selectedRaw.length) selectedRaw.push([r, g, b]);
+  while (selectedRaw.length < 4) {
+    const base = selectedRaw[selectedRaw.length - 1];
+    const [bh, bs, bl] = rgbToHsl(base[0], base[1], base[2]);
+    const shiftHue = (bh + 0.11 * selectedRaw.length) % 1;
+    const shiftSat = Math.max(0.24, Math.min(0.72, bs + 0.08));
+    const shiftLum = Math.max(0.24, Math.min(0.42, bl + (selectedRaw.length % 2 === 0 ? 0.07 : -0.06)));
+    selectedRaw.push(hslToRgb(shiftHue, shiftSat, shiftLum));
+  }
+
+  const orbs = selectedRaw.slice(0, 4).map((rgb, idx) => calibrateOrbColor(rgb[0], rgb[1], rgb[2], idx));
+
+  // Choose secondary color farthest from primary
+  let sec = selectedRaw[1] || [r, g, b];
+  let bestSecDist = -1;
+  for (let i = 0; i < selectedRaw.length; i++) {
+    const c = selectedRaw[i];
+    const d = colorDist(c, [r, g, b]);
+    if (d > bestSecDist) {
+      bestSecDist = d;
+      sec = c;
+    }
+  }
+  if (bestSecDist < 36) {
+    sec = [
+      Math.min(255, Math.round(r * 0.72 + 55)),
+      Math.min(255, Math.round(g * 0.85 + 45)),
+      Math.min(255, Math.round(b * 1.15 + 35))
+    ];
+  }
+
+  return {
+    primary: [r, g, b],
+    secondary: sec,
+    orbs
+  };
+}
+
+function compactPaletteCacheKey(imgSrc) {
+  const s = String(imgSrc || '');
+  if (s.length <= 200) return s;
+  let hash = 2166136261;
+  const step = Math.max(1, Math.floor(s.length / 96));
+  for (let i = 0; i < s.length; i += step) {
+    hash ^= s.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `p:${(hash >>> 0).toString(36)}:${s.length}`;
+}
+
+function setPaletteCacheEntry(key, palette) {
+  if (!key || !palette) return;
+  if (_dynamicPaletteCache.has(key)) {
+    _dynamicPaletteCache.delete(key);
+  } else if (_dynamicPaletteCache.size >= DYN_PALETTE_CACHE_MAX) {
+    const oldestKey = _dynamicPaletteCache.keys().next().value;
+    if (oldestKey !== undefined) _dynamicPaletteCache.delete(oldestKey);
+  }
+  _dynamicPaletteCache.set(key, palette);
+}
+
 function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   if (!imgEl || !imgEl.src) return;
   const imgSrc = imgEl.src;
-  if (imgSrc === lastDynamicThemeSrc && lastDynamicThemePalette) {
+  const cacheKey = compactPaletteCacheKey(imgSrc);
+  if (cacheKey === lastDynamicThemeSrc && lastDynamicThemePalette) {
     applyCachedDynamicPalette(lastDynamicThemePalette);
     return;
   }
+  if (_dynamicPaletteCache.has(cacheKey)) {
+    const cachedPal = _dynamicPaletteCache.get(cacheKey);
+    setPaletteCacheEntry(cacheKey, cachedPal);
+    lastDynamicThemeSrc = cacheKey;
+    lastDynamicThemePalette = cachedPal;
+    applyCachedDynamicPalette(cachedPal);
+    return;
+  }
+
   const activeToken = targetToken;
   const img = new Image();
   if (/^https?:\/\//i.test(imgSrc)) {
     img.crossOrigin = 'anonymous';
   }
-  img.src = imgSrc;
+  const applyFallback = () => {
+    img.onload = null;
+    img.onerror = null;
+    if (activeToken !== playbackToken) return;
+    const fb = deriveFallbackPaletteFromKey(cacheKey);
+    setPaletteCacheEntry(cacheKey, fb);
+    lastDynamicThemeSrc = cacheKey;
+    lastDynamicThemePalette = fb;
+    applyCachedDynamicPalette(fb);
+  };
+  img.onerror = applyFallback;
   img.onload = () => {
+    img.onload = null;
+    img.onerror = null;
     if (activeToken !== playbackToken) return;
     try {
       if (!_dynamicThemeCanvas) {
@@ -480,64 +882,16 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
       ctx.clearRect(0, 0, 24, 24);
       ctx.drawImage(img, 0, 0, 24, 24);
       const data = ctx.getImageData(0, 0, 24, 24).data;
-      let r = 0, g = 0, b = 0, count = 0;
-      let bestSatR = 0, bestSatG = 0, bestSatB = 0, maxSat = -1;
-      let secR = 0, secG = 0, secB = 0, secScoreMax = -1;
-
-      for (let i = 0; i < data.length; i += 4) {
-        const pr = data[i], pg = data[i + 1], pb = data[i + 2];
-        const br = (pr * 299 + pg * 587 + pb * 114) / 1000;
-        if (br > 22 && br < 238) {
-          r += pr; g += pg; b += pb; count++;
-          const maxC = Math.max(pr, pg, pb);
-          const minC = Math.min(pr, pg, pb);
-          const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
-          if (sat > maxSat) {
-            maxSat = sat;
-            bestSatR = pr; bestSatG = pg; bestSatB = pb;
-          }
-        }
-      }
-
-      if (!count) {
-        r = 185; g = 158; b = 248; count = 1;
-      } else {
-        r = Math.round(r / count);
-        g = Math.round(g / count);
-        b = Math.round(b / count);
-        if (maxSat > 0.22) {
-          r = Math.round(r * 0.55 + bestSatR * 0.45);
-          g = Math.round(g * 0.55 + bestSatG * 0.45);
-          b = Math.round(b * 0.55 + bestSatB * 0.45);
-        }
-      }
-
-      for (let i = 0; i < data.length; i += 8) {
-        const pr = data[i], pg = data[i + 1], pb = data[i + 2];
-        const br = (pr * 299 + pg * 587 + pb * 114) / 1000;
-        if (br > 28 && br < 236) {
-          const dist = Math.abs(pr - r) + Math.abs(pg - g) + Math.abs(pb - b);
-          const maxC = Math.max(pr, pg, pb), minC = Math.min(pr, pg, pb);
-          const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
-          const score = dist * (0.4 + sat);
-          if (score > secScoreMax) {
-            secScoreMax = score;
-            secR = pr; secG = pg; secB = pb;
-          }
-        }
-      }
-      if (secScoreMax < 60) {
-        secR = Math.min(255, Math.round(r * 0.72 + 55));
-        secG = Math.min(255, Math.round(g * 0.85 + 45));
-        secB = Math.min(255, Math.round(b * 1.15 + 35));
-      }
-
-      const extracted = { primary: [r, g, b], secondary: [secR, secG, secB] };
-      lastDynamicThemeSrc = imgSrc;
+      const extracted = extractFourOrbsFromPixels(data);
+      setPaletteCacheEntry(cacheKey, extracted);
+      lastDynamicThemeSrc = cacheKey;
       lastDynamicThemePalette = extracted;
       applyCachedDynamicPalette(extracted);
-    } catch (e) {}
+    } catch (e) {
+      applyFallback();
+    }
   };
+  img.src = imgSrc;
 }
 
 function openBottomSheet(songIdx, e) {
@@ -1108,6 +1462,7 @@ window.onNativeMediaCommand = function(cmd) {
 window.onWebViewPause = function() {
   if (typeof stopVisualizerLoop === 'function') stopVisualizerLoop(true);
   if (typeof stopPlaybackSyncLoop === 'function') stopPlaybackSyncLoop();
+  if (typeof YMSVinylRotation !== 'undefined' && typeof YMSVinylRotation.sync === 'function') YMSVinylRotation.sync();
 };
 
 window.onWebViewResume = function() {
@@ -1116,6 +1471,8 @@ window.onWebViewResume = function() {
   if (typeof shouldRunVisualizer === 'function' && shouldRunVisualizer() && typeof startVisualizerLoop === 'function') {
     startVisualizerLoop();
   }
+  if (typeof YMSVinylRotation !== 'undefined' && typeof YMSVinylRotation.sync === 'function') YMSVinylRotation.sync();
+  if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee();
   if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
   if (wvWakeLockEnabled && isAppPlayingNow()) {
     updateWakeLockForPlayback(true);
@@ -1547,6 +1904,7 @@ const YMS_DELEGATED_ACTIONS = {
   setThemeMode: (_el, param) => { if (typeof setThemeMode === 'function') setThemeMode(param); },
   toggleDynamicArt: (el) => { if (typeof toggleDynamicArt === 'function') toggleDynamicArt(!!el.checked); },
   setPlayerLayout: (_el, param) => { if (typeof setPlayerLayout === 'function') setPlayerLayout(param); },
+  toggleVinylCoverRotate: (el) => { if (typeof toggleVinylCoverRotate === 'function') toggleVinylCoverRotate(!!el.checked); },
   setPlayerCoverSize: (el, param) => {
     if (typeof setPlayerCoverSize === 'function') {
       setPlayerCoverSize(param !== undefined && param !== '' ? Number(param) : el.value);
@@ -1556,6 +1914,54 @@ const YMS_DELEGATED_ACTIONS = {
     if (typeof setBlurIntensity === 'function') {
       setBlurIntensity(param !== undefined && param !== '' ? Number(param) : el.value);
     }
+  },
+  setBgGradientIntensity: (el, param) => {
+    if (typeof setBgGradientIntensity === 'function') {
+      setBgGradientIntensity(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setBgGradientColorMode: (_el, param) => {
+    if (typeof setBgGradientColorMode === 'function') setBgGradientColorMode(param);
+  },
+  setBgGradientCustomColor: (el, param) => {
+    if (typeof setBgGradientCustomColor === 'function') {
+      setBgGradientCustomColor(param !== undefined && param !== '' ? param : el.value);
+    }
+  },
+  toggleBgGradForLists: (el) => {
+    if (typeof toggleBgGradForLists === 'function') toggleBgGradForLists(!!el.checked);
+  },
+  setBgIntensity: (el, param) => {
+    if (typeof setBgIntensity === 'function') {
+      setBgIntensity(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setBgSaturation: (el, param) => {
+    if (typeof setBgSaturation === 'function') {
+      setBgSaturation(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setBgMode: (_el, param) => {
+    if (typeof setBgMode === 'function') setBgMode(param);
+  },
+  toggleDynamicBg: (el) => {
+    if (typeof toggleDynamicBg === 'function') toggleDynamicBg(!!el.checked);
+  },
+  setDynBgSpeed: (el, param) => {
+    if (typeof setDynBgSpeed === 'function') {
+      setDynBgSpeed(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setDynBgVisibility: (el, param) => {
+    if (typeof setDynBgVisibility === 'function') {
+      setDynBgVisibility(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setBgScope: (_el, param) => {
+    if (typeof setBgScope === 'function') setBgScope(param);
+  },
+  restoreBackgroundDefaults: () => {
+    if (typeof restoreBackgroundDefaults === 'function') restoreBackgroundDefaults(false);
   },
   setVisualizerStyle: (_el, param) => { if (typeof setVisualizerStyle === 'function') setVisualizerStyle(param); },
   setEqEnabled: (el) => { if (typeof setEqEnabled === 'function') setEqEnabled(!!el.checked); },
@@ -1570,6 +1976,17 @@ const YMS_DELEGATED_ACTIONS = {
   toggleWordByWordSync: (el) => { if (typeof toggleWordByWordSync === 'function') toggleWordByWordSync(!!el.checked); },
   setAutoTranslate: (el) => { if (typeof setAutoTranslate === 'function') setAutoTranslate(!!el.checked); },
   settingsOpenFontSizeSheet: () => { if (typeof YMSSettings !== 'undefined' && YMSSettings.openFontSizeSheet) YMSSettings.openFontSizeSheet(); },
+  setYouTubeLyricsAlign: (_el, param) => { if (typeof setYouTubeLyricsAlign === 'function') setYouTubeLyricsAlign(param); },
+  setYouTubeLyricsOffsetX: (el, param) => {
+    if (typeof setYouTubeLyricsOffsetX === 'function') {
+      setYouTubeLyricsOffsetX(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setYouTubeLyricsFontSize: (el, param) => {
+    if (typeof setYouTubeLyricsFontSize === 'function') {
+      setYouTubeLyricsFontSize(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
   fpipUpdateSetting: (el, param) => {
     if (window.YMSFloatingPiP && typeof window.YMSFloatingPiP.updateSetting === 'function') {
       window.YMSFloatingPiP.updateSetting(param, !!el.checked);
@@ -1824,6 +2241,19 @@ window.setTab = setTab;
 window.expandToFullPlayer = expandToFullPlayer;
 window.updateMiniPlayerVisibility = updateMiniPlayerVisibility;
 window.applyDynamicTheme = applyDynamicTheme;
+window.reapplyDynamicThemeForCurrentMode = () => {
+  if (lastDynamicThemePalette) applyCachedDynamicPalette(lastDynamicThemePalette);
+  else updateDynamicBgStage(deriveFallbackPaletteFromKey('yms-default').orbs, true);
+};
+window.YMSColorCalibration = {
+  rgbToHsl,
+  hslToRgb,
+  relativeLuminance,
+  wcagContrastRatio,
+  calibrateDarkModeAccent,
+  calibrateOrbColor,
+  extractFourOrbsFromPixels
+};
 window.openBottomSheet = openBottomSheet;
 window.closeAllOverlays = closeAllOverlays;
 window.sheetPlayNext = sheetPlayNext;
