@@ -810,6 +810,18 @@ function extractFourOrbsFromPixels(data) {
   };
 }
 
+function compactPaletteCacheKey(imgSrc) {
+  const s = String(imgSrc || '');
+  if (s.length <= 200) return s;
+  let hash = 2166136261;
+  const step = Math.max(1, Math.floor(s.length / 96));
+  for (let i = 0; i < s.length; i += step) {
+    hash ^= s.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `p:${(hash >>> 0).toString(36)}:${s.length}`;
+}
+
 function setPaletteCacheEntry(key, palette) {
   if (!key || !palette) return;
   if (_dynamicPaletteCache.has(key)) {
@@ -824,14 +836,15 @@ function setPaletteCacheEntry(key, palette) {
 function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   if (!imgEl || !imgEl.src) return;
   const imgSrc = imgEl.src;
-  if (imgSrc === lastDynamicThemeSrc && lastDynamicThemePalette) {
+  const cacheKey = compactPaletteCacheKey(imgSrc);
+  if (cacheKey === lastDynamicThemeSrc && lastDynamicThemePalette) {
     applyCachedDynamicPalette(lastDynamicThemePalette);
     return;
   }
-  if (_dynamicPaletteCache.has(imgSrc)) {
-    const cachedPal = _dynamicPaletteCache.get(imgSrc);
-    setPaletteCacheEntry(imgSrc, cachedPal);
-    lastDynamicThemeSrc = imgSrc;
+  if (_dynamicPaletteCache.has(cacheKey)) {
+    const cachedPal = _dynamicPaletteCache.get(cacheKey);
+    setPaletteCacheEntry(cacheKey, cachedPal);
+    lastDynamicThemeSrc = cacheKey;
     lastDynamicThemePalette = cachedPal;
     applyCachedDynamicPalette(cachedPal);
     return;
@@ -843,15 +856,19 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
     img.crossOrigin = 'anonymous';
   }
   const applyFallback = () => {
+    img.onload = null;
+    img.onerror = null;
     if (activeToken !== playbackToken) return;
-    const fb = deriveFallbackPaletteFromKey(imgSrc);
-    setPaletteCacheEntry(imgSrc, fb);
-    lastDynamicThemeSrc = imgSrc;
+    const fb = deriveFallbackPaletteFromKey(cacheKey);
+    setPaletteCacheEntry(cacheKey, fb);
+    lastDynamicThemeSrc = cacheKey;
     lastDynamicThemePalette = fb;
     applyCachedDynamicPalette(fb);
   };
   img.onerror = applyFallback;
   img.onload = () => {
+    img.onload = null;
+    img.onerror = null;
     if (activeToken !== playbackToken) return;
     try {
       if (!_dynamicThemeCanvas) {
@@ -866,8 +883,8 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
       ctx.drawImage(img, 0, 0, 24, 24);
       const data = ctx.getImageData(0, 0, 24, 24).data;
       const extracted = extractFourOrbsFromPixels(data);
-      setPaletteCacheEntry(imgSrc, extracted);
-      lastDynamicThemeSrc = imgSrc;
+      setPaletteCacheEntry(cacheKey, extracted);
+      lastDynamicThemeSrc = cacheKey;
       lastDynamicThemePalette = extracted;
       applyCachedDynamicPalette(extracted);
     } catch (e) {
@@ -1914,6 +1931,9 @@ const YMS_DELEGATED_ACTIONS = {
   toggleBgGradForLists: (el) => {
     if (typeof toggleBgGradForLists === 'function') toggleBgGradForLists(!!el.checked);
   },
+  toggleAmoledGradient: (el) => {
+    if (typeof toggleAmoledGradient === 'function') toggleAmoledGradient(!!el.checked);
+  },
   setBgIntensity: (el, param) => {
     if (typeof setBgIntensity === 'function') {
       setBgIntensity(param !== undefined && param !== '' ? Number(param) : el.value);
@@ -1963,6 +1983,11 @@ const YMS_DELEGATED_ACTIONS = {
   setYouTubeLyricsOffsetX: (el, param) => {
     if (typeof setYouTubeLyricsOffsetX === 'function') {
       setYouTubeLyricsOffsetX(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  setYouTubeLyricsOffsetY: (el, param) => {
+    if (typeof setYouTubeLyricsOffsetY === 'function') {
+      setYouTubeLyricsOffsetY(param !== undefined && param !== '' ? Number(param) : el.value);
     }
   },
   setYouTubeLyricsFontSize: (el, param) => {

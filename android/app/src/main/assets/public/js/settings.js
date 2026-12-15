@@ -56,6 +56,9 @@ function setThemeMode(mode) {
 
   if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-theme-mode', targetMode);
   safeSetStorage('yms_theme_mode', targetMode);
+  if (prevAmoled && !wantAmoled && typeof window._lastRawBackdropCover === 'string' && window._lastRawBackdropCover && typeof setBackdropCover === 'function') {
+    setBackdropCover(window._lastRawBackdropCover);
+  }
   if (typeof applyBackgroundSettingsToDOM === 'function') applyBackgroundSettingsToDOM();
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
@@ -279,6 +282,7 @@ var YMSSettings = (() => {
     { id: 'bg-gradient', group: 'appearance', rowId: 'set-row-bg-gradient', vi: 'Background Gradient (Cường độ)', en: 'Background Gradient', keywords: 'background gradient nen mau none max cuong do' },
     { id: 'bg-grad-color', group: 'appearance', rowId: 'set-row-bg-grad-color', vi: 'Background Gradient Color (Màu nền)', en: 'Background Gradient Color', keywords: 'background gradient color mau nen tuy chinh hex' },
     { id: 'bg-grad-lists', group: 'appearance', rowId: 'set-row-bg-grad-lists', vi: 'Background Gradient For Lists', en: 'Background Gradient For Lists', toggleId: 'toggle-bg-grad-lists', keywords: 'background gradient lists danh sach thu vien' },
+    { id: 'amoled-gradient', group: 'appearance', rowId: 'set-row-amoled-gradient', vi: 'Dùng nền Gradient & Dynamic Art trong AMOLED', en: 'Gradient & Dynamic Art in AMOLED', toggleId: 'toggle-amoled-gradient', keywords: 'amoled gradient dynamic art nen mau den oled background' },
     { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Background Blur (Độ mờ nền)', en: 'Background Blur', keywords: 'blur mo nen background cuong do hieu ung' },
     { id: 'bg-intensity', group: 'appearance', rowId: 'set-row-bg-intensity', vi: 'Background Intensity (Cường độ hiển thị)', en: 'Background Intensity', keywords: 'background intensity do sang nen hien thi' },
     { id: 'bg-saturation', group: 'appearance', rowId: 'set-row-bg-saturation', vi: 'Background Saturation (Độ bão hòa màu)', en: 'Background Saturation', keywords: 'background saturation bao hoa mau sac ruc ro' },
@@ -288,14 +292,15 @@ var YMSSettings = (() => {
     { id: 'eq-enable', group: 'appearance', rowId: 'set-row-eq-toggle', vi: 'Bật Equalizer 10 dải', en: 'Enable 10-Band Equalizer', toggleId: 'toggle-eq-enabled', keywords: 'eq equalizer am thanh bass treble 10 band' },
     { id: 'eq-preset', group: 'appearance', rowId: 'set-row-eq-preset-picker', vi: 'Preset & Tùy chỉnh Equalizer', en: 'Equalizer Presets & Faders', keywords: 'eq preset flat bass pop rock vocal equalizer 10 dai tuy chinh' },
 
-    { id: 'lyric-anim', group: 'lyrics', rowId: 'set-row-lyric-anim', vi: 'Chế độ Spotify Lyric', en: 'Spotify Lyric Mode', toggleId: 'toggle-lyric-anim', keywords: 'spotify lyric animation cuon muot loi nhac' },
-    { id: 'word-sync', group: 'lyrics', rowId: 'set-row-word-sync', vi: 'Đồng bộ từng từ (Word-by-Word)', en: 'Word-by-Word Lyrics Sync', toggleId: 'toggle-word-sync', keywords: 'word by word karaoke tung tu dong bo loi' },
+    { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics hien thi' },
     { id: 'auto-trans', group: 'lyrics', rowId: 'set-row-auto-trans', vi: 'Dịch lời sang tiếng Việt', en: 'Translate lyrics to Vietnamese', toggleId: 'toggle-auto-trans', keywords: 'dich loi tieng viet translate lyrics' },
-    { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics' },
-    { id: 'lrc-anim-speed', group: 'lyrics', rowId: 'set-row-lrc-anim-speed', vi: 'Tốc độ animation lời bài hát', en: 'Lyrics Animation Speed', keywords: 'toc do speed animation hieu ung cuon nhanh cham lyric' },
+    { id: 'lyric-anim', group: 'lyrics', rowId: 'set-row-lyric-anim', vi: 'Chế độ Spotify Lyric', en: 'Spotify Lyric Mode', toggleId: 'toggle-lyric-anim', keywords: 'spotify lyric animation cuon muot loi nhac' },
+    { id: 'lrc-anim-speed', group: 'lyrics', rowId: 'set-row-lrc-anim-speed', vi: 'Tốc độ animation lời bài hát', en: 'Lyrics Animation Speed', keywords: 'toc do speed animation hieu ung cuon nhanh cham muot lyric' },
+    { id: 'word-sync', group: 'lyrics', rowId: 'set-row-word-sync', vi: 'Đồng bộ từng từ (Word-by-Word)', en: 'Word-by-Word Lyrics Sync', toggleId: 'toggle-word-sync', keywords: 'word by word karaoke tung tu dong bo loi' },
     { id: 'yt-lrc-align', group: 'lyrics', rowId: 'set-row-yt-lrc-align', vi: 'Căn chỉnh lời dưới video YouTube', en: 'YouTube Lyrics Alignment', keywords: 'youtube lyrics can le align trai giua phai' },
-    { id: 'yt-lrc-offset', group: 'lyrics', rowId: 'set-row-yt-lrc-offset', vi: 'Vị trí ngang lời dưới video YouTube', en: 'YouTube Lyrics Horizontal Offset', keywords: 'youtube lyrics vi tri ngang offset trai phai' },
     { id: 'yt-lrc-fontsize', group: 'lyrics', rowId: 'set-row-yt-lrc-fontsize', vi: 'Cỡ chữ lời dưới video YouTube', en: 'YouTube Lyrics Font Size', keywords: 'youtube lyrics co chu font size nho lon' },
+    { id: 'yt-lrc-offset', group: 'lyrics', rowId: 'set-row-yt-lrc-offset', vi: 'Vị trí ngang lời dưới video YouTube (Ox)', en: 'YouTube Lyrics Horizontal Offset (X)', keywords: 'youtube lyrics vi tri ngang ox offset trai phai' },
+    { id: 'yt-lrc-offset-y', group: 'lyrics', rowId: 'set-row-yt-lrc-offset-y', vi: 'Vị trí dọc lời dưới video YouTube (Oy)', en: 'YouTube Lyrics Vertical Offset (Y)', keywords: 'youtube lyrics vi tri doc oy offset len xuong' },
     { id: 'fpip-enabled', group: 'lyrics', rowId: 'set-row-fpip-enabled', vi: 'Chế độ cửa sổ nổi', en: 'Floating Window Mode', toggleId: 'toggle-fpip-enabled', keywords: 'floating bubble cua so noi bong bong overlay' },
     { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời bài hát nổi', en: 'Show Floating Lyrics', toggleId: 'toggle-fpip-lyrics', isVisible: isFloatingModeEnabled, keywords: 'floating lyrics bong bong noi' },
     { id: 'fpip-anim', group: 'lyrics', rowId: 'set-row-fpip-lyric-anim', vi: 'Hiệu ứng lời nổi', en: 'Floating Lyrics Animation', toggleId: 'toggle-fpip-lyric-anim', isVisible: isFloatingModeEnabled, keywords: 'floating lyric animation chuyen dong' },

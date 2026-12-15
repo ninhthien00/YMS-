@@ -1547,6 +1547,114 @@ class YMSNativePlugin : Plugin() {
         }
     }
 
+    private fun sanitizeNativeMetaTag(raw: String?, kind: String = "text"): String {
+        val cleaned = (raw ?: "")
+            .replace('\u0000', ',')
+            .replace(Regex("[\\r\\n\\t\\x00-\\x1F\\x7F]+"), " ")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+            .trim(',')
+            .trim()
+        if (cleaned.isEmpty()) return ""
+        val lower = cleaned.lowercase()
+        val commonPlaceholders = setOf(
+            "<unknown>", "[unknown]", "(unknown)", "null", "undefined", "n/a", "none"
+        )
+        if (lower in commonPlaceholders) return ""
+        return when (kind) {
+            "artist" -> {
+                val artistPlaceholders = setOf(
+                    "unknown", "unknown artist", "nghệ sĩ chưa biết", "nghe si chua biet",
+                    "artist", "ca sĩ", "ca si", "nghệ sĩ", "nghe si", "various"
+                )
+                if (lower in artistPlaceholders) "" else cleaned
+            }
+            "album" -> {
+                val albumPlaceholders = setOf(
+                    "unknown", "unknown album", "album chưa biết", "album chua biet", "album"
+                )
+                if (lower in albumPlaceholders) "" else cleaned
+            }
+            "genre" -> {
+                val genrePlaceholders = setOf(
+                    "unknown", "chưa phân loại", "chua phan loai"
+                )
+                if (lower in genrePlaceholders) "" else cleaned
+            }
+            else -> if (lower == "unknown title") "" else cleaned
+        }
+    }
+
+    private fun extractTrackMetadataJSObject(ctx: Context, uriStr: String): JSObject {
+        if (!uriStr.startsWith("content://", ignoreCase = true)) {
+            return JSObject().apply {
+                put("available", true)
+                put("success", false)
+                put("uri", uriStr)
+                put("code", "INVALID_URI")
+            }
+        }
+        val uri = try { Uri.parse(uriStr) } catch (_: Throwable) { null }
+        if (uri == null) {
+            return JSObject().apply {
+                put("available", true)
+                put("success", false)
+                put("uri", uriStr)
+                put("code", "INVALID_URI")
+            }
+        }
+
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(ctx, uri)
+            val title = sanitizeNativeMetaTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE), "title")
+            val primaryArtist = sanitizeNativeMetaTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST), "artist")
+            val albumArtist = sanitizeNativeMetaTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST), "artist")
+            val artist = primaryArtist.ifEmpty { albumArtist }
+            val album = sanitizeNativeMetaTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM), "album")
+            val genre = sanitizeNativeMetaTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE), "genre")
+            val year = sanitizeNativeMetaTag(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR), "text")
+            val trackRaw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.trim() ?: ""
+            val trackNo = trackRaw.substringBefore('/').toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            val bitrateBps = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            val bitrateKbps = if (bitrateBps > 0L) (bitrateBps / 1000L).toInt() else 0
+            // METADATA_KEY_SAMPLERATE = 38, METADATA_KEY_BITS_PER_SAMPLE = 39 (Android 12+)
+            val sampleRate = mmr.extractMetadata(38)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val bitDepth = mmr.extractMetadata(39)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+            JSObject().apply {
+                put("available", true)
+                put("success", true)
+                put("uri", uriStr)
+                if (title.isNotEmpty()) put("title", title)
+                if (artist.isNotEmpty()) put("artist", artist)
+                if (albumArtist.isNotEmpty()) put("albumArtist", albumArtist)
+                if (album.isNotEmpty()) put("album", album)
+                if (genre.isNotEmpty()) put("genre", genre)
+                if (year.isNotEmpty()) put("year", year)
+                if (trackNo > 0) put("trackNo", trackNo)
+                if (durationMs > 0L) {
+                    put("durationMs", durationMs)
+                    put("duration", durationMs / 1000.0)
+                }
+                if (bitrateKbps > 0) put("bitrate", bitrateKbps)
+                if (sampleRate > 0) put("sampleRate", sampleRate)
+                if (bitDepth > 0) put("bitDepth", bitDepth)
+            }
+        } catch (t: Throwable) {
+            JSObject().apply {
+                put("available", true)
+                put("success", false)
+                put("uri", uriStr)
+                put("code", "METADATA_READ_ERROR")
+                put("message", t.message ?: "Failed to read track metadata.")
+            }
+        } finally {
+            try { mmr.release() } catch (_: Throwable) {}
+        }
+    }
+
     @PluginMethod
     fun getTrackMetadata(call: PluginCall) {
         val uriStr = call.getString("uri")?.trim() ?: ""
@@ -1560,63 +1668,41 @@ class YMSNativePlugin : Plugin() {
         }
         val ctx = context.applicationContext
         scanExecutor.execute {
-            val uri = try { Uri.parse(uriStr) } catch (_: Throwable) { null }
-            if (uri == null) {
-                call.resolve(JSObject().apply {
-                    put("available", true)
-                    put("success", false)
-                    put("code", "INVALID_URI")
-                })
-                return@execute
-            }
+            call.resolve(extractTrackMetadataJSObject(ctx, uriStr))
+        }
+    }
 
-            val mmr = MediaMetadataRetriever()
-            try {
-                mmr.setDataSource(ctx, uri)
-                val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim() ?: ""
-                val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim()
-                    ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()
-                    ?: ""
-                val album = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim() ?: ""
-                val genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim() ?: ""
-                val year = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.trim() ?: ""
-                val trackRaw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.trim() ?: ""
-                val trackNo = trackRaw.substringBefore('/').toIntOrNull()?.coerceAtLeast(0) ?: 0
-                val durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                val bitrateBps = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                val bitrateKbps = if (bitrateBps > 0L) (bitrateBps / 1000L).toInt() else 0
-                // METADATA_KEY_SAMPLERATE = 38, METADATA_KEY_BITS_PER_SAMPLE = 39 (Android 12+)
-                val sampleRate = mmr.extractMetadata(38)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-                val bitDepth = mmr.extractMetadata(39)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-
-                call.resolve(JSObject().apply {
-                    put("available", true)
-                    put("success", true)
-                    put("uri", uriStr)
-                    if (title.isNotEmpty()) put("title", title)
-                    if (artist.isNotEmpty()) put("artist", artist)
-                    if (album.isNotEmpty()) put("album", album)
-                    if (genre.isNotEmpty()) put("genre", genre)
-                    if (year.isNotEmpty()) put("year", year)
-                    if (trackNo > 0) put("trackNo", trackNo)
-                    if (durationMs > 0L) {
-                        put("durationMs", durationMs)
-                        put("duration", durationMs / 1000.0)
-                    }
-                    if (bitrateKbps > 0) put("bitrate", bitrateKbps)
-                    if (sampleRate > 0) put("sampleRate", sampleRate)
-                    if (bitDepth > 0) put("bitDepth", bitDepth)
-                })
-            } catch (t: Throwable) {
-                call.resolve(JSObject().apply {
-                    put("available", true)
-                    put("success", false)
-                    put("code", "METADATA_READ_ERROR")
-                    put("message", t.message ?: "Failed to read track metadata.")
-                })
-            } finally {
-                try { mmr.release() } catch (_: Throwable) {}
+    @PluginMethod
+    fun getTrackMetadataBatch(call: PluginCall) {
+        val rawUris = call.getArray("uris")
+        if (rawUris == null || rawUris.length() == 0) {
+            call.resolve(JSObject().apply {
+                put("available", true)
+                put("success", true)
+                put("items", JSArray())
+            })
+            return
+        }
+        val uriList = mutableListOf<String>()
+        val maxItems = minOf(rawUris.length(), 40)
+        for (i in 0 until maxItems) {
+            val u = rawUris.optString(i, "")?.trim() ?: ""
+            if (u.startsWith("content://", ignoreCase = true)) {
+                uriList.add(u)
             }
+        }
+        val ctx = context.applicationContext
+        scanExecutor.execute {
+            val items = JSArray()
+            for (u in uriList) {
+                items.put(extractTrackMetadataJSObject(ctx, u))
+            }
+            call.resolve(JSObject().apply {
+                put("available", true)
+                put("success", true)
+                put("items", items)
+                put("count", items.length())
+            })
         }
     }
 
@@ -1846,6 +1932,9 @@ class YMSNativePlugin : Plugin() {
             @Suppress("DEPRECATION")
             projection.add(MediaStore.Audio.Media.DATA)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            projection.add("album_artist")
+        }
 
         val selection = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 1000)"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC, ${MediaStore.Audio.Media._ID} ASC"
@@ -1865,6 +1954,7 @@ class YMSNativePlugin : Plugin() {
             val idxName = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
             val idxTitle = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
             val idxArtist = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+            val idxAlbumArtist = cursor.getColumnIndex("album_artist")
             val idxAlbum = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
             val idxAlbumId = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
             val idxDur = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
@@ -1884,11 +1974,11 @@ class YMSNativePlugin : Plugin() {
                 val id = cursor.getLong(idxId)
                 val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()).toString()
                 val rawName = if (idxName >= 0) cursor.getString(idxName) ?: "" else ""
-                val title = if (idxTitle >= 0) (cursor.getString(idxTitle) ?: "").trim() else ""
-                val artistRaw = if (idxArtist >= 0) (cursor.getString(idxArtist) ?: "").trim() else ""
-                val artist = if (artistRaw.equals("<unknown>", ignoreCase = true)) "" else artistRaw
-                val albumRaw = if (idxAlbum >= 0) (cursor.getString(idxAlbum) ?: "").trim() else ""
-                val album = if (albumRaw.equals("<unknown>", ignoreCase = true)) "" else albumRaw
+                val title = if (idxTitle >= 0) sanitizeNativeMetaTag(cursor.getString(idxTitle), "title") else ""
+                val artistPrimary = if (idxArtist >= 0) sanitizeNativeMetaTag(cursor.getString(idxArtist), "artist") else ""
+                val albumArtist = if (idxAlbumArtist >= 0) sanitizeNativeMetaTag(cursor.getString(idxAlbumArtist), "artist") else ""
+                val artist = artistPrimary.ifEmpty { albumArtist }
+                val album = if (idxAlbum >= 0) sanitizeNativeMetaTag(cursor.getString(idxAlbum), "album") else ""
                 val albumId = if (idxAlbumId >= 0) cursor.getLong(idxAlbumId).coerceAtLeast(-1L) else -1L
                 val durationMs = if (idxDur >= 0) cursor.getLong(idxDur).coerceAtLeast(0L) else 0L
                 val size = if (idxSize >= 0) cursor.getLong(idxSize).coerceAtLeast(0L) else 0L

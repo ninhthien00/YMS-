@@ -508,6 +508,14 @@
                 <div id="bg-amoled-notice" class="bg-amoled-notice" hidden data-i18n="bg_amoled_notice">Chế độ AMOLED đang bật — nền thuần đen #000000 được giữ nguyên.</div>
               </div>
 
+              <div class="set-row inline" id="set-row-amoled-gradient">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="bg_amoled_gradient">Dùng nền Gradient &amp; Dynamic Art trong AMOLED</div>
+                  <div class="set-row-sub" data-i18n="bg_amoled_gradient_sub">Cho phép hiển thị nền Gradient hoặc Dynamic Art trên nền thuần đen #000000 khi bật AMOLED</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-amoled-gradient" data-change-action="toggleAmoledGradient"><span class="slider"></span></label>
+              </div>
+
               <div class="set-row" id="set-row-bg-mode">
                 <div class="set-row-head-inline">
                   <div>
@@ -726,36 +734,12 @@
 
           <!-- 2. LYRICS & FLOATING WINDOW PANEL -->
           <div class="settings-panel" data-settings-panel="lyrics">
-            <div class="settings-section-label">Hiển thị &amp; Đồng bộ lời</div>
+            <div class="settings-section-label" data-i18n="grp_lrc_display">Hiển thị lời bài hát</div>
             <div class="settings-section-surface">
-              <div class="set-row inline" id="set-row-lyric-anim">
-                <div class="set-row-text">
-                  <div class="setting-label" data-i18n="lyric_anim">Chế độ Spotify Lyric</div>
-                  <div class="set-row-sub">Làm nổi dòng hiện tại và cuộn mượt theo nhịp</div>
-                </div>
-                <label class="switch"><input type="checkbox" id="toggle-lyric-anim" data-change-action="toggleLyricAnimCheckbox"><span class="slider"></span></label>
-              </div>
-
-              <div class="set-row inline" id="set-row-word-sync">
-                <div class="set-row-text">
-                  <div class="setting-label">Đồng bộ từng từ (Word-by-Word)</div>
-                  <div class="set-row-sub">Tô sáng từng từ theo thời gian thực khi lời có mốc chi tiết</div>
-                </div>
-                <label class="switch"><input type="checkbox" id="toggle-word-sync" checked="" data-change-action="toggleWordByWordSync"><span class="slider"></span></label>
-              </div>
-
-              <div class="set-row inline" id="set-row-auto-trans">
-                <div class="set-row-text">
-                  <div class="setting-label" data-i18n="auto_trans">Dịch lời sang tiếng Việt</div>
-                  <div class="set-row-sub">Hiển thị dòng dịch song song cho bài hát ngoại</div>
-                </div>
-                <label class="switch"><input type="checkbox" id="toggle-auto-trans" checked="" data-change-action="setAutoTranslate"><span class="slider"></span></label>
-              </div>
-
               <button type="button" class="set-row tap" id="set-row-lrc-fontsize" data-action="settingsOpenFontSizeSheet">
                 <div class="set-row-text">
-                  <div class="setting-label">Cỡ chữ lời bài hát</div>
-                  <div class="set-row-sub">Điều chỉnh kích thước chữ trong màn hình lời</div>
+                  <div class="setting-label" data-i18n="lrc_fontsize">Cỡ chữ lời bài hát</div>
+                  <div class="set-row-sub" data-i18n="lrc_fontsize_sub">Điều chỉnh kích thước chữ hiển thị trong màn hình lời</div>
                 </div>
                 <span class="set-row-value">
                   <span id="set-lrc-fontsize-val">20px</span>
@@ -763,11 +747,30 @@
                 </span>
               </button>
 
+              <div class="set-row inline" id="set-row-auto-trans">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="auto_trans">Dịch lời sang tiếng Việt</div>
+                  <div class="set-row-sub" data-i18n="auto_trans_sub">Hiển thị dòng dịch song song bên dưới lời gốc cho bài hát ngoại</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-auto-trans" checked="" data-change-action="setAutoTranslate"><span class="slider"></span></label>
+              </div>
+            </div>
+
+            <div class="settings-section-label" data-i18n="grp_lrc_motion">Hiệu ứng &amp; Chuyển động</div>
+            <div class="settings-section-surface">
+              <div class="set-row inline" id="set-row-lyric-anim">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="lyric_anim">Chế độ Spotify Lyric</div>
+                  <div class="set-row-sub" data-i18n="lyric_anim_sub">Làm nổi dòng hiện tại, làm dịu ngữ cảnh và cuộn mượt theo nhịp</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-lyric-anim" data-change-action="toggleLyricAnimCheckbox"><span class="slider"></span></label>
+              </div>
+
               <div class="set-row" id="set-row-lrc-anim-speed">
                 <div class="set-row-head-inline">
                   <div>
                     <span class="setting-label" data-i18n="lyric_anim_speed">Tốc độ animation lời</span>
-                    <div class="set-row-sub">Tăng hoặc giảm tốc độ trượt và chuyển cảnh dòng lời</div>
+                    <div class="set-row-sub" data-i18n="lyric_anim_speed_sub">Điều chỉnh tốc độ chuyển dòng và độ mượt của hiệu ứng</div>
                   </div>
                   <span id="lrc-anim-speed-val-badge" class="blur-val-badge">1.0x</span>
                 </div>
@@ -782,34 +785,27 @@
                   <button type="button" class="seg-btn" data-val="2" data-action="setLyricAnimSpeed" data-param="2">2.0x</button>
                 </div>
               </div>
+
+              <div class="set-row inline" id="set-row-word-sync">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="word_sync">Đồng bộ từng từ (Word-by-Word)</div>
+                  <div class="set-row-sub" data-i18n="word_sync_sub">Tô sáng từng từ theo thời gian thực khi lời có mốc chi tiết</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-word-sync" checked="" data-change-action="toggleWordByWordSync"><span class="slider"></span></label>
+              </div>
             </div>
 
             <div class="settings-section-label" data-i18n="grp_yt_player_lyrics">Lời nhạc dưới video YouTube</div>
             <div class="settings-section-surface">
               <div class="set-row" id="set-row-yt-lrc-align">
-                <span class="setting-label" data-i18n="yt_lrc_align">Căn chỉnh nội dung</span>
+                <div>
+                  <span class="setting-label" data-i18n="yt_lrc_align">Căn chỉnh nội dung</span>
+                  <div class="set-row-sub" data-i18n="yt_lrc_align_sub">Căn lề khối lời hiện tại và câu tiếp theo bên dưới video</div>
+                </div>
                 <div class="segmented-group" id="seg-yt-lrc-align">
                   <button type="button" class="seg-btn" data-val="left" data-action="setYouTubeLyricsAlign" data-param="left">Trái</button>
                   <button type="button" class="seg-btn active" data-val="center" data-action="setYouTubeLyricsAlign" data-param="center">Giữa</button>
                   <button type="button" class="seg-btn" data-val="right" data-action="setYouTubeLyricsAlign" data-param="right">Phải</button>
-                </div>
-              </div>
-
-              <div class="set-row" id="set-row-yt-lrc-offset">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="yt_lrc_offset">Vị trí theo chiều ngang</span>
-                    <div class="set-row-sub" data-i18n="yt_lrc_offset_sub">Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video</div>
-                  </div>
-                  <span id="yt-lrc-offset-x-badge" class="blur-val-badge">0px</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="yt-lrc-offset-x-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetX">
-                </div>
-                <div class="segmented-group" id="seg-yt-lrc-offset-presets">
-                  <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetX" data-param="-32">-32px</button>
-                  <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetX" data-param="0">Giữa (0)</button>
-                  <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetX" data-param="32">+32px</button>
                 </div>
               </div>
 
@@ -831,6 +827,42 @@
                   <button type="button" class="seg-btn" data-val="22" data-action="setYouTubeLyricsFontSize" data-param="22">Rất lớn</button>
                 </div>
               </div>
+
+              <div class="set-row" id="set-row-yt-lrc-offset">
+                <div class="set-row-head-inline">
+                  <div>
+                    <span class="setting-label" data-i18n="yt_lrc_offset">Vị trí theo chiều ngang (Ox)</span>
+                    <div class="set-row-sub" data-i18n="yt_lrc_offset_sub">Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video</div>
+                  </div>
+                  <span id="yt-lrc-offset-x-badge" class="blur-val-badge">0px</span>
+                </div>
+                <div class="blur-slider-row">
+                  <input type="range" id="yt-lrc-offset-x-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetX">
+                </div>
+                <div class="segmented-group" id="seg-yt-lrc-offset-presets">
+                  <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetX" data-param="-32">-32px</button>
+                  <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetX" data-param="0">Giữa (0)</button>
+                  <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetX" data-param="32">+32px</button>
+                </div>
+              </div>
+
+              <div class="set-row" id="set-row-yt-lrc-offset-y">
+                <div class="set-row-head-inline">
+                  <div>
+                    <span class="setting-label" data-i18n="yt_lrc_offset_y">Vị trí theo chiều dọc (Oy)</span>
+                    <div class="set-row-sub" data-i18n="yt_lrc_offset_y_sub">Dịch chuyển khối lời nhạc lên hoặc xuống dưới video</div>
+                  </div>
+                  <span id="yt-lrc-offset-y-badge" class="blur-val-badge">0px</span>
+                </div>
+                <div class="blur-slider-row">
+                  <input type="range" id="yt-lrc-offset-y-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetY">
+                </div>
+                <div class="segmented-group" id="seg-yt-lrc-offset-y-presets">
+                  <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetY" data-param="-32">-32px</button>
+                  <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetY" data-param="0">Mặc định (0)</button>
+                  <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetY" data-param="32">+32px</button>
+                </div>
+              </div>
             </div>
 
             <div class="settings-section-label" data-i18n="grp_floating_pip">Cửa sổ nổi &amp; PiP</div>
@@ -841,7 +873,7 @@
                     <div class="setting-label" data-i18n="fpip_enable">Chế độ cửa sổ nổi</div>
                     <span id="fpip-enable-status-pill" class="fpip-state-badge state-not-granted">Chưa kích hoạt</span>
                   </div>
-                  <div class="set-row-sub">Bong bóng nổi kèm lời bài hát khi thoát khỏi ứng dụng</div>
+                  <div class="set-row-sub" data-i18n="fpip_enable_sub">Bong bóng nổi kèm lời bài hát khi thoát khỏi ứng dụng</div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-fpip-enabled" data-change-action="fpipUpdateSetting" data-param="enabled"><span class="slider"></span></label>
               </div>
@@ -850,7 +882,7 @@
                 <div class="set-row inline" id="set-row-fpip-lyrics">
                   <div class="set-row-text">
                     <div class="setting-label" data-i18n="fpip_show_lyrics">Hiển thị lời bài hát</div>
-                    <div class="set-row-sub">Hiện lời đồng bộ khi mở rộng bong bóng nổi</div>
+                    <div class="set-row-sub" data-i18n="fpip_show_lyrics_sub">Hiện lời đồng bộ khi mở rộng bong bóng nổi</div>
                   </div>
                   <label class="switch"><input type="checkbox" id="toggle-fpip-lyrics" checked="" data-change-action="fpipUpdateSetting" data-param="showLyrics"><span class="slider"></span></label>
                 </div>
@@ -858,13 +890,16 @@
                 <div class="set-row inline" id="set-row-fpip-lyric-anim">
                   <div class="set-row-text">
                     <div class="setting-label" data-i18n="fpip_lyrics_anim">Hiệu ứng lời nổi</div>
-                    <div class="set-row-sub">Chuyển dòng mượt mà trên cửa sổ nổi</div>
+                    <div class="set-row-sub" data-i18n="fpip_lyrics_anim_sub">Chuyển dòng mượt mà trên cửa sổ nổi</div>
                   </div>
                   <label class="switch"><input type="checkbox" id="toggle-fpip-lyric-anim" checked="" data-change-action="fpipUpdateSetting" data-param="lyricsAnimation"><span class="slider"></span></label>
                 </div>
 
                 <div class="set-row" id="set-row-fpip-anim-style">
-                  <span class="setting-label" data-i18n="fpip_anim_style">Kiểu hiệu ứng chữ</span>
+                  <div>
+                    <span class="setting-label" data-i18n="fpip_anim_style">Kiểu hiệu ứng chữ</span>
+                    <div class="set-row-sub" data-i18n="fpip_anim_style_sub">Chọn kiểu chuyển tiếp khi đổi sang câu lời tiếp theo</div>
+                  </div>
                   <div class="segmented-group" id="seg-fpip-anim-style">
                     <button type="button" class="seg-btn active" data-val="fade" data-action="fpipUpdateSettingVal" data-param="animationStyle:fade">Mờ dần</button>
                     <button type="button" class="seg-btn" data-val="slide" data-action="fpipUpdateSettingVal" data-param="animationStyle:slide">Trượt dòng</button>
@@ -873,7 +908,10 @@
                 </div>
 
                 <div class="set-row" id="set-row-fpip-default-state">
-                  <span class="setting-label" data-i18n="fpip_default_state">Trạng thái mặc định</span>
+                  <div>
+                    <span class="setting-label" data-i18n="fpip_default_state">Trạng thái mặc định</span>
+                    <div class="set-row-sub" data-i18n="fpip_default_state_sub">Kích thước hiển thị ban đầu khi bật cửa sổ nổi</div>
+                  </div>
                   <div class="segmented-group" id="seg-fpip-default-state">
                     <button type="button" class="seg-btn active" data-val="bubble" data-action="fpipUpdateSettingVal" data-param="defaultState:bubble">Bong bóng</button>
                     <button type="button" class="seg-btn" data-val="expanded" data-action="fpipUpdateSettingVal" data-param="defaultState:expanded">Mở rộng</button>
@@ -883,7 +921,7 @@
                 <div class="set-row inline" id="set-row-fpip-autosnap">
                   <div class="set-row-text">
                     <div class="setting-label" data-i18n="fpip_auto_snap">Tự bám cạnh màn hình</div>
-                    <div class="set-row-sub">Tự hít vào mép màn hình khi thả bong bóng</div>
+                    <div class="set-row-sub" data-i18n="fpip_auto_snap_sub">Tự hít vào mép màn hình khi thả bong bóng</div>
                   </div>
                   <label class="switch"><input type="checkbox" id="toggle-fpip-autosnap" checked="" data-change-action="fpipUpdateSetting" data-param="autoSnap"><span class="slider"></span></label>
                 </div>
@@ -891,7 +929,7 @@
                 <div class="set-row inline" id="set-row-fpip-restore">
                   <div class="set-row-text">
                     <div class="setting-label" data-i18n="fpip_restore_state">Khôi phục trạng thái phát</div>
-                    <div class="set-row-sub">Giữ lại màn hình và tiến trình khi quay lại ứng dụng</div>
+                    <div class="set-row-sub" data-i18n="fpip_restore_state_sub">Giữ lại màn hình và tiến trình khi quay lại ứng dụng</div>
                   </div>
                   <label class="switch"><input type="checkbox" id="toggle-fpip-restore" checked="" data-change-action="fpipUpdateSetting" data-param="restorePlaybackState"><span class="slider"></span></label>
                 </div>
@@ -916,7 +954,7 @@
                     <div class="setting-label" data-i18n="fpip_system_pip">Thu nhỏ cửa sổ (PiP)</div>
                     <span id="fpip-syspip-status-pill" class="fpip-state-badge state-not-granted">Chưa bật</span>
                   </div>
-                  <div class="set-row-sub">Thu gọn trình phát Android PiP khi thoát app nếu cửa sổ nổi đang tắt</div>
+                  <div class="set-row-sub" data-i18n="fpip_system_pip_sub">Thu gọn trình phát Android PiP khi thoát app nếu cửa sổ nổi đang tắt</div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-fpip-system-pip" data-change-action="fpipToggleSystemPip"><span class="slider"></span></label>
               </div>

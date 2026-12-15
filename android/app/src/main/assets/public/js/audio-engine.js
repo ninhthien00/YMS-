@@ -623,9 +623,12 @@ const YMSVinylRotation = (() => {
     const isVinylMode = !inPip && (layout === 'vinyl' || layout === 'half-vinyl');
     const onPlayerTab = document.body.classList.contains('on-player-tab');
     const coverRotateOn = window.isVinylCoverRotateEnabled !== false;
-    const isLowPerf = document.body.classList.contains('perf-tier-low');
+    const perfProf = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? window.YMSPerf.getProfile() : null;
+    const isLowPerf = document.body.classList.contains('perf-tier-low') || (perfProf && perfProf.tier === 'low');
+    const reducedMotion = !!(perfProf ? perfProf.reducedMotion : document.body.classList.contains('yms-reduced-motion'));
+    const batterySaver = !!(perfProf ? perfProf.batterySaver : document.body.classList.contains('yms-battery-saver'));
 
-    const shouldSpinDisc = isVinylMode && lastPlayingFlag && onPlayerTab && !document.hidden && !isLowPerf;
+    const shouldSpinDisc = isVinylMode && lastPlayingFlag && onPlayerTab && !document.hidden && !isLowPerf && !reducedMotion && !batterySaver;
     const shouldSpinCover = shouldSpinDisc && coverRotateOn;
 
     captureLivePhase();
@@ -867,6 +870,24 @@ async function togglePlayLocal() {
   }
 }
 
+let _artSlideTimer = null;
+function triggerCoverSlideTransition(direction) {
+  if (!artImg) return;
+  if (_artSlideTimer) {
+    clearTimeout(_artSlideTimer);
+    _artSlideTimer = null;
+  }
+  artImg.classList.remove('slide-next', 'slide-prev');
+  const perfProf = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? window.YMSPerf.getProfile() : null;
+  if (perfProf && perfProf.reducedMotion) return;
+  const slideCls = direction === 'prev' ? 'slide-prev' : 'slide-next';
+  artImg.classList.add(slideCls);
+  _artSlideTimer = setTimeout(() => {
+    _artSlideTimer = null;
+    if (artImg) artImg.classList.remove('slide-next', 'slide-prev');
+  }, 260);
+}
+
 async function playByIndexLocal(idx, direction = 'next', options = {}) {
   if (idx < 0 || idx >= allSongs.length) return;
   const myToken = bumpPlaybackToken();
@@ -890,11 +911,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
   activeHqCoverBlobUrl = null;
   window.activeHqCoverBlobUrl = null;
 
-  const slideCls = direction === 'prev' ? 'slide-prev' : 'slide-next';
-  if (artImg) {
-    artImg.classList.add(slideCls);
-    setTimeout(() => artImg.classList.remove(slideCls), 260);
-  }
+  triggerCoverSlideTransition(direction);
 
   if (typeof checkTitleMarquee === 'function') checkTitleMarquee(song.title);
   const artistAlbumStr = song.album && song.album !== song.folder ? `${song.artist} - ${song.album}` : song.artist;
@@ -1233,23 +1250,34 @@ var UnifiedPlaybackController = (() => {
       const cropSize = Math.max(1, Math.min(nw, activeH));
       const sx = Math.round((nw - cropSize) * 0.5);
       const sy = Math.round((nh - cropSize) * 0.5);
-      const outSize = Math.min(1024, cropSize);
+      const maxDim = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
+        ? (window.YMSPerf.getProfile().hqCoverMaxDim || 768)
+        : 1024;
+      const outSize = Math.min(maxDim, cropSize);
       const cvs = document.createElement('canvas');
       cvs.width = outSize;
       cvs.height = outSize;
       const ctx = cvs.getContext('2d');
-      ctx.drawImage(imgEl, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
-      return cvs.toDataURL('image/jpeg', 0.92);
+      let outUrl = null;
+      if (ctx) {
+        ctx.drawImage(imgEl, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
+        outUrl = cvs.toDataURL('image/jpeg', 0.90);
+      }
+      cvs.width = 0;
+      cvs.height = 0;
+      return outUrl;
     } catch (e) {
       return null;
     }
   }
 
-  function applyCroppedYouTubeCoverFromUrl(url, videoId) {
+  function applyCroppedYouTubeCoverFromUrl(url, videoId, targetToken = playbackToken) {
     const loader = new Image();
     loader.crossOrigin = 'anonymous';
     loader.onload = () => {
-      if (activeSource !== 'youtube') return;
+      loader.onload = null;
+      loader.onerror = null;
+      if (targetToken !== playbackToken || activeSource !== 'youtube') return;
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       const squareDataUrl = cropYouTubeImageToSquareCover(loader);
@@ -1260,26 +1288,28 @@ var UnifiedPlaybackController = (() => {
       else if (bgBlur) bgBlur.src = finalSrc;
       if (miniArt) miniArt.src = finalSrc;
       if (lrcHeaderArt) lrcHeaderArt.src = finalSrc;
-      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
+      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
     };
     loader.onerror = () => {
-      if (activeSource !== 'youtube') return;
+      loader.onload = null;
+      loader.onerror = null;
+      if (targetToken !== playbackToken || activeSource !== 'youtube') return;
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       if (artImg) artImg.src = url;
       if (typeof window.setBackdropCover === 'function') window.setBackdropCover(url);
       else if (bgBlur) bgBlur.src = url;
       if (miniArt) miniArt.src = url;
-      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
+      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
     };
     loader.src = url;
   }
 
-  function loadBestYouTubeCoverImage(track) {
+  function loadBestYouTubeCoverImage(track, targetToken = playbackToken) {
     if (!track || !track.videoId) return;
     const videoId = track.videoId;
     const immediateUrl = track.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-    applyCroppedYouTubeCoverFromUrl(immediateUrl, videoId);
+    applyCroppedYouTubeCoverFromUrl(immediateUrl, videoId, targetToken);
 
     const maxresUrl = `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`;
     if (immediateUrl === maxresUrl) return;
@@ -1287,7 +1317,9 @@ var UnifiedPlaybackController = (() => {
     const probe = new Image();
     probe.crossOrigin = 'anonymous';
     probe.onload = () => {
-      if (activeSource !== 'youtube') return;
+      probe.onload = null;
+      probe.onerror = null;
+      if (targetToken !== playbackToken || activeSource !== 'youtube') return;
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
       if (probe.naturalWidth > 120) {
@@ -1299,9 +1331,13 @@ var UnifiedPlaybackController = (() => {
         else if (bgBlur) bgBlur.src = squareHdUrl;
         if (miniArt) miniArt.src = squareHdUrl;
         if (lrcHeaderArt) lrcHeaderArt.src = squareHdUrl;
-        if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg);
+        if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
         if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
       }
+    };
+    probe.onerror = () => {
+      probe.onload = null;
+      probe.onerror = null;
     };
     probe.src = maxresUrl;
   }
@@ -1312,10 +1348,7 @@ var UnifiedPlaybackController = (() => {
       : { artist: track.channelTitle || 'YouTube', title: track.title };
     const displayArtist = track.channelTitle || track.artist || cleanMeta.artist || 'YouTube Music';
 
-    if (artImg) {
-      artImg.classList.add('slide-next');
-      setTimeout(() => artImg.classList.remove('slide-next'), 260);
-    }
+    triggerCoverSlideTransition('next');
 
     if (typeof checkTitleMarquee === 'function') checkTitleMarquee(track.title);
     const artistEl = document.getElementById('artist');
@@ -1334,7 +1367,7 @@ var UnifiedPlaybackController = (() => {
       curvedLabel.textContent = (phrase.repeat(5)).slice(0, 88);
     }
 
-    loadBestYouTubeCoverImage(track);
+    loadBestYouTubeCoverImage(track, activeToken);
 
     const specBadge = document.getElementById('audio-spec-badge');
     if (specBadge) specBadge.innerText = 'YOUTUBE MUSIC • POWERAMP STREAM';

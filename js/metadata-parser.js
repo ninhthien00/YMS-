@@ -701,9 +701,507 @@ function getCachedNativeArtworkForSong(song) {
   return '';
 }
 
+const YMS_META_SCANNER_VERSION = 2;
+
+function sanitizeMetadataField(raw, kind = 'text') {
+  if (raw === null || raw === undefined) return null;
+  let s = String(raw);
+  if (!s) return null;
+  // Replace internal NUL separators (common in ID3v2.4 multi-value frames) with ", "
+  s = s.replace(/\0+/g, '\0').replace(/^\0+|\0+$/g, '');
+  if (!s) return null;
+  if (s.indexOf('\0') !== -1) {
+    const seen = new Set();
+    const parts = [];
+    s.split('\0').forEach((seg) => {
+      const cleanedSeg = seg.replace(/[\r\n\t\x00-\x1F\x7F]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      const lowerSeg = cleanedSeg.toLowerCase();
+      if (cleanedSeg && !seen.has(lowerSeg)) {
+        seen.add(lowerSeg);
+        parts.push(cleanedSeg);
+      }
+    });
+    s = parts.join(', ');
+  } else {
+    s = s.replace(/[\r\n\t\x00-\x1F\x7F]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  }
+  s = s.replace(/^,+|,+$/g, '').trim();
+  if (!s) return null;
+
+  const lower = s.toLowerCase();
+  if (lower === '<unknown>' || lower === '[unknown]' || lower === '(unknown)' ||
+      lower === 'null' || lower === 'undefined' || lower === 'n/a' || lower === 'none') {
+    return null;
+  }
+  if (kind === 'artist') {
+    if (lower === 'unknown' || lower === 'unknown artist' || lower === 'nghệ sĩ chưa biết' ||
+        lower === 'nghe si chua biet' || lower === 'artist' || lower === 'ca sĩ' ||
+        lower === 'ca si' || lower === 'nghệ sĩ' || lower === 'nghe si' || lower === 'various') {
+      return null;
+    }
+  } else if (kind === 'album') {
+    if (lower === 'unknown' || lower === 'unknown album' || lower === 'album chưa biết' ||
+        lower === 'album chua biet' || lower === 'album') {
+      return null;
+    }
+  } else if (kind === 'genre') {
+    if (lower === 'unknown' || lower === 'chưa phân loại' || lower === 'chua phan loai') {
+      return null;
+    }
+  } else if (kind === 'title') {
+    if (lower === 'unknown title') return null;
+  }
+  return s;
+}
+
+function normalizeMetaCompareKey(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/[đĐ]/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const GENERIC_MUSIC_FOLDERS = new Set([
+  'music', 'nhac', 'nhac tre', 'nhac vang', 'nhac viet', 'nhac hay', 'my music',
+  'download', 'downloads', 'tai xuong', 'mp3', 'flac', 'wav', 'audio', 'songs',
+  'tracks', 'mediastore', 'thu muc saf', 'tep saf', 'thu muc nhac', 'nhac tren may',
+  'zingmp3', 'zing mp3', 'nhaccuatui', 'nct', 'storage', 'emulated', '0', 'sdcard',
+  'internal storage', 'favorites', 'playlist', 'playlists', 'unknown', 'album',
+  'albums', 'artists', 'cd', 'cd1', 'cd2', 'disc 1', 'disc 2', 'root'
+]);
+
+function isGenericMusicFolderName(name) {
+  const norm = normalizeMetaCompareKey(name);
+  if (!norm || norm.length < 2) return true;
+  return GENERIC_MUSIC_FOLDERS.has(norm);
+}
+
+function isVersionOrQualifierSegment(seg) {
+  const norm = normalizeMetaCompareKey(seg);
+  if (!norm) return true;
+  if (/^\d{4}$/.test(norm)) return true;
+  if (/^(?:feat|ft|featuring|prod|remix by|cover by|live at|live from|ost|nhac phim)\b/.test(norm)) {
+    return true;
+  }
+  const tokens = norm.split(' ');
+  if (tokens.length > 6) return false;
+  const qualifierPattern = /^(?:(?:official|original|acoustic|piano|guitar|violin|cello|sax|saxophone|lofi|lo fi|chill|slowed|reverb|speed up|sped up|nightcore|remix|mix|mashup|cover|instrumental|beat|karaoke|off vocal|live|unplugged|demo|intro|outro|interlude|skit|ost|soundtrack|radio edit|extended|club mix|dub|remaster|remastered|ver|version|edit|mv|music video|audio|lyric|lyrics|lyric video|teaser|trailer|full|hd|hq|lossless|flac|320kbps|128kbps|hi res|explicit|clean|bonus track|tap \d+|part \d+|pt \d+|vol \d+)(?:\s+(?:version|ver|mix|edit|video|audio|cover|remix|live|reverb|slowed|acoustic|instrumental|\d+))*)$/;
+  return qualifierPattern.test(norm);
+}
+
+function hasExplicitArtistCollabCue(seg) {
+  if (!seg) return false;
+  const raw = String(seg).trim();
+  if (/\b(?:feat\.?|ft\.?|featuring)\b/i.test(raw)) return true;
+  if (/\s+(?:x|vs\.?|&)\s+/i.test(raw) && raw.split(/\s+/).length <= 8) return true;
+  if (/[^,\s],\s*[^,\s]/.test(raw)) {
+    const commaParts = raw.split(',').map(p => p.trim()).filter(Boolean);
+    if (commaParts.length >= 2 && commaParts.every(p => p.split(/\s+/).length <= 4 && p.length <= 32)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function stripFilenameToBase(fileName) {
+  const rawStem = String(fileName || 'Unknown')
+    .replace(/\.(mp3|flac|wav|m4a|mp4|aac|ogg|opus|webm|wma|alac|aiff|aif|ape|dsf|dff|mka)$/i, '')
+    .trim();
+
+  let base = rawStem
+    .replace(/\[(320kbps|128kbps|flac|lossless|hi-res|official(\s*(mv|video|audio))?|mv|audio|lyric|lyrics)\]/gi, '')
+    .replace(/\((official\s*(mv|music\s*video|video|audio|lyric\s*video)?|audio\s*only|lyric\s*video|m\/v|hd|hq)\)/gi, '')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let trackNo = 0;
+  let m = base.match(/^(\d{1,3})\s*[\.\)]\s+(.+)$/);
+  if (!m) m = base.match(/^(\d{1,2})\s+[-–—]\s+(.+)$/);
+  if (!m) m = base.match(/^(0\d)\s+(.+)$/);
+  if (m) {
+    const parsedNo = parseInt(m[1], 10) || 0;
+    const rest = (m[2] || '').trim();
+    if (parsedNo > 0 && rest) {
+      trackNo = parsedNo;
+      base = rest;
+    }
+  }
+
+  return { rawStem: rawStem || 'Unknown', base: base || rawStem || 'Unknown', trackNo };
+}
+
+function parseSmartFilename(fileName, options = {}) {
+  const stripped = stripFilenameToBase(fileName);
+  const base = stripped.base;
+  const rawStem = stripped.rawStem;
+  const trackNo = stripped.trackNo;
+
+  const rawParts = base.split(/\s+[-–—]\s+/).map(p => p.trim()).filter(Boolean);
+  if (rawParts.length < 2) {
+    return {
+      artist: null,
+      title: base,
+      trackNo,
+      rawStem,
+      base,
+      artistConfidence: 'none'
+    };
+  }
+
+  const workingParts = rawParts.slice();
+  let titleSuffix = '';
+  if (workingParts.length >= 2 && isVersionOrQualifierSegment(workingParts[workingParts.length - 1])) {
+    if (workingParts.length === 2) {
+      return {
+        artist: null,
+        title: base,
+        trackNo,
+        rawStem,
+        base,
+        artistConfidence: 'none'
+      };
+    }
+    const popped = workingParts.pop();
+    titleSuffix = ' - ' + popped;
+  }
+
+  const left = workingParts[0];
+  const right = workingParts.slice(1).join(' - ').trim();
+  const normLeft = normalizeMetaCompareKey(left);
+  const normRight = normalizeMetaCompareKey(right);
+  const cleanTitleWithSuffix = (core) => (core + titleSuffix).trim() || base;
+
+  // 1. Embedded real title hint takes precedence when artist tag is missing
+  if (options.embeddedTitle && !options.embeddedTitleIsFilenameFallback) {
+    const normEmb = normalizeMetaCompareKey(options.embeddedTitle);
+    if (normEmb && normLeft && normRight) {
+      if (normEmb === normLeft && normEmb !== normRight && !isVersionOrQualifierSegment(right)) {
+        return {
+          artist: sanitizeMetadataField(right, 'artist'),
+          title: cleanTitleWithSuffix(left),
+          trackNo,
+          rawStem,
+          base,
+          artistConfidence: 'tag_inferred'
+        };
+      }
+      if (normEmb === normRight && normEmb !== normLeft && !isVersionOrQualifierSegment(left)) {
+        return {
+          artist: sanitizeMetadataField(left, 'artist'),
+          title: cleanTitleWithSuffix(right),
+          trackNo,
+          rawStem,
+          base,
+          artistConfidence: 'tag_inferred'
+        };
+      }
+    }
+    return {
+      artist: null,
+      title: base,
+      trackNo,
+      rawStem,
+      base,
+      artistConfidence: 'none'
+    };
+  }
+
+  // 2. Known artist lookup from library tags
+  const knownArtists = options.knownArtists || (options.batchHints && options.batchHints.knownArtists) || null;
+  if (knownArtists && typeof knownArtists.has === 'function') {
+    const leftKnown = !!normLeft && knownArtists.has(normLeft);
+    const rightKnown = !!normRight && knownArtists.has(normRight);
+    if (rightKnown && !leftKnown && !isVersionOrQualifierSegment(right)) {
+      return {
+        artist: sanitizeMetadataField(right, 'artist'),
+        title: cleanTitleWithSuffix(left),
+        trackNo,
+        rawStem,
+        base,
+        artistConfidence: 'known_artist'
+      };
+    }
+    if (leftKnown && !rightKnown && !isVersionOrQualifierSegment(left)) {
+      return {
+        artist: sanitizeMetadataField(left, 'artist'),
+        title: cleanTitleWithSuffix(right),
+        trackNo,
+        rawStem,
+        base,
+        artistConfidence: 'known_artist'
+      };
+    }
+  }
+
+  // 3. Non-generic folder name match
+  if (options.folderName && !isGenericMusicFolderName(options.folderName)) {
+    const normFolder = normalizeMetaCompareKey(options.folderName);
+    if (normFolder) {
+      const folderMatchesRight = normRight === normFolder;
+      const folderMatchesLeft = normLeft === normFolder;
+      if (folderMatchesRight && !folderMatchesLeft) {
+        return {
+          artist: sanitizeMetadataField(right, 'artist'),
+          title: cleanTitleWithSuffix(left),
+          trackNo,
+          rawStem,
+          base,
+          artistConfidence: 'folder_match'
+        };
+      }
+      if (folderMatchesLeft && !folderMatchesRight) {
+        return {
+          artist: sanitizeMetadataField(left, 'artist'),
+          title: cleanTitleWithSuffix(right),
+          trackNo,
+          rawStem,
+          base,
+          artistConfidence: 'folder_match'
+        };
+      }
+    }
+  }
+
+  // 4. Sibling frequency consensus within the folder or scan batch
+  const batchHints = options.batchHints || null;
+  if (batchHints) {
+    const folderKey = String(options.folderPath || options.folderName || '').toLowerCase();
+    const scopedFreq = (batchHints.byFolder && batchHints.byFolder.get(folderKey)) || batchHints;
+    const lFreq = (scopedFreq.leftFreq && normLeft) ? (scopedFreq.leftFreq.get(normLeft) || 0) : 0;
+    const rFreq = (scopedFreq.rightFreq && normRight) ? (scopedFreq.rightFreq.get(normRight) || 0) : 0;
+    const lGlobal = (batchHints.leftFreq && normLeft) ? (batchHints.leftFreq.get(normLeft) || 0) : lFreq;
+    const rGlobal = (batchHints.rightFreq && normRight) ? (batchHints.rightFreq.get(normRight) || 0) : rFreq;
+    const lScore = Math.max(lFreq, lGlobal >= 3 ? lGlobal : 0);
+    const rScore = Math.max(rFreq, rGlobal >= 3 ? rGlobal : 0);
+
+    if (rScore >= 2 && lScore <= 1 && !isVersionOrQualifierSegment(right)) {
+      return {
+        artist: sanitizeMetadataField(right, 'artist'),
+        title: cleanTitleWithSuffix(left),
+        trackNo,
+        rawStem,
+        base,
+        artistConfidence: 'sibling_consensus'
+      };
+    }
+    if (lScore >= 2 && rScore <= 1 && !isVersionOrQualifierSegment(left)) {
+      return {
+        artist: sanitizeMetadataField(left, 'artist'),
+        title: cleanTitleWithSuffix(right),
+        trackNo,
+        rawStem,
+        base,
+        artistConfidence: 'sibling_consensus'
+      };
+    }
+  }
+
+  // 5. Explicit artist collaboration / multi-artist structure
+  if (/^(?:feat\.?|ft\.?|featuring)\b/i.test(right)) {
+    return {
+      artist: null,
+      title: base,
+      trackNo,
+      rawStem,
+      base,
+      artistConfidence: 'none'
+    };
+  }
+  const leftCollab = hasExplicitArtistCollabCue(left);
+  const rightCollab = hasExplicitArtistCollabCue(right);
+  if (rightCollab && !leftCollab && !isVersionOrQualifierSegment(right)) {
+    return {
+      artist: sanitizeMetadataField(right, 'artist'),
+      title: cleanTitleWithSuffix(left),
+      trackNo,
+      rawStem,
+      base,
+      artistConfidence: 'collab_cue'
+    };
+  }
+  if (leftCollab && !rightCollab && !isVersionOrQualifierSegment(left)) {
+    return {
+      artist: sanitizeMetadataField(left, 'artist'),
+      title: cleanTitleWithSuffix(right),
+      trackNo,
+      rawStem,
+      base,
+      artistConfidence: 'collab_cue'
+    };
+  }
+
+  // 6. Ambiguous "A - B" with no reliable context: avoid turning track titles into fake artists
+  return {
+    artist: null,
+    title: base,
+    trackNo,
+    rawStem,
+    base,
+    artistConfidence: 'ambiguous',
+    isAmbiguousSplit: true,
+    leftPart: left,
+    rightPart: right,
+    titleSuffix
+  };
+}
+
+function buildFilenameBatchHints(items, existingKnownArtists = null) {
+  const leftFreq = new Map();
+  const rightFreq = new Map();
+  const byFolder = new Map();
+  const knownArtists = new Set();
+
+  if (existingKnownArtists && typeof existingKnownArtists.forEach === 'function') {
+    existingKnownArtists.forEach((a) => {
+      const k = normalizeMetaCompareKey(a);
+      if (k) knownArtists.add(k);
+    });
+  }
+
+  if (Array.isArray(items)) {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it) continue;
+      if (it.artist && (it.artistSource === 'tag' || it.artistSource === 'custom')) {
+        const ak = normalizeMetaCompareKey(it.artist);
+        if (ak) knownArtists.add(ak);
+      }
+      const fn = it.fileName || it.name || '';
+      if (!fn) continue;
+      const stripped = stripFilenameToBase(fn);
+      const parts = stripped.base.split(/\s+[-–—]\s+/).map(p => p.trim()).filter(Boolean);
+      if (parts.length < 2) continue;
+      if (parts.length >= 2 && isVersionOrQualifierSegment(parts[parts.length - 1])) {
+        if (parts.length === 2) continue;
+        parts.pop();
+      }
+      const normL = normalizeMetaCompareKey(parts[0]);
+      const normR = normalizeMetaCompareKey(parts.slice(1).join(' - '));
+      if (!normL || !normR) continue;
+
+      leftFreq.set(normL, (leftFreq.get(normL) || 0) + 1);
+      rightFreq.set(normR, (rightFreq.get(normR) || 0) + 1);
+
+      const folderKey = String(it.folderPath || it.folder || it.path || '').toLowerCase();
+      if (folderKey) {
+        let fObj = byFolder.get(folderKey);
+        if (!fObj) {
+          fObj = { leftFreq: new Map(), rightFreq: new Map() };
+          byFolder.set(folderKey, fObj);
+        }
+        fObj.leftFreq.set(normL, (fObj.leftFreq.get(normL) || 0) + 1);
+        fObj.rightFreq.set(normR, (fObj.rightFreq.get(normR) || 0) + 1);
+      }
+    }
+  }
+
+  return { leftFreq, rightFreq, byFolder, knownArtists };
+}
+
+function resolveTrackMetadataFromSources(params = {}) {
+  const fileName = params.fileName || 'Unknown.mp3';
+  const folderName = params.folderName || '';
+  const folderPath = params.folderPath || folderName;
+  const c = params.customMeta || {};
+
+  const customTitle = sanitizeMetadataField(c.title, 'title');
+  const customArtist = sanitizeMetadataField(c.artist, 'artist');
+  const customAlbum = sanitizeMetadataField(c.album, 'album');
+  const customGenre = sanitizeMetadataField(c.genre, 'genre');
+
+  const embTitle = sanitizeMetadataField(params.embeddedTitle, 'title');
+  const embArtist = sanitizeMetadataField(params.embeddedArtist, 'artist');
+  const embAlbum = sanitizeMetadataField(params.embeddedAlbum, 'album');
+  const embGenre = sanitizeMetadataField(params.embeddedGenre, 'genre');
+
+  const stripped = stripFilenameToBase(fileName);
+  const isMediaStoreFallbackTitle = !!(
+    params.embeddedTitleIsFilenameFallback ||
+    (!embArtist && embTitle && normalizeMetaCompareKey(embTitle) === normalizeMetaCompareKey(stripped.rawStem))
+  );
+
+  const smart = parseSmartFilename(fileName, {
+    embeddedTitle: embTitle,
+    embeddedTitleIsFilenameFallback: isMediaStoreFallbackTitle,
+    folderName,
+    folderPath,
+    batchHints: params.batchHints || null,
+    knownArtists: params.knownArtists || null
+  });
+
+  let title = '';
+  let titleSource = 'filename';
+  if (customTitle) {
+    title = customTitle;
+    titleSource = 'custom';
+  } else if (embTitle && !isMediaStoreFallbackTitle) {
+    title = embTitle;
+    titleSource = params.embeddedTagSource || 'tag';
+  } else if (smart.title) {
+    title = smart.title;
+    titleSource = 'filename';
+  } else if (embTitle) {
+    title = embTitle;
+    titleSource = 'filename';
+  } else {
+    title = 'Unknown';
+    titleSource = 'filename';
+  }
+
+  let artist = '';
+  let artistSource = 'none';
+  if (customArtist) {
+    artist = customArtist;
+    artistSource = 'custom';
+  } else if (embArtist) {
+    artist = embArtist;
+    artistSource = params.embeddedTagSource || 'tag';
+  } else if (smart.artist) {
+    artist = smart.artist;
+    artistSource = 'filename';
+  } else {
+    artist = 'Nghệ sĩ chưa biết';
+    artistSource = 'none';
+  }
+
+  const album = customAlbum || embAlbum || folderName || 'Album chưa biết';
+  const genre = customGenre || embGenre || 'Chưa phân loại';
+
+  return {
+    title,
+    artist,
+    album,
+    genre,
+    trackNo: Number(params.trackNo || smart.trackNo || 0),
+    titleSource,
+    artistSource,
+    metaVer: YMS_META_SCANNER_VERSION,
+    smart
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.YMS_META_SCANNER_VERSION = YMS_META_SCANNER_VERSION;
+  window.sanitizeMetadataField = sanitizeMetadataField;
+  window.normalizeMetaCompareKey = normalizeMetaCompareKey;
+  window.isGenericMusicFolderName = isGenericMusicFolderName;
+  window.isVersionOrQualifierSegment = isVersionOrQualifierSegment;
+  window.stripFilenameToBase = stripFilenameToBase;
+  window.parseSmartFilename = parseSmartFilename;
+  window.buildFilenameBatchHints = buildFilenameBatchHints;
+  window.resolveTrackMetadataFromSources = resolveTrackMetadataFromSources;
+}
+
 function decodeTextBytes(bytes, encodingByte) {
   if (!bytes || !bytes.length) return '';
   try {
+    let raw = '';
     if (encodingByte === 1 || encodingByte === 2) {
       let littleEndian = (encodingByte === 1);
       let start = 0;
@@ -712,14 +1210,14 @@ function decodeTextBytes(bytes, encodingByte) {
         else if (bytes[0] === 0xFE && bytes[1] === 0xFF) { littleEndian = false; start = 2; }
       }
       const dec = new TextDecoder(littleEndian ? 'utf-16le' : 'utf-16be');
-      return dec.decode(bytes.subarray(start)).replace(/\0+$/, '').trim();
+      raw = dec.decode(bytes.subarray(start));
+    } else if (encodingByte === 3) {
+      raw = new TextDecoder('utf-8').decode(bytes);
+    } else {
+      const utf8Try = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      raw = !utf8Try.includes('\uFFFD') ? utf8Try : new TextDecoder('iso-8859-1').decode(bytes);
     }
-    if (encodingByte === 3) {
-      return new TextDecoder('utf-8').decode(bytes).replace(/\0+$/, '').trim();
-    }
-    const utf8Try = new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/\0+$/, '').trim();
-    if (!utf8Try.includes('\uFFFD')) return utf8Try;
-    return new TextDecoder('iso-8859-1').decode(bytes).replace(/\0+$/, '').trim();
+    return sanitizeMetadataField(raw, 'text') || '';
   } catch (e) {
     return '';
   }
@@ -898,19 +1396,44 @@ function parseFlacPictureBytes(picBytes) {
 function applyVorbisCommentEntry(entry, out) {
   const eqIdx = entry.indexOf('=');
   if (eqIdx <= 0) return;
-  const k = entry.slice(0, eqIdx).toUpperCase();
-  const v = entry.slice(eqIdx + 1).trim();
-  if (!v) return;
-  if (k === 'TITLE') out.title = v;
-  else if (k === 'ARTIST') out.artist = v;
-  else if (k === 'ALBUM') out.album = v;
-  else if (k === 'GENRE') out.genre = v;
-  else if (k === 'DATE' || k === 'YEAR') out.year = v.slice(0, 4);
-  else if (k === 'TRACKNUMBER') out.trackNo = parseInt(v.split('/')[0], 10) || out.trackNo;
-  else if (k === 'LYRICS' || k === 'UNSYNCEDLYRICS') out.lyrics = v;
-  else if (k === 'METADATA_BLOCK_PICTURE' && (!out.pictureBlob || !out._hasFrontCover) && v.length <= 5600000) {
+  const k = entry.slice(0, eqIdx).trim().toUpperCase();
+  const rawVal = entry.slice(eqIdx + 1);
+  if (!rawVal || !rawVal.trim()) return;
+  if (k === 'TITLE') {
+    const v = sanitizeMetadataField(rawVal, 'title');
+    if (v) out.title = v;
+  } else if (k === 'ARTIST') {
+    const v = sanitizeMetadataField(rawVal, 'artist');
+    if (v) {
+      if (!out._artists) out._artists = [];
+      if (!out._artists.some(x => x.toLowerCase() === v.toLowerCase())) {
+        out._artists.push(v);
+      }
+      out.artist = out._artists.join(', ');
+    }
+  } else if (k === 'ALBUMARTIST' || k === 'ALBUM ARTIST') {
+    const v = sanitizeMetadataField(rawVal, 'artist');
+    if (v && !out._albumArtist) out._albumArtist = v;
+  } else if (k === 'PERFORMER') {
+    const v = sanitizeMetadataField(rawVal, 'artist');
+    if (v && !out._performer) out._performer = v;
+  } else if (k === 'ALBUM') {
+    const v = sanitizeMetadataField(rawVal, 'album');
+    if (v) out.album = v;
+  } else if (k === 'GENRE') {
+    const v = sanitizeMetadataField(rawVal, 'genre');
+    if (v) out.genre = v;
+  } else if (k === 'DATE' || k === 'YEAR') {
+    const v = sanitizeMetadataField(rawVal, 'text');
+    if (v) out.year = v.slice(0, 4);
+  } else if (k === 'TRACKNUMBER') {
+    out.trackNo = parseInt(rawVal.trim().split('/')[0], 10) || out.trackNo;
+  } else if (k === 'LYRICS' || k === 'UNSYNCEDLYRICS') {
+    const v = rawVal.trim();
+    if (v) out.lyrics = v;
+  } else if (k === 'METADATA_BLOCK_PICTURE' && (!out.pictureBlob || !out._hasFrontCover) && rawVal.trim().length <= 5600000) {
     try {
-      const picBytes = decodeBase64ToUint8Array(v);
+      const picBytes = decodeBase64ToUint8Array(rawVal.trim());
       const parsedPic = parseFlacPictureBytes(picBytes);
       if (parsedPic && parsedPic.blob) {
         if (!out.pictureBlob || parsedPic.picType === 3) {
@@ -940,8 +1463,13 @@ function parseId3TagBuffer(bytes, out) {
 
   let pos = 0;
   if ((flags & 0x40) && pos + 4 <= tagSlice.length) {
-    const extSize = verMajor === 4 ? readSynchsafeInt(tagView, pos) : tagView.getUint32(pos);
-    pos += Math.max(4, extSize);
+    if (verMajor === 4) {
+      const extSize = readSynchsafeInt(tagView, pos);
+      pos += Math.max(4, extSize);
+    } else {
+      const extSize = tagView.getUint32(pos);
+      pos += 4 + Math.max(0, extSize);
+    }
   }
 
   const isV22 = (verMajor === 2);
@@ -965,17 +1493,26 @@ function parseId3TagBuffer(bytes, out) {
     if (verMajor === 4 && (globalUnsync || (frameFlags & 0x0002) !== 0)) {
       fData = removeId3UnsyncBytes(fData);
     }
+    if (verMajor === 4 && (frameFlags & 0x0001) !== 0 && fData.length > 4) {
+      fData = fData.subarray(4);
+    }
     if (frameId === 'TIT2' || frameId === 'TT2') {
-      out.title = decodeTextBytes(fData.subarray(1), fData[0]) || out.title;
+      const val = sanitizeMetadataField(decodeTextBytes(fData.subarray(1), fData[0]), 'title');
+      if (val) out.title = val;
     } else if (frameId === 'TPE1' || frameId === 'TP1') {
-      out.artist = decodeTextBytes(fData.subarray(1), fData[0]) || out.artist;
+      const val = sanitizeMetadataField(decodeTextBytes(fData.subarray(1), fData[0]), 'artist');
+      if (val) out.artist = val;
+    } else if (frameId === 'TPE2' || frameId === 'TP2' || frameId === 'TPE3' || frameId === 'TP3') {
+      const val = sanitizeMetadataField(decodeTextBytes(fData.subarray(1), fData[0]), 'artist');
+      if (val && !out._albumArtist) out._albumArtist = val;
     } else if (frameId === 'TALB' || frameId === 'TAL') {
-      out.album = decodeTextBytes(fData.subarray(1), fData[0]) || out.album;
+      const val = sanitizeMetadataField(decodeTextBytes(fData.subarray(1), fData[0]), 'album');
+      if (val) out.album = val;
     } else if (frameId === 'TCON' || frameId === 'TCO') {
-      const g = decodeId3Genre(decodeTextBytes(fData.subarray(1), fData[0]));
+      const g = sanitizeMetadataField(decodeId3Genre(decodeTextBytes(fData.subarray(1), fData[0])), 'genre');
       if (g) out.genre = g;
     } else if (frameId === 'TYER' || frameId === 'TDRC' || frameId === 'TYE') {
-      const yr = decodeTextBytes(fData.subarray(1), fData[0]);
+      const yr = sanitizeMetadataField(decodeTextBytes(fData.subarray(1), fData[0]), 'text');
       if (yr) out.year = yr.slice(0, 4);
     } else if (frameId === 'TRCK' || frameId === 'TRK') {
       const trk = decodeTextBytes(fData.subarray(1), fData[0]);
@@ -1052,13 +1589,17 @@ async function parseId3Metadata(file) {
       const tailBuf = await file.slice(file.size - 128, file.size).arrayBuffer();
       const tail = new Uint8Array(tailBuf);
       if (tail[0] === 0x54 && tail[1] === 0x41 && tail[2] === 0x47) {
-        if (!out.title) out.title = decodeTextBytes(tail.subarray(3, 33), 0) || null;
-        if (!out.artist) out.artist = decodeTextBytes(tail.subarray(33, 63), 0) || null;
-        if (!out.album) out.album = decodeTextBytes(tail.subarray(63, 93), 0) || null;
-        if (!out.year) out.year = decodeTextBytes(tail.subarray(93, 97), 0) || null;
-        if (!out.genre && tail[127] < ID3V1_GENRES.length) out.genre = ID3V1_GENRES[tail[127]];
+        if (!out.title) out.title = sanitizeMetadataField(decodeTextBytes(tail.subarray(3, 33), 0), 'title');
+        if (!out.artist) out.artist = sanitizeMetadataField(decodeTextBytes(tail.subarray(33, 63), 0), 'artist');
+        if (!out.album) out.album = sanitizeMetadataField(decodeTextBytes(tail.subarray(63, 93), 0), 'album');
+        if (!out.year) out.year = sanitizeMetadataField(decodeTextBytes(tail.subarray(93, 97), 0), 'text');
+        if (!out.genre && tail[127] < ID3V1_GENRES.length) out.genre = sanitizeMetadataField(ID3V1_GENRES[tail[127]], 'genre');
       }
     } catch (e) {}
+  }
+
+  if (!out.artist && out._albumArtist) {
+    out.artist = out._albumArtist;
   }
 
   if (file.name && file.name.toLowerCase().endsWith('.mp3')) {
@@ -1073,9 +1614,43 @@ async function parseId3Metadata(file) {
 async function parseFlacMetadata(file) {
   const result = { title: null, artist: null, album: null, genre: null, year: null, trackNo: 0, lyrics: null, pictureBlob: null, sampleRate: 44100, bitDepth: 16, bitrate: 0, duration: 0 };
   try {
-    const magicBuf = await file.slice(0, 4).arrayBuffer();
-    if (new DataView(magicBuf).getUint32(0) !== 0x664C6143) return result;
-    let offset = 4;
+    let flacStart = 0;
+    const headProbeSize = Math.min(file.size, 65536);
+    const headProbeBuf = await file.slice(0, headProbeSize).arrayBuffer();
+    const headView = new DataView(headProbeBuf);
+    const headBytes = new Uint8Array(headProbeBuf);
+
+    if (headProbeBuf.byteLength >= 4 && headView.getUint32(0) === 0x664C6143) {
+      flacStart = 0;
+    } else if (headProbeBuf.byteLength >= 10 && headBytes[0] === 0x49 && headBytes[1] === 0x44 && headBytes[2] === 0x33) {
+      const id3TagSize = readSynchsafeInt(headView, 6);
+      const id3End = 10 + id3TagSize;
+      if (id3End <= headProbeBuf.byteLength) {
+        parseId3TagBuffer(headBytes.subarray(0, id3End), result);
+      } else if (id3End <= 16777216 && file.size >= id3End) {
+        const fullId3Buf = await file.slice(0, id3End).arrayBuffer();
+        parseId3TagBuffer(new Uint8Array(fullId3Buf), result);
+      }
+      const searchStart = Math.max(0, id3End);
+      const searchBuf = await file.slice(searchStart, Math.min(file.size, searchStart + 4096)).arrayBuffer();
+      const sb = new Uint8Array(searchBuf);
+      let found = -1;
+      for (let i = 0; i + 4 <= sb.length; i++) {
+        if (sb[i] === 0x66 && sb[i + 1] === 0x4C && sb[i + 2] === 0x61 && sb[i + 3] === 0x43) {
+          found = searchStart + i;
+          break;
+        }
+      }
+      if (found < 0) {
+        if (!result.artist && result._albumArtist) result.artist = result._albumArtist;
+        return result;
+      }
+      flacStart = found;
+    } else {
+      return result;
+    }
+
+    let offset = flacStart + 4;
     while (offset + 4 < file.size) {
       const hdrBuf = await file.slice(offset, offset + 4).arrayBuffer();
       const hdrView = new DataView(hdrBuf);
@@ -1130,6 +1705,9 @@ async function parseFlacMetadata(file) {
       offset += length;
       if (isLast) break;
     }
+    if (!result.artist) {
+      result.artist = result._albumArtist || result._performer || null;
+    }
   } catch (e) {}
   return result;
 }
@@ -1158,7 +1736,8 @@ async function parseMp4Metadata(file) {
     const buf = await file.slice(moovOffset, moovOffset + moovSize).arrayBuffer();
     const view = new DataView(buf);
     const bytes = new Uint8Array(buf);
-    const dec = new TextDecoder('utf-8');
+    const decUtf8 = new TextDecoder('utf-8');
+    const decUtf16 = new TextDecoder('utf-16be');
 
     function isValidChildList(start, end) {
       if (start + 8 > end) return false;
@@ -1202,17 +1781,33 @@ async function parseMp4Metadata(file) {
                 out.pictureBlob = new Blob([payload], { type: normalizeImageMime(declaredMime, payload) });
               } else if (atom === 'gnre' && payload.length >= 2 && !out.genre) {
                 const gCode = ((payload[0] << 8) | payload[1]) - 1;
-                if (gCode >= 0 && gCode < ID3V1_GENRES.length) out.genre = ID3V1_GENRES[gCode];
+                if (gCode >= 0 && gCode < ID3V1_GENRES.length) out.genre = sanitizeMetadataField(ID3V1_GENRES[gCode], 'genre');
               } else if (atom === 'trkn' && payload.length >= 4 && !out.trackNo) {
                 out.trackNo = (payload[2] << 8) | payload[3];
-              } else if (flag === 1) {
-                const txt = dec.decode(payload).trim();
-                if (atom === '\xA9nam' && txt) out.title = txt;
-                else if ((atom === '\xA9ART' || atom === 'aART') && txt && !out.artist) out.artist = txt;
-                else if (atom === '\xA9alb' && txt) out.album = txt;
-                else if (atom === '\xA9gen' && txt) out.genre = txt;
-                else if (atom === '\xA9day' && txt) out.year = txt.slice(0, 4);
-                else if (atom === '\xA9lyr' && txt) out.lyrics = txt;
+              } else if (flag === 1 || flag === 2) {
+                const rawTxt = (flag === 2) ? decUtf16.decode(payload) : decUtf8.decode(payload);
+                if (atom === '\xA9nam') {
+                  const txt = sanitizeMetadataField(rawTxt, 'title');
+                  if (txt) out.title = txt;
+                } else if (atom === '\xA9ART') {
+                  const txt = sanitizeMetadataField(rawTxt, 'artist');
+                  if (txt) out._trackArtist = txt;
+                } else if (atom === 'aART') {
+                  const txt = sanitizeMetadataField(rawTxt, 'artist');
+                  if (txt && !out._albumArtist) out._albumArtist = txt;
+                } else if (atom === '\xA9alb') {
+                  const txt = sanitizeMetadataField(rawTxt, 'album');
+                  if (txt) out.album = txt;
+                } else if (atom === '\xA9gen') {
+                  const txt = sanitizeMetadataField(rawTxt, 'genre');
+                  if (txt) out.genre = txt;
+                } else if (atom === '\xA9day') {
+                  const txt = sanitizeMetadataField(rawTxt, 'text');
+                  if (txt) out.year = txt.slice(0, 4);
+                } else if (atom === '\xA9lyr') {
+                  const txt = rawTxt.replace(/\0+$/, '').trim();
+                  if (txt) out.lyrics = txt;
+                }
               }
             }
             dp += dsz;
@@ -1222,6 +1817,7 @@ async function parseMp4Metadata(file) {
       }
     }
     walkAtoms(8, buf.byteLength);
+    out.artist = out._trackArtist || out._albumArtist || null;
     if (out.duration > 0) out.bitrate = Math.round((file.size * 8) / (out.duration * 1000));
   } catch (e) {}
   return out;
@@ -1238,7 +1834,6 @@ async function parseWavMetadata(file) {
     if (riff !== 'RIFF' || wave !== 'WAVE') return out;
 
     let p = 12, byteRate = 0, dataSize = 0, chunkGuard = 0;
-    const dec = new TextDecoder('utf-8');
     while (p + 8 <= file.size && chunkGuard < 256) {
       chunkGuard++;
       const chBuf = await file.slice(p, p + 8).arrayBuffer();
@@ -1270,12 +1865,23 @@ async function parseWavMetadata(file) {
             const subSz = lv.getUint32(ip + 4, true);
             ip += 8;
             if (ip + subSz <= lb.length) {
-              const val = dec.decode(lb.subarray(ip, ip + subSz)).replace(/\0+$/, '').trim();
-              if (subId === 'INAM' && val && !out.title) out.title = val;
-              else if (subId === 'IART' && val && !out.artist) out.artist = val;
-              else if (subId === 'IPRD' && val && !out.album) out.album = val;
-              else if (subId === 'IGNR' && val && !out.genre) out.genre = val;
-              else if (subId === 'ICRD' && val && !out.year) out.year = val.slice(0, 4);
+              const rawVal = decodeTextBytes(lb.subarray(ip, ip + subSz), 0);
+              if (subId === 'INAM') {
+                const v = sanitizeMetadataField(rawVal, 'title');
+                if (v && !out.title) out.title = v;
+              } else if (subId === 'IART') {
+                const v = sanitizeMetadataField(rawVal, 'artist');
+                if (v && !out.artist) out.artist = v;
+              } else if (subId === 'IPRD') {
+                const v = sanitizeMetadataField(rawVal, 'album');
+                if (v && !out.album) out.album = v;
+              } else if (subId === 'IGNR') {
+                const v = sanitizeMetadataField(rawVal, 'genre');
+                if (v && !out.genre) out.genre = v;
+              } else if (subId === 'ICRD') {
+                const v = sanitizeMetadataField(rawVal, 'text');
+                if (v && !out.year) out.year = v.slice(0, 4);
+              }
             }
             ip += subSz + (subSz % 2);
           }
@@ -1290,6 +1896,7 @@ async function parseWavMetadata(file) {
       p += step;
     }
 
+    if (!out.artist && out._albumArtist) out.artist = out._albumArtist;
     if (byteRate > 0) {
       const effectiveData = dataSize > 0 ? dataSize : Math.max(0, file.size - 44);
       out.duration = effectiveData / byteRate;
@@ -1397,6 +2004,10 @@ async function parseOggMetadata(file) {
       }
     }
 
+    if (!out.artist) {
+      out.artist = out._albumArtist || out._performer || null;
+    }
+
     const tailStart = Math.max(0, file.size - 65536);
     const tailBuf = await file.slice(tailStart, file.size).arrayBuffer();
     const tBytes = new Uint8Array(tailBuf);
@@ -1472,22 +2083,34 @@ async function computeCoverFingerprint(blob) {
   return `${blob.size}_${(h >>> 0).toString(36)}`;
 }
 
-async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, fileHandle, existingSong = null) {
+async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, fileHandle, existingSong = null, scanContext = null) {
   const parsed = await extractUnifiedAudioMetadata(fileObj);
   let duration = parsed.duration || 0;
   if (duration <= 0) {
     duration = await probeAudioDurationFallback(fileObj);
   }
 
-  const smartName = parseSmartFilename(fileObj.name);
   const c = customMetaDb[key] || customMetaDb[fileObj.name] || {};
   const ext = (fileObj.name.split('.').pop() || 'AUDIO').toUpperCase();
-
-  const resolvedTitle = c.title || parsed.title || smartName.title;
-  const resolvedArtist = c.artist || parsed.artist || smartName.artist || 'Nghệ sĩ chưa biết';
-  const resolvedAlbum = c.album || parsed.album || folderName;
-  const resolvedGenre = c.genre || parsed.genre || 'Chưa phân loại';
   const cleanFolderPath = (folderPath || '').replace(/\/$/, '') || folderName;
+  const resolved = resolveTrackMetadataFromSources({
+    fileName: fileObj.name,
+    folderName: folderName,
+    folderPath: cleanFolderPath,
+    embeddedTitle: parsed.title,
+    embeddedArtist: parsed.artist,
+    embeddedAlbum: parsed.album,
+    embeddedGenre: parsed.genre,
+    trackNo: parsed.trackNo,
+    customMeta: c,
+    batchHints: scanContext && scanContext.batchHints ? scanContext.batchHints : null,
+    knownArtists: scanContext && scanContext.knownArtists ? scanContext.knownArtists : null
+  });
+
+  const resolvedTitle = resolved.title;
+  const resolvedArtist = resolved.artist;
+  const resolvedAlbum = resolved.album;
+  const resolvedGenre = resolved.genre;
 
   const song = existingSong || {
     id: allSongs.length,
@@ -1511,8 +2134,11 @@ async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, 
   song.artist = resolvedArtist;
   song.album = resolvedAlbum;
   song.genre = resolvedGenre;
+  song.titleSource = resolved.titleSource;
+  song.artistSource = resolved.artistSource;
+  song.metaVer = YMS_META_SCANNER_VERSION;
   song.year = parsed.year || null;
-  song.trackNo = parsed.trackNo || smartName.trackNo || 0;
+  song.trackNo = resolved.trackNo || 0;
   song.folder = folderName;
   song.folderPath = cleanFolderPath;
   song.missing = false;
@@ -1599,6 +2225,9 @@ async function buildLightweightSongRecord(fileObj, key, folderPath, folderName, 
     artist: song.artist,
     album: song.album,
     genre: song.genre,
+    titleSource: song.titleSource,
+    artistSource: song.artistSource,
+    metaVer: song.metaVer,
     year: song.year,
     trackNo: song.trackNo,
     folder: song.folder,

@@ -167,8 +167,15 @@
       contain: strict;
       transition: opacity 0.38s ease, visibility 0.38s ease;
     }
-    body.perf-tier-low .dyn-bg-stage {
+    body.perf-tier-low .dyn-bg-stage,
+    body.perf-tier-medium .dyn-bg-stage,
+    body.is-android-webview .dyn-bg-stage,
+    body.yms-battery-saver .dyn-bg-stage {
       filter: saturate(var(--bg-saturation, 1.5));
+    }
+    body.perf-tier-low .dyn-orb-4,
+    body.yms-battery-saver .dyn-orb-4 {
+      display: none !important;
     }
     body.theme-light .dyn-bg-stage {
       opacity: calc(var(--dyn-bg-opacity, 0.62) * 0.36);
@@ -235,13 +242,16 @@
       animation: dynOrbOrbit4 47s ease-in-out -21s infinite;
     }
 
-    body.bg-mode-dynamic:not(.dyn-bg-paused):not(.theme-amoled):not(.bg-out-of-scope) .dyn-bg-layer.is-active .dyn-orb {
+    body.bg-mode-dynamic:not(.dyn-bg-paused):not(.theme-amoled):not(.bg-out-of-scope):not(.yms-battery-saver):not(.yms-reduced-motion) .dyn-bg-layer.is-active .dyn-orb,
+    body.bg-mode-dynamic.theme-amoled.amoled-gradient-enabled:not(.dyn-bg-paused):not(.bg-out-of-scope):not(.yms-battery-saver):not(.yms-reduced-motion) .dyn-bg-layer.is-active .dyn-orb {
       will-change: transform;
     }
     body.dyn-bg-paused .dyn-orb,
     body:not(.bg-mode-dynamic) .dyn-orb,
-    body.theme-amoled .dyn-orb,
-    body.bg-out-of-scope .dyn-orb {
+    body.theme-amoled:not(.amoled-gradient-enabled) .dyn-orb,
+    body.bg-out-of-scope .dyn-orb,
+    body.yms-battery-saver .dyn-orb,
+    body.yms-reduced-motion .dyn-orb {
       animation-play-state: paused !important;
       will-change: auto;
     }
@@ -283,6 +293,11 @@
     body.bg-mode-dynamic .blur-image {
       opacity: calc(var(--bg-img-opacity, 0.9) * 0.44);
     }
+    body.bg-mode-dynamic.perf-tier-low .blur-image,
+    body.bg-mode-dynamic.yms-battery-saver .blur-image {
+      opacity: 0 !important;
+      visibility: hidden !important;
+    }
     body.bg-mode-dynamic.theme-light .blur-image {
       opacity: calc(var(--bg-img-opacity, 0.9) * 0.24);
     }
@@ -321,23 +336,49 @@
           rgba(244, 246, 250, 0.56) 100%);
     }
 
+    /* AMOLED Protection: preserve true #000000 OLED black by default, or allow Gradient & Dynamic Art if explicitly enabled */
+    body.theme-amoled:not(.amoled-gradient-enabled) .blur-backdrop {
+      display: none !important;
+    }
+    body.theme-amoled.amoled-gradient-enabled .blur-backdrop {
+      display: block !important;
+      background: #000000;
+    }
+    body.theme-amoled.amoled-gradient-enabled .blur-image,
+    body.theme-amoled.amoled-gradient-enabled .blur-vignette {
+      display: none !important;
+    }
+    body.theme-amoled.amoled-gradient-enabled .bg-gradient-overlay {
+      background:
+        radial-gradient(ellipse 118% 82% at 50% 18%,
+          rgba(var(--bg-grad-rgb, var(--primary-rgb)), calc(0.68 * var(--bg-grad-strength, 0.45))) 0%,
+          rgba(var(--bg-grad-rgb, var(--primary-rgb)), calc(0.28 * var(--bg-grad-strength, 0.45))) 48%,
+          transparent 84%),
+        linear-gradient(180deg,
+          rgba(var(--bg-grad-secondary-rgb, var(--bg-grad-rgb, var(--primary-rgb))), calc(0.26 * var(--bg-grad-strength, 0.45))) 0%,
+          rgba(0, 0, 0, 0.35) 58%,
+          #000000 100%);
+    }
+    body.theme-amoled.amoled-gradient-enabled.bg-mode-gradient .bg-gradient-overlay {
+      opacity: 1;
+    }
+    body.theme-amoled .app-container,
+    body.theme-amoled.bg-out-of-scope .app-container {
+      background: #000000 !important;
+    }
+    body.theme-amoled.amoled-gradient-enabled:not(.bg-out-of-scope) .app-container {
+      background: transparent !important;
+    }
+
     /* Strict Background Scope & List Gradient Enforcement */
-    body.bg-out-of-scope .blur-backdrop {
+    body.bg-out-of-scope .blur-backdrop,
+    body.bg-out-of-scope .bg-gradient-overlay {
       opacity: 0 !important;
       visibility: hidden !important;
     }
     body:not(.bg-grad-lists-enabled).on-folders-tab .bg-gradient-overlay,
     body:not(.bg-grad-lists-enabled).on-youtube-tab .bg-gradient-overlay {
       opacity: 0 !important;
-    }
-
-    /* AMOLED Protection: preserve true #000000 OLED black regardless of custom background settings */
-    body.theme-amoled .blur-backdrop {
-      display: none !important;
-    }
-    body.theme-amoled .app-container,
-    body.theme-amoled.bg-out-of-scope .app-container {
-      background: #000000 !important;
     }
 
     .app-container {
@@ -422,9 +463,6 @@
       -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       transform: translate3d(0, 0, 0);
-      will-change: auto;
-    }
-    body.on-player-tab .visualizer-canvas {
       will-change: transform;
     }
 
@@ -611,8 +649,9 @@
     .vinyl-arm {
       z-index: 5;
       transform-origin: 73.3333% 14.1176%;
-      transform: rotate(-27deg);
-      transition: transform 0.68s var(--ease-out-expo);
+      transform: translate3d(0, 0, 0) rotate(-27deg);
+      backface-visibility: hidden;
+      transition: transform 0.78s cubic-bezier(0.33, 0.08, 0.22, 1);
     }
     .is-vinyl .vinyl-disc,
     .is-vinyl .vinyl-arm-base,
@@ -634,10 +673,11 @@
     .vinyl-cover-rotor.is-spin-fallback.is-spin-running {
       animation-play-state: running;
     }
-    .is-vinyl.playing .vinyl-arm { transform: rotate(-14.5deg); }
+    .is-vinyl.playing .vinyl-arm { transform: translate3d(0, 0, 0) rotate(-14.5deg); }
     body.on-player-tab .vinyl-disc.is-spin-active,
     body.on-player-tab .vinyl-cover-rotor.is-spin-active,
-    body.on-player-tab .is-vinyl.playing .vinyl-arm { will-change: transform; }
+    body.on-player-tab:not(.yms-reduced-motion) .is-vinyl .vinyl-arm,
+    body.on-player-tab:not(.yms-reduced-motion) #tab-player.layout-half-vinyl .vinyl-arm { will-change: transform; }
     body.is-android-webview #tonearm-pivot-base,
     body.is-android-webview #tonearm-moving-assembly g[filter] {
       filter: none !important;
@@ -875,10 +915,10 @@
     }
     #tab-player.layout-half-vinyl .vinyl-arm {
       transform-origin: 73.3333% 14.1176%;
-      transform: rotate(-18deg);
+      transform: translate3d(0, 0, 0) rotate(-18deg);
       z-index: 15;
     }
-    #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm { transform: rotate(2deg); }
+    #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm { transform: translate3d(0, 0, 0) rotate(2deg); }
 
     #tab-player.layout-half-vinyl .hv-side-controls {
       display: flex; flex-direction: column; gap: 10px;
@@ -2342,7 +2382,7 @@
       inset: 0;
       opacity: 0;
       pointer-events: none;
-      filter: blur(min(var(--dyn-bg-blur, 26px), 16px)) saturate(var(--bg-saturation, 1.5));
+      filter: saturate(var(--bg-saturation, 1.5));
       background:
         radial-gradient(circle at 22% 24%, rgba(var(--dyn-bg-c1, 112, 78, 178), 0.90) 0%, transparent 56%),
         radial-gradient(circle at 82% 22%, rgba(var(--dyn-bg-c2, 76, 108, 176), 0.86) 0%, transparent 56%),
@@ -2369,8 +2409,8 @@
     body:not(.bg-grad-lists-enabled) .bg-preview-grad-list,
     body.theme-amoled .bg-preview-img,
     body.theme-amoled .bg-preview-vignette,
-    body.theme-amoled .bg-preview-grad,
-    body.theme-amoled .bg-preview-dyn-orbs {
+    body.theme-amoled:not(.amoled-gradient-enabled) .bg-preview-grad,
+    body.theme-amoled:not(.amoled-gradient-enabled) .bg-preview-dyn-orbs {
       opacity: 0 !important;
     }
     body.theme-amoled .bg-preview-pane {
@@ -2754,6 +2794,8 @@
       -webkit-backdrop-filter: none;
       overflow: hidden;
       pointer-events: none;
+      transform: translate3d(0, var(--yt-lrc-offset-y, 0px), 0);
+      transition: transform 0.2s var(--ease-out-expo);
       z-index: 16;
     }
     body.source-youtube.on-player-tab:not(.player-mode-half-vinyl):not(.yms-in-pip) .yt-player-lyrics {
@@ -5751,12 +5793,63 @@
       animation-duration: 0.16s !important;
     }
 
+    body.yms-battery-saver .art-glow,
+    body.yms-battery-saver .art-glow.playing,
+    body.yms-reduced-motion .art-glow,
+    body.yms-reduced-motion .art-glow.playing {
+      animation: none !important;
+      filter: none !important;
+    }
+    body.yms-battery-saver .art-glow,
+    body.yms-battery-saver .art-glow.playing {
+      display: none !important;
+    }
+    body.yms-battery-saver .is-vinyl .art-glow,
+    body.yms-battery-saver .is-vinyl .art-glow.playing {
+      display: block !important;
+      opacity: 0.30 !important;
+      transform: scale(1) translate3d(0, 0, 0) !important;
+    }
+    body.yms-battery-saver #tonearm-pivot-base,
+    body.yms-battery-saver #tonearm-moving-assembly g[filter],
+    body.yms-battery-saver .wave-bar.head,
+    body.yms-battery-saver .wave-seek-wrapper.scrubbing .wave-bar.head {
+      filter: none !important;
+      box-shadow: none !important;
+    }
+    body.yms-battery-saver .vinyl-disc,
+    body.yms-battery-saver .vinyl-cover-rotor,
+    body.yms-battery-saver .eq-bar,
+    body.yms-reduced-motion .vinyl-disc,
+    body.yms-reduced-motion .vinyl-cover-rotor,
+    body.yms-reduced-motion .vinyl-arm,
+    body.yms-reduced-motion .eq-bar,
+    body.yms-reduced-motion .track-title.scroll-marquee,
+    body.yms-reduced-motion .hv-lyric-peek-marquee,
+    body.yms-reduced-motion .wave-bar.wave-enter,
+    body.yms-reduced-motion .yt-lrc-line,
+    body.yms-reduced-motion .dyn-orb,
+    body.yms-reduced-motion .tab-content.active {
+      animation: none !important;
+      transition: none !important;
+      will-change: auto !important;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .settings-subpage-view.active,
       .settings-home-view.entering,
       .yt-skeleton-card,
-      .yt-sentinel-spinner {
+      .yt-sentinel-spinner,
+      .art-glow,
+      .art-glow.playing,
+      .eq-bar,
+      .track-title.scroll-marquee,
+      .wave-bar.wave-enter,
+      .tab-content.active,
+      .tab-content.active.slide-from-right,
+      .tab-content.active.slide-from-left {
         animation: none !important;
+        transition: none !important;
       }
       .pa-view-enter-right,
       .pa-view-enter-left,
@@ -5766,9 +5859,14 @@
       .bottom-sheet,
       .hv-lyric-peek-marquee,
       .yt-lrc-line,
-      .dyn-orb {
+      .vinyl-disc,
+      .vinyl-cover-rotor,
+      .vinyl-arm,
+      .dyn-orb,
+      .dyn-bg-layer {
         animation: none !important;
         transition: none !important;
+        will-change: auto !important;
       }
     }
 

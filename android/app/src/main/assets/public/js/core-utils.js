@@ -183,6 +183,9 @@
       grp_bg_settings: 'Nền & Gradient (Background)',
       bg_preview_player: 'Player', bg_preview_lists: 'Danh sách',
       bg_amoled_notice: 'Chế độ AMOLED đang bật — nền thuần đen #000000 được giữ nguyên.',
+      bg_amoled_notice_grad: 'Chế độ AMOLED đang bật — Gradient & Dynamic Art hiển thị trên nền đen #000000.',
+      bg_amoled_gradient: 'Dùng nền Gradient & Dynamic Art trong AMOLED',
+      bg_amoled_gradient_sub: 'Cho phép hiển thị nền Gradient hoặc Dynamic Art trên nền thuần đen #000000 khi bật AMOLED',
       bg_mode: 'Kiểu nền (Background Mode)',
       bg_mode_sub: 'Chọn nền ảnh tĩnh, gradient tùy chỉnh hoặc nền động từ ảnh bìa',
       bg_mode_static: 'Nền tĩnh',
@@ -207,21 +210,45 @@
       bg_restore_btn: 'Khôi phục',
       viz_style: 'Sóng âm & Visualizer', grp_audio_eq: 'Equalizer 10 dải',
       eq_title: 'Tùy chỉnh 10 dải tần', grp_lyrics_sys: 'Lời nhạc & Hệ thống',
-      auto_trans: 'Dịch lời sang tiếng Việt', lyric_anim: 'Chế độ Spotify Lyric',
+      grp_lrc_display: 'Hiển thị lời bài hát',
+      lrc_fontsize: 'Cỡ chữ lời bài hát',
+      lrc_fontsize_sub: 'Điều chỉnh kích thước chữ hiển thị trong màn hình lời',
+      auto_trans: 'Dịch lời sang tiếng Việt',
+      auto_trans_sub: 'Hiển thị dòng dịch song song bên dưới lời gốc cho bài hát ngoại',
+      grp_lrc_motion: 'Hiệu ứng & Chuyển động',
+      lyric_anim: 'Chế độ Spotify Lyric',
+      lyric_anim_sub: 'Làm nổi dòng hiện tại, làm dịu ngữ cảnh và cuộn mượt theo nhịp',
       lyric_anim_speed: 'Tốc độ animation lời',
+      lyric_anim_speed_sub: 'Điều chỉnh tốc độ chuyển dòng và độ mượt của hiệu ứng',
+      word_sync: 'Đồng bộ từng từ (Word-by-Word)',
+      word_sync_sub: 'Tô sáng từng từ theo thời gian thực khi lời có mốc chi tiết',
       grp_yt_player_lyrics: 'Lời nhạc dưới video YouTube',
       yt_lrc_align: 'Căn chỉnh nội dung',
-      yt_lrc_offset: 'Vị trí theo chiều ngang',
+      yt_lrc_align_sub: 'Căn lề khối lời hiện tại và câu tiếp theo bên dưới video',
+      yt_lrc_offset: 'Vị trí theo chiều ngang (Ox)',
       yt_lrc_offset_sub: 'Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video',
+      yt_lrc_offset_y: 'Vị trí theo chiều dọc (Oy)',
+      yt_lrc_offset_y_sub: 'Dịch chuyển khối lời nhạc lên hoặc xuống dưới video',
       yt_lrc_fontsize: 'Kích thước font chữ',
       yt_lrc_fontsize_sub: 'Cỡ chữ lời bài hát hiển thị bên dưới video YouTube',
       language: 'Ngôn ngữ', sleep_timer: 'Hẹn giờ tắt nhạc',
       perf_mode: 'Hiệu năng thích ứng',
       grp_floating_pip: 'Cửa sổ nổi & PiP', fpip_enable: 'Chế độ cửa sổ nổi',
-      fpip_default_state: 'Trạng thái mặc định', fpip_show_lyrics: 'Hiển thị lời bài hát',
-      fpip_lyrics_anim: 'Hiệu ứng lời nổi', fpip_anim_style: 'Kiểu hiệu ứng chữ',
-      fpip_auto_snap: 'Tự bám cạnh màn hình', fpip_restore_state: 'Khôi phục trạng thái phát',
+      fpip_enable_sub: 'Bong bóng nổi kèm lời bài hát khi thoát khỏi ứng dụng',
+      fpip_default_state: 'Trạng thái mặc định',
+      fpip_default_state_sub: 'Kích thước hiển thị ban đầu khi bật cửa sổ nổi',
+      fpip_show_lyrics: 'Hiển thị lời bài hát',
+      fpip_show_lyrics_sub: 'Hiện lời đồng bộ khi mở rộng bong bóng nổi',
+      fpip_lyrics_anim: 'Hiệu ứng lời nổi',
+      fpip_lyrics_anim_sub: 'Chuyển dòng mượt mà trên cửa sổ nổi',
+      fpip_anim_style: 'Kiểu hiệu ứng chữ',
+      fpip_anim_style_sub: 'Chọn kiểu chuyển tiếp khi đổi sang câu lời tiếp theo',
+      fpip_auto_snap: 'Tự bám cạnh màn hình',
+      fpip_auto_snap_sub: 'Tự hít vào mép màn hình khi thả bong bóng',
+      fpip_restore_state: 'Khôi phục trạng thái phát',
+      fpip_restore_state_sub: 'Giữ lại màn hình và tiến trình khi quay lại ứng dụng',
       fpip_system_pip: 'Thu nhỏ cửa sổ (PiP)',
+      fpip_system_pip_sub: 'Thu gọn trình phát Android PiP khi thoát app nếu cửa sổ nổi đang tắt',
       fpip_perm_setup_title: 'Quyền hệ thống',
       fpip_check_all: 'Kiểm tra', fpip_recheck: 'Làm mới',
       fpip_coloros_guide: 'Hướng dẫn'
@@ -243,6 +270,9 @@
       grp_bg_settings: 'Background & Gradient',
       bg_preview_player: 'Player', bg_preview_lists: 'Lists',
       bg_amoled_notice: 'AMOLED Mode active — pure #000000 black background is preserved.',
+      bg_amoled_notice_grad: 'AMOLED Mode active — Gradient & Dynamic Art are enabled over pure #000000 black.',
+      bg_amoled_gradient: 'Gradient & Dynamic Art in AMOLED',
+      bg_amoled_gradient_sub: 'Allow Gradient or Dynamic Art backgrounds over pure #000000 OLED black in AMOLED mode',
       bg_mode: 'Background Mode',
       bg_mode_sub: 'Choose static artwork, custom gradient, or animated dynamic artwork',
       bg_mode_static: 'Static',
@@ -267,21 +297,45 @@
       bg_restore_btn: 'Restore',
       viz_style: 'Visualizer Style', grp_audio_eq: '10-Band Equalizer',
       eq_title: '10-Band Faders', grp_lyrics_sys: 'Lyrics & System',
-      auto_trans: 'Translate lyrics to Vietnamese', lyric_anim: 'Spotify Lyric Mode',
+      grp_lrc_display: 'Lyrics Display',
+      lrc_fontsize: 'Lyrics Font Size',
+      lrc_fontsize_sub: 'Adjust text size shown in the Lyrics screen',
+      auto_trans: 'Translate lyrics to Vietnamese',
+      auto_trans_sub: 'Show translated lines below original lyrics for foreign songs',
+      grp_lrc_motion: 'Effects & Motion',
+      lyric_anim: 'Spotify Lyric Mode',
+      lyric_anim_sub: 'Highlight active line, soften context, and scroll smoothly',
       lyric_anim_speed: 'Lyrics Animation Speed',
+      lyric_anim_speed_sub: 'Adjust line transition speed and animation smoothness',
+      word_sync: 'Word-by-Word Sync',
+      word_sync_sub: 'Highlight individual words in real time when timed lyrics exist',
       grp_yt_player_lyrics: 'YouTube Video Lyrics',
       yt_lrc_align: 'Content Alignment',
-      yt_lrc_offset: 'Horizontal Position',
+      yt_lrc_align_sub: 'Align current and next lyric lines directly beneath the video',
+      yt_lrc_offset: 'Horizontal Position (X-Axis)',
       yt_lrc_offset_sub: 'Shift the lyrics block left or right below the video',
+      yt_lrc_offset_y: 'Vertical Position (Y-Axis)',
+      yt_lrc_offset_y_sub: 'Shift the lyrics block up or down below the video',
       yt_lrc_fontsize: 'Font Size',
       yt_lrc_fontsize_sub: 'Text size for lyrics shown directly beneath YouTube video',
       language: 'Language', sleep_timer: 'Sleep Timer',
       perf_mode: 'Adaptive Performance',
       grp_floating_pip: 'Floating Window & PiP', fpip_enable: 'Floating Window Mode',
-      fpip_default_state: 'Default State', fpip_show_lyrics: 'Show Lyrics',
-      fpip_lyrics_anim: 'Floating Lyrics Animation', fpip_anim_style: 'Text Animation Style',
-      fpip_auto_snap: 'Auto Snap to Edge', fpip_restore_state: 'Restore Playback State',
+      fpip_enable_sub: 'Floating bubble with synchronized lyrics outside the app',
+      fpip_default_state: 'Default State',
+      fpip_default_state_sub: 'Initial window size when opening the floating bubble',
+      fpip_show_lyrics: 'Show Lyrics',
+      fpip_show_lyrics_sub: 'Show synchronized lyrics when the floating bubble expands',
+      fpip_lyrics_anim: 'Floating Lyrics Animation',
+      fpip_lyrics_anim_sub: 'Smooth line transition inside the floating window',
+      fpip_anim_style: 'Text Animation Style',
+      fpip_anim_style_sub: 'Choose transition effect when advancing to the next line',
+      fpip_auto_snap: 'Auto Snap to Edge',
+      fpip_auto_snap_sub: 'Snap floating bubble neatly to screen edges on release',
+      fpip_restore_state: 'Restore Playback State',
+      fpip_restore_state_sub: 'Keep screen and playback progress when returning to the app',
       fpip_system_pip: 'Minimize Window (PiP)',
+      fpip_system_pip_sub: 'Use Android PiP player when leaving the app if bubble is off',
       fpip_perm_setup_title: 'System Permissions',
       fpip_check_all: 'Check', fpip_recheck: 'Refresh',
       fpip_coloros_guide: 'Guide'
@@ -350,6 +404,8 @@
   root.ytLyricsAlign = (savedYtAlign === 'left' || savedYtAlign === 'right') ? savedYtAlign : 'center';
   var parsedYtOffsetX = parseInt(safeGetStorage('yms_yt_lrc_offset_x', '0'), 10);
   root.ytLyricsOffsetX = isFinite(parsedYtOffsetX) ? Math.max(-60, Math.min(60, parsedYtOffsetX)) : 0;
+  var parsedYtOffsetY = parseInt(safeGetStorage('yms_yt_lrc_offset_y', '0'), 10);
+  root.ytLyricsOffsetY = isFinite(parsedYtOffsetY) ? Math.max(-60, Math.min(60, parsedYtOffsetY)) : 0;
   var parsedYtFontSize = parseInt(safeGetStorage('yms_yt_lrc_fontsize', '16'), 10);
   root.ytLyricsFontSize = isFinite(parsedYtFontSize) ? Math.max(12, Math.min(24, parsedYtFontSize)) : 16;
   root.playerLayout = safeGetStorage('yms_player_layout', 'poweramp');
@@ -367,6 +423,7 @@
     bgGradColorMode: 'auto',
     bgGradColor: '#7c4dff',
     bgGradForLists: false,
+    amoledGradientEnabled: false,
     blurIntensity: 56,
     bgIntensity: 48,
     bgSaturation: 150,
@@ -399,6 +456,7 @@
   var savedBgColor = String(safeGetStorage('yms_bg_grad_color', BG_SETTINGS_DEFAULTS.bgGradColor) || '').trim();
   root.bgGradColor = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(savedBgColor) ? savedBgColor.toLowerCase() : BG_SETTINGS_DEFAULTS.bgGradColor;
   root.bgGradForLists = safeGetStorage('yms_bg_grad_lists', 'false') === 'true';
+  root.amoledGradientEnabled = safeGetStorage('yms_amoled_gradient', 'false') === 'true';
   var parsedBgIntensity = parseInt(safeGetStorage('yms_bg_intensity', String(BG_SETTINGS_DEFAULTS.bgIntensity)), 10);
   root.bgIntensity = isFinite(parsedBgIntensity) ? Math.max(0, Math.min(100, parsedBgIntensity)) : BG_SETTINGS_DEFAULTS.bgIntensity;
   var parsedBgSat = parseInt(safeGetStorage('yms_bg_saturation', String(BG_SETTINGS_DEFAULTS.bgSaturation)), 10);
@@ -495,10 +553,11 @@
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
     var effectiveBlur = Math.min(clamped, capPx);
-    var forceUiBlur = !!(root.userPrefs && root.userPrefs.forceUiBlur);
+    var forceUiBlur = !!(root.userPrefs && root.userPrefs.forceUiBlur) && !(perfProf && perfProf.batterySaver);
     var uiBlurDisabled = effectiveBlur === 0 || (!forceUiBlur && !!(perfProf && perfProf.uiBackdropFilter === 'none'));
     var tierName = perfProf ? perfProf.tier : 'high';
-    var blurKey = clamped + ':' + effectiveBlur + ':' + (uiBlurDisabled ? 1 : 0) + ':' + tierName + ':' + (forceUiBlur ? 1 : 0);
+    var batterySaver = !!(perfProf && perfProf.batterySaver);
+    var blurKey = clamped + ':' + effectiveBlur + ':' + (uiBlurDisabled ? 1 : 0) + ':' + tierName + ':' + (forceUiBlur ? 1 : 0) + ':' + (batterySaver ? 1 : 0);
 
     var slider = document.getElementById('blur-intensity-slider');
     var badge = document.getElementById('blur-val-badge');
@@ -514,12 +573,12 @@
       lastAppliedBlurKey = blurKey;
       var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
       var isWebView = typeof document !== 'undefined' && document.body && document.body.classList.contains('is-android-webview');
-      var glowBlur = (!isWebView && tierName === 'high') ? Math.min(12, Math.round(effectiveBlur * 0.25)) : 0;
+      var glowBlur = (!isWebView && !batterySaver && tierName === 'high') ? Math.min(12, Math.round(effectiveBlur * 0.25)) : 0;
       var uiGlassBlur = uiBlurDisabled ? 0 : 16;
-      var dynOrbBlurMax = isWebView ? 22 : (tierName === 'high' ? 42 : (tierName === 'medium' ? 20 : 12));
-      var dynOrbBlur = effectiveBlur === 0
+      // Feathered multi-stop radial orbs don't need an expensive fullscreen Gaussian pass on mid/low Android GPUs
+      var dynOrbBlur = (effectiveBlur === 0 || batterySaver || isWebView || tierName !== 'high')
         ? 0
-        : Math.max(10, Math.min(dynOrbBlurMax, Math.round(effectiveBlur * 0.62)));
+        : Math.max(10, Math.min(36, Math.round(effectiveBlur * 0.56)));
 
       var docRoot = document.documentElement;
       docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
@@ -593,9 +652,13 @@
     var speed = Math.max(0.4, Math.min(2.0, Number(root.dynBgSpeed) || 1.0));
     var isDynMode = (root.bgMode || 'dynamic') === 'dynamic';
     var isAmoled = !!(body && body.classList.contains('theme-amoled'));
+    var amoledBlocked = isAmoled && !root.amoledGradientEnabled;
     var outOfScope = !!(body && body.classList.contains('bg-out-of-scope'));
     var docHidden = !!(document.hidden);
-    var shouldAnimate = isDynMode && !isAmoled && !outOfScope && !docHidden;
+    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+    var reducedMotion = !!(perfProf ? perfProf.reducedMotion : (body && body.classList.contains('yms-reduced-motion')));
+    var batterySaver = !!(perfProf ? perfProf.batterySaver : (body && body.classList.contains('yms-battery-saver')));
+    var shouldAnimate = isDynMode && !amoledBlocked && !outOfScope && !docHidden && !reducedMotion && !batterySaver;
 
     if (body && body.classList.contains('dyn-bg-paused') !== !shouldAnimate) {
       body.classList.toggle('dyn-bg-paused', !shouldAnimate);
@@ -639,6 +702,9 @@
     var activeTab = root.getActiveTabName();
     var inScope = root.isTabInBackgroundScope(activeTab, scope);
 
+    var isAmoled = !!(body && body.classList.contains('theme-amoled'));
+    var wantAmoledGrad = !!root.amoledGradientEnabled;
+
     if (docRoot && docRoot.style) {
       docRoot.style.setProperty('--bg-grad-strength', (gradInt / 100).toFixed(3));
       if (gradMode === 'custom') {
@@ -646,10 +712,11 @@
         docRoot.style.setProperty('--bg-grad-rgb', rgbStr);
         docRoot.style.setProperty('--bg-grad-secondary-rgb', rgbStr);
       } else {
-        var autoPrimary = (root.artworkPalette && Array.isArray(root.artworkPalette.primary) && root.isDynamicArtEnabled)
+        var useArtworkGrad = !!(root.artworkPalette && Array.isArray(root.artworkPalette.primary) && (root.isDynamicArtEnabled || (isAmoled && wantAmoledGrad)));
+        var autoPrimary = useArtworkGrad
           ? root.artworkPalette.primary.join(', ')
           : 'var(--primary-rgb)';
-        var autoSecondary = (root.artworkPalette && Array.isArray(root.artworkPalette.secondary) && root.isDynamicArtEnabled)
+        var autoSecondary = (useArtworkGrad && Array.isArray(root.artworkPalette.secondary))
           ? root.artworkPalette.secondary.join(', ')
           : 'var(--cover-secondary-rgb, var(--primary-rgb))';
         docRoot.style.setProperty('--bg-grad-rgb', autoPrimary);
@@ -682,6 +749,9 @@
       }
       if (body.classList.contains('bg-grad-lists-enabled') !== listsGradActive) {
         body.classList.toggle('bg-grad-lists-enabled', listsGradActive);
+      }
+      if (body.classList.contains('amoled-gradient-enabled') !== wantAmoledGrad) {
+        body.classList.toggle('amoled-gradient-enabled', wantAmoledGrad);
       }
       if (body.classList.contains('bg-out-of-scope') !== !inScope) {
         body.classList.toggle('bg-out-of-scope', !inScope);
@@ -807,9 +877,25 @@
       previewListPane.classList.toggle('is-disabled', !listsInScope);
     }
 
+    var amoledGradToggle = document.getElementById('toggle-amoled-gradient');
+    if (amoledGradToggle && amoledGradToggle.checked !== !!root.amoledGradientEnabled) {
+      amoledGradToggle.checked = !!root.amoledGradientEnabled;
+    }
+
     var amoledNotice = document.getElementById('bg-amoled-notice');
-    if (amoledNotice && amoledNotice.hidden !== !isAmoled) {
-      amoledNotice.hidden = !isAmoled;
+    if (amoledNotice) {
+      if (amoledNotice.hidden !== !isAmoled) {
+        amoledNotice.hidden = !isAmoled;
+      }
+      var noticeKey = root.amoledGradientEnabled ? 'bg_amoled_notice_grad' : 'bg_amoled_notice';
+      if (amoledNotice.getAttribute('data-i18n') !== noticeKey) {
+        amoledNotice.setAttribute('data-i18n', noticeKey);
+      }
+      var dict = (i18nDict && i18nDict[lang]) ? i18nDict[lang] : null;
+      var nextNoticeTxt = (dict && dict[noticeKey]) ? dict[noticeKey] : amoledNotice.innerText;
+      if (amoledNotice.innerText !== nextNoticeTxt) {
+        amoledNotice.innerText = nextNoticeTxt;
+      }
     }
   };
 
@@ -891,6 +977,22 @@
     if (!skipPersist) vibrate();
   };
 
+  root.toggleAmoledGradient = function (enabled, skipPersist) {
+    root.amoledGradientEnabled = !!enabled;
+    if (!skipPersist) safeSetStorage('yms_amoled_gradient', root.amoledGradientEnabled ? 'true' : 'false');
+    if (root.amoledGradientEnabled && !skipPersist && root.bgMode === 'static') {
+      root.bgMode = 'gradient';
+      root.lastNonDynBgMode = 'gradient';
+      safeSetStorage('yms_bg_mode', 'gradient');
+      safeSetStorage('yms_bg_non_dyn_mode', 'gradient');
+    }
+    root.applyBackgroundSettingsToDOM();
+    if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
+      root.YMSSettings.refreshSummaries();
+    }
+    if (!skipPersist) vibrate();
+  };
+
   root.setBgIntensity = function (val, skipPersist) {
     var clamped = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
     root.bgIntensity = clamped;
@@ -923,6 +1025,7 @@
     root.bgGradColorMode = BG_SETTINGS_DEFAULTS.bgGradColorMode;
     root.bgGradColor = BG_SETTINGS_DEFAULTS.bgGradColor;
     root.bgGradForLists = BG_SETTINGS_DEFAULTS.bgGradForLists;
+    root.amoledGradientEnabled = BG_SETTINGS_DEFAULTS.amoledGradientEnabled;
     root.bgIntensity = BG_SETTINGS_DEFAULTS.bgIntensity;
     root.bgSaturation = BG_SETTINGS_DEFAULTS.bgSaturation;
     root.bgScope = BG_SETTINGS_DEFAULTS.bgScope;
@@ -935,6 +1038,7 @@
     safeSetStorage('yms_bg_grad_color_mode', BG_SETTINGS_DEFAULTS.bgGradColorMode);
     safeSetStorage('yms_bg_grad_color', BG_SETTINGS_DEFAULTS.bgGradColor);
     safeSetStorage('yms_bg_grad_lists', BG_SETTINGS_DEFAULTS.bgGradForLists ? 'true' : 'false');
+    safeSetStorage('yms_amoled_gradient', BG_SETTINGS_DEFAULTS.amoledGradientEnabled ? 'true' : 'false');
     safeSetStorage('yms_bg_intensity', String(BG_SETTINGS_DEFAULTS.bgIntensity));
     safeSetStorage('yms_bg_saturation', String(BG_SETTINGS_DEFAULTS.bgSaturation));
     safeSetStorage('yms_bg_scope', BG_SETTINGS_DEFAULTS.bgScope);
@@ -955,6 +1059,18 @@
   var _backdropBakeCtx = null;
   var _backdropDownCanvas = null;
   var _backdropDownCtx = null;
+
+  function compactBackdropSrcKey(rawSrc) {
+    var s = String(rawSrc || '');
+    if (s.length <= 200) return s;
+    var h = 2166136261;
+    var step = Math.max(1, Math.floor(s.length / 96));
+    for (var i = 0; i < s.length; i += step) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'h:' + (h >>> 0).toString(36) + ':' + s.length;
+  }
 
   function syncBackgroundPreviewImages(coverSrc) {
     var imgSrc = coverSrc || defaultSvgCover;
@@ -979,6 +1095,12 @@
       return;
     }
 
+    if (typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-amoled')) {
+      bgEl._ymsRawCover = rawSrc;
+      root._lastBackdropBakeKey = '';
+      return;
+    }
+
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
     var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
@@ -991,7 +1113,7 @@
       return;
     }
 
-    var cacheKey = rawSrc + '|' + blurPx;
+    var cacheKey = compactBackdropSrcKey(rawSrc) + '|' + blurPx;
     root._lastBackdropBakeKey = cacheKey;
     if (_backdropBakeCache.has(cacheKey)) {
       var cachedUrl = _backdropBakeCache.get(cacheKey);
@@ -1014,6 +1136,8 @@
       loader.crossOrigin = 'anonymous';
     }
     loader.onerror = function () {
+      loader.onload = null;
+      loader.onerror = null;
       if (root._lastRawBackdropCover !== rawSrc || root._lastBackdropBakeKey !== cacheKey) return;
       var activeBg = root.bgBlur || document.getElementById('bg-blur');
       if (activeBg && !activeBg.classList.contains('is-preblurred')) {
@@ -1021,7 +1145,9 @@
       }
     };
     loader.onload = function () {
-      if (root._lastRawBackdropCover !== rawSrc) return;
+      loader.onload = null;
+      loader.onerror = null;
+      if (root._lastRawBackdropCover !== rawSrc || root._lastBackdropBakeKey !== cacheKey) return;
       try {
         if (!_backdropDownCanvas) {
           _backdropDownCanvas = document.createElement('canvas');

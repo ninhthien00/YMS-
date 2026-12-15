@@ -54,6 +54,12 @@
           } else {
             safeCall('stopVisualizerLoop', [true]);
           }
+          safeCall('syncDynamicBgMotion');
+          if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
+            root.YMSVinylRotation.sync();
+          }
+          safeCall('refreshPeekLyricMarquee');
+          safeCall('ensurePlaybackSyncLoop');
           var lyricsTabEl = document.getElementById('tab-lyrics');
           if (lyricsTabEl && lyricsTabEl.classList.contains('active') && typeof root.reflowVirtualStack === 'function') {
             root.reflowVirtualStack(true);

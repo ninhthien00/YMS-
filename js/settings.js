@@ -269,38 +269,74 @@ var YMSSettings = (() => {
     return !!(chk && chk.checked);
   }
 
+  function isAmoledThemeActive() {
+    return !!(document.body && document.body.classList.contains('theme-amoled'));
+  }
+
+  function isBgEffectsConfigurable() {
+    return !isAmoledThemeActive() || !!window.amoledGradientEnabled;
+  }
+
+  function getActiveBgMode() {
+    const m = window.bgMode;
+    return (m === 'static' || m === 'gradient' || m === 'dynamic') ? m : 'dynamic';
+  }
+
+  function isBgModeDynamic() {
+    return isBgEffectsConfigurable() && getActiveBgMode() === 'dynamic';
+  }
+
+  function isBgModeGradient() {
+    return isBgEffectsConfigurable() && getActiveBgMode() === 'gradient';
+  }
+
+  function isBgBlurVisible() {
+    return isBgEffectsConfigurable() && !isAmoledThemeActive();
+  }
+
+  function isBgIntensityVisible() {
+    return isBgEffectsConfigurable() && (!isAmoledThemeActive() || getActiveBgMode() === 'dynamic');
+  }
+
+  function isBgSaturationVisible() {
+    return isBgEffectsConfigurable() && (!isAmoledThemeActive() || getActiveBgMode() === 'dynamic');
+  }
+
+  function isBgGradListsVisible() {
+    return isBgEffectsConfigurable() && getActiveBgMode() !== 'static';
+  }
+
   const SETTINGS_INDEX = [
     { id: 'theme', group: 'appearance', rowId: 'set-row-theme', vi: 'Chủ đề màu (Tối / AMOLED / Sáng)', en: 'Theme Mode (Dark / AMOLED / Light)', keywords: 'theme dark amoled light mau sac chu de toi sang' },
     { id: 'dynamic-art', group: 'appearance', rowId: 'set-row-dynamic-art', vi: 'Đổi màu nền theo ảnh bìa', en: 'Dynamic cover backdrop', toggleId: 'toggle-dynamic-art', keywords: 'dynamic art anh bia mau nen phoi mau' },
     { id: 'layout', group: 'appearance', rowId: 'set-row-layout', vi: 'Kiểu trình phát (Poweramp / Đĩa than)', en: 'Player Layout', keywords: 'layout trinh phat poweramp vinyl dia than' },
     { id: 'vinyl-cover-rotate', group: 'appearance', rowId: 'set-row-vinyl-cover-rotate', vi: 'Xoay ảnh cover theo đĩa', en: 'Rotate Cover with Vinyl', toggleId: 'toggle-vinyl-cover-rotate', keywords: 'xoay anh cover dia than vinyl rotate spin' },
     { id: 'cover-size', group: 'appearance', rowId: 'set-row-cover-size', vi: 'Kích thước ảnh cover', en: 'Cover Art Size', keywords: 'cover size kich thuoc anh bia to nho poweramp vinyl' },
-    { id: 'bg-mode', group: 'appearance', rowId: 'set-row-bg-mode', vi: 'Kiểu nền (Tĩnh / Gradient / Dynamic Art)', en: 'Background Mode (Static / Gradient / Dynamic)', keywords: 'background mode kieu nen tinh static gradient dynamic album artwork' },
-    { id: 'dynamic-bg', group: 'appearance', rowId: 'set-row-dynamic-bg', vi: 'Dynamic Album Artwork Background', en: 'Dynamic Album Artwork Background', toggleId: 'toggle-dynamic-bg', keywords: 'dynamic background album artwork salt player nen dong radial gradient crossfade' },
-    { id: 'dyn-bg-speed', group: 'appearance', rowId: 'set-row-dyn-bg-speed', vi: 'Tốc độ animation nền động', en: 'Dynamic Background Animation Speed', keywords: 'animation speed toc do nen dong dynamic background quy dao' },
-    { id: 'dyn-bg-visibility', group: 'appearance', rowId: 'set-row-dyn-bg-visibility', vi: 'Mức độ hiển thị nền động', en: 'Dynamic Background Visibility', keywords: 'visibility muc do hien thi nen dong dynamic background do sang' },
-    { id: 'bg-gradient', group: 'appearance', rowId: 'set-row-bg-gradient', vi: 'Background Gradient (Cường độ)', en: 'Background Gradient', keywords: 'background gradient nen mau none max cuong do' },
-    { id: 'bg-grad-color', group: 'appearance', rowId: 'set-row-bg-grad-color', vi: 'Background Gradient Color (Màu nền)', en: 'Background Gradient Color', keywords: 'background gradient color mau nen tuy chinh hex' },
-    { id: 'bg-grad-lists', group: 'appearance', rowId: 'set-row-bg-grad-lists', vi: 'Background Gradient For Lists', en: 'Background Gradient For Lists', toggleId: 'toggle-bg-grad-lists', keywords: 'background gradient lists danh sach thu vien' },
-    { id: 'amoled-gradient', group: 'appearance', rowId: 'set-row-amoled-gradient', vi: 'Dùng nền Gradient trong AMOLED', en: 'Gradient Background in AMOLED', toggleId: 'toggle-amoled-gradient', keywords: 'amoled gradient nen mau den oled background' },
-    { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Background Blur (Độ mờ nền)', en: 'Background Blur', keywords: 'blur mo nen background cuong do hieu ung' },
-    { id: 'bg-intensity', group: 'appearance', rowId: 'set-row-bg-intensity', vi: 'Background Intensity (Cường độ hiển thị)', en: 'Background Intensity', keywords: 'background intensity do sang nen hien thi' },
-    { id: 'bg-saturation', group: 'appearance', rowId: 'set-row-bg-saturation', vi: 'Background Saturation (Độ bão hòa màu)', en: 'Background Saturation', keywords: 'background saturation bao hoa mau sac ruc ro' },
-    { id: 'bg-scope', group: 'appearance', rowId: 'set-row-bg-scope', vi: 'Background Scope (Phạm vi áp dụng)', en: 'Background Scope', keywords: 'background scope pham vi player lyrics list all' },
+    { id: 'amoled-gradient', group: 'appearance', rowId: 'set-row-amoled-gradient', vi: 'Dùng nền Gradient & Dynamic Art trong AMOLED', en: 'Gradient & Dynamic Art in AMOLED', toggleId: 'toggle-amoled-gradient', isVisible: isAmoledThemeActive, keywords: 'amoled gradient dynamic art nen mau den oled background' },
+    { id: 'bg-mode', group: 'appearance', rowId: 'set-row-bg-mode', vi: 'Kiểu nền (Tĩnh / Gradient / Dynamic Art)', en: 'Background Mode (Static / Gradient / Dynamic)', isVisible: isBgEffectsConfigurable, keywords: 'background mode kieu nen tinh static gradient dynamic album artwork salt player nen dong radial crossfade' },
+    { id: 'dyn-bg-visibility', group: 'appearance', rowId: 'set-row-dyn-bg-visibility', vi: 'Mức độ hiển thị nền động', en: 'Dynamic Background Visibility', isVisible: isBgModeDynamic, keywords: 'visibility muc do hien thi nen dong dynamic background do sang' },
+    { id: 'dyn-bg-speed', group: 'appearance', rowId: 'set-row-dyn-bg-speed', vi: 'Tốc độ animation nền động', en: 'Dynamic Background Animation Speed', isVisible: isBgModeDynamic, keywords: 'animation speed toc do nen dong dynamic background quy dao' },
+    { id: 'bg-gradient', group: 'appearance', rowId: 'set-row-bg-gradient', vi: 'Background Gradient (Cường độ)', en: 'Background Gradient', isVisible: isBgModeGradient, keywords: 'background gradient nen mau none max cuong do' },
+    { id: 'bg-grad-color', group: 'appearance', rowId: 'set-row-bg-grad-color', vi: 'Background Gradient Color (Màu nền)', en: 'Background Gradient Color', isVisible: isBgModeGradient, keywords: 'background gradient color mau nen tuy chinh hex' },
+    { id: 'blur', group: 'appearance', rowId: 'set-row-blur', vi: 'Background Blur (Độ mờ nền)', en: 'Background Blur', isVisible: isBgBlurVisible, keywords: 'blur mo nen background cuong do hieu ung' },
+    { id: 'bg-intensity', group: 'appearance', rowId: 'set-row-bg-intensity', vi: 'Background Intensity (Độ sáng nền)', en: 'Background Intensity', isVisible: isBgIntensityVisible, keywords: 'background intensity do sang nen hien thi tuy chinh nang cao' },
+    { id: 'bg-saturation', group: 'appearance', rowId: 'set-row-bg-saturation', vi: 'Background Saturation (Độ bão hòa màu)', en: 'Background Saturation', isVisible: isBgSaturationVisible, keywords: 'background saturation bao hoa mau sac ruc ro tuy chinh nang cao' },
+    { id: 'bg-grad-lists', group: 'appearance', rowId: 'set-row-bg-grad-lists', vi: 'Background Gradient For Lists', en: 'Background Gradient For Lists', toggleId: 'toggle-bg-grad-lists', isVisible: isBgGradListsVisible, keywords: 'background gradient lists danh sach thu vien tuy chinh nang cao' },
+    { id: 'bg-scope', group: 'appearance', rowId: 'set-row-bg-scope', vi: 'Background Scope (Phạm vi áp dụng)', en: 'Background Scope', isVisible: isBgEffectsConfigurable, keywords: 'background scope pham vi player lyrics list all tuy chinh nang cao' },
     { id: 'bg-restore', group: 'appearance', rowId: 'set-row-bg-restore', vi: 'Restore Defaults (Khôi phục mặc định nền)', en: 'Restore Background Defaults', keywords: 'restore defaults khoi phuc mac dinh background' },
     { id: 'viz', group: 'appearance', rowId: 'set-row-viz', vi: 'Sóng âm & Visualizer', en: 'Visualizer Style', keywords: 'visualizer song am liquid bars waveform' },
     { id: 'eq-enable', group: 'appearance', rowId: 'set-row-eq-toggle', vi: 'Bật Equalizer 10 dải', en: 'Enable 10-Band Equalizer', toggleId: 'toggle-eq-enabled', keywords: 'eq equalizer am thanh bass treble 10 band' },
     { id: 'eq-preset', group: 'appearance', rowId: 'set-row-eq-preset-picker', vi: 'Preset & Tùy chỉnh Equalizer', en: 'Equalizer Presets & Faders', keywords: 'eq preset flat bass pop rock vocal equalizer 10 dai tuy chinh' },
 
-    { id: 'lyric-anim', group: 'lyrics', rowId: 'set-row-lyric-anim', vi: 'Chế độ Spotify Lyric', en: 'Spotify Lyric Mode', toggleId: 'toggle-lyric-anim', keywords: 'spotify lyric animation cuon muot loi nhac' },
-    { id: 'word-sync', group: 'lyrics', rowId: 'set-row-word-sync', vi: 'Đồng bộ từng từ (Word-by-Word)', en: 'Word-by-Word Lyrics Sync', toggleId: 'toggle-word-sync', keywords: 'word by word karaoke tung tu dong bo loi' },
+    { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics hien thi' },
     { id: 'auto-trans', group: 'lyrics', rowId: 'set-row-auto-trans', vi: 'Dịch lời sang tiếng Việt', en: 'Translate lyrics to Vietnamese', toggleId: 'toggle-auto-trans', keywords: 'dich loi tieng viet translate lyrics' },
-    { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics' },
-    { id: 'lrc-anim-speed', group: 'lyrics', rowId: 'set-row-lrc-anim-speed', vi: 'Tốc độ animation lời bài hát', en: 'Lyrics Animation Speed', keywords: 'toc do speed animation hieu ung cuon nhanh cham lyric' },
+    { id: 'lyric-anim', group: 'lyrics', rowId: 'set-row-lyric-anim', vi: 'Chế độ Spotify Lyric', en: 'Spotify Lyric Mode', toggleId: 'toggle-lyric-anim', keywords: 'spotify lyric animation cuon muot loi nhac' },
+    { id: 'lrc-anim-speed', group: 'lyrics', rowId: 'set-row-lrc-anim-speed', vi: 'Tốc độ animation lời bài hát', en: 'Lyrics Animation Speed', keywords: 'toc do speed animation hieu ung cuon nhanh cham muot lyric' },
+    { id: 'word-sync', group: 'lyrics', rowId: 'set-row-word-sync', vi: 'Đồng bộ từng từ (Word-by-Word)', en: 'Word-by-Word Lyrics Sync', toggleId: 'toggle-word-sync', keywords: 'word by word karaoke tung tu dong bo loi' },
     { id: 'yt-lrc-align', group: 'lyrics', rowId: 'set-row-yt-lrc-align', vi: 'Căn chỉnh lời dưới video YouTube', en: 'YouTube Lyrics Alignment', keywords: 'youtube lyrics can le align trai giua phai' },
+    { id: 'yt-lrc-fontsize', group: 'lyrics', rowId: 'set-row-yt-lrc-fontsize', vi: 'Cỡ chữ lời dưới video YouTube', en: 'YouTube Lyrics Font Size', keywords: 'youtube lyrics co chu font size nho lon' },
     { id: 'yt-lrc-offset', group: 'lyrics', rowId: 'set-row-yt-lrc-offset', vi: 'Vị trí ngang lời dưới video YouTube (Ox)', en: 'YouTube Lyrics Horizontal Offset (X)', keywords: 'youtube lyrics vi tri ngang ox offset trai phai' },
     { id: 'yt-lrc-offset-y', group: 'lyrics', rowId: 'set-row-yt-lrc-offset-y', vi: 'Vị trí dọc lời dưới video YouTube (Oy)', en: 'YouTube Lyrics Vertical Offset (Y)', keywords: 'youtube lyrics vi tri doc oy offset len xuong' },
-    { id: 'yt-lrc-fontsize', group: 'lyrics', rowId: 'set-row-yt-lrc-fontsize', vi: 'Cỡ chữ lời dưới video YouTube', en: 'YouTube Lyrics Font Size', keywords: 'youtube lyrics co chu font size nho lon' },
     { id: 'fpip-enabled', group: 'lyrics', rowId: 'set-row-fpip-enabled', vi: 'Chế độ cửa sổ nổi', en: 'Floating Window Mode', toggleId: 'toggle-fpip-enabled', keywords: 'floating bubble cua so noi bong bong overlay' },
     { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời bài hát nổi', en: 'Show Floating Lyrics', toggleId: 'toggle-fpip-lyrics', isVisible: isFloatingModeEnabled, keywords: 'floating lyrics bong bong noi' },
     { id: 'fpip-anim', group: 'lyrics', rowId: 'set-row-fpip-lyric-anim', vi: 'Hiệu ứng lời nổi', en: 'Floating Lyrics Animation', toggleId: 'toggle-fpip-lyric-anim', isVisible: isFloatingModeEnabled, keywords: 'floating lyric animation chuyen dong' },
@@ -385,6 +421,10 @@ var YMSSettings = (() => {
 
   function focusSettingRow(rowId) {
     if (!rowId) return;
+    const preRow = document.getElementById(rowId);
+    if (preRow && preRow.closest && preRow.closest('#bg-advanced-group') && typeof toggleBgAdvanced === 'function') {
+      toggleBgAdvanced(true);
+    }
     setTimeout(() => {
       const row = document.getElementById(rowId);
       if (!row || row.hidden || row.classList.contains('set-progressive-hidden')) return;

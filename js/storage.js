@@ -142,6 +142,9 @@
   /* Paginated / batched hydration so RAM & UI stay responsive for large collections */
   function mapPersistedSongRecord(rec, idx) {
     var c = root.customMetaDb[rec.key] || root.customMetaDb[rec.fileName] || root.customMetaDb[rec.uri] || {};
+    var sanitize = typeof root.sanitizeMetadataField === 'function' ? root.sanitizeMetadataField : null;
+    var targetMetaVer = root.YMS_META_SCANNER_VERSION || 2;
+    var recMetaVer = Number(rec.metaVer || 0);
     var coverUrl = rec.coverUrl || root.defaultSvgCover;
     if (rec.coverFp && root.coverThumbCache.has(rec.coverFp)) {
       coverUrl = root.coverThumbCache.get(rec.coverFp).url;
@@ -151,6 +154,17 @@
       coverUrl = typeof root.resolveNativeCoverUrl === 'function'
         ? root.resolveNativeCoverUrl(rec, rec.id || rec.uri)
         : root.defaultSvgCover;
+    }
+    var fallbackTitle = (typeof root.stripFilenameToBase === 'function' && rec.fileName)
+      ? root.stripFilenameToBase(rec.fileName).base
+      : (rec.fileName || 'Unknown');
+    var rawTitle = c.title || (sanitize ? sanitize(rec.title, 'title') : rec.title) || fallbackTitle || 'Unknown';
+    var rawArtist = c.artist || (sanitize ? sanitize(rec.artist, 'artist') : rec.artist) || 'Nghệ sĩ chưa biết';
+    var rawAlbum = c.album || (sanitize ? sanitize(rec.album, 'album') : rec.album) || rec.folder || 'Album chưa biết';
+    var rawGenre = c.genre || (sanitize ? sanitize(rec.genre, 'genre') : rec.genre) || 'Chưa phân loại';
+    var nativeHydrated = !!rec.nativeMetaHydrated;
+    if (rec.uri && recMetaVer < targetMetaVer && !c.title && !c.artist) {
+      nativeHydrated = false;
     }
     return {
       id: idx,
@@ -167,10 +181,13 @@
       bitrate: rec.bitrate || 0,
       bitDepth: rec.bitDepth || 0,
       duration: rec.duration || 0,
-      title: c.title || rec.title,
-      artist: c.artist || rec.artist,
-      album: c.album || rec.album,
-      genre: c.genre || rec.genre || 'Chưa phân loại',
+      title: rawTitle,
+      artist: rawArtist,
+      album: rawAlbum,
+      genre: rawGenre,
+      titleSource: c.title ? 'custom' : (rec.titleSource || null),
+      artistSource: c.artist ? 'custom' : (rec.artistSource || null),
+      metaVer: recMetaVer,
       year: rec.year || null,
       trackNo: rec.trackNo || 0,
       folder: rec.folder,
@@ -184,7 +201,7 @@
       lrcUri: rec.lrcUri || null,
       hasLrc: !!(rec.lrcText || rec.hasLrc || rec.lrcUri),
       lrcText: null,
-      _nativeMetaHydrated: !!rec.nativeMetaHydrated
+      _nativeMetaHydrated: nativeHydrated
     };
   }
 
@@ -256,6 +273,9 @@
             artist: v.artist,
             album: v.album,
             genre: v.genre,
+            titleSource: v.titleSource || null,
+            artistSource: v.artistSource || null,
+            metaVer: Number(v.metaVer || 0),
             year: v.year,
             trackNo: v.trackNo,
             folder: v.folder,
@@ -291,6 +311,12 @@
         if (records.length > 0) {
           records.sort(function (a, b) { return (a.order != null ? a.order : 0) - (b.order != null ? b.order : 0); });
           root.allSongs = records.map(mapPersistedSongRecord);
+          if (typeof root.reconcileAndRepairLegacyLibraryMetadata === 'function') {
+            root.reconcileAndRepairLegacyLibraryMetadata();
+          }
+          if (typeof root.scheduleNativeMetadataBatchHydration === 'function') {
+            root.scheduleNativeMetadataBatchHydration();
+          }
         } else {
           root.allSongs = [];
           if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
@@ -372,6 +398,9 @@
                 artist: r.artist,
                 album: r.album,
                 genre: r.genre || 'Chưa phân loại',
+                titleSource: r.titleSource || null,
+                artistSource: r.artistSource || null,
+                metaVer: Number(r.metaVer || 0),
                 year: r.year || null,
                 trackNo: r.trackNo || 0,
                 folder: r.folder,

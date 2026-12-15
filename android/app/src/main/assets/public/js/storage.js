@@ -882,6 +882,7 @@
             bgGradColorMode: root.bgGradColorMode,
             bgGradColor: root.bgGradColor,
             bgGradForLists: root.bgGradForLists,
+            amoledGradientEnabled: !!root.amoledGradientEnabled,
             bgIntensity: root.bgIntensity,
             bgSaturation: root.bgSaturation,
             bgScope: root.bgScope,
@@ -891,6 +892,7 @@
             lyricAnimSpeed: root.lyricAnimSpeed,
             ytLyricsAlign: root.ytLyricsAlign,
             ytLyricsOffsetX: root.ytLyricsOffsetX,
+            ytLyricsOffsetY: root.ytLyricsOffsetY,
             ytLyricsFontSize: root.ytLyricsFontSize,
             autoTrans: root.isTranslationEnabled,
             wvMediaSession: root.wvMediaSessionEnabled,
@@ -974,6 +976,7 @@
           root.setBgGradientColorMode(s.bgGradColorMode);
         }
         if (typeof s.bgGradForLists === 'boolean' && typeof root.toggleBgGradForLists === 'function') root.toggleBgGradForLists(s.bgGradForLists);
+        if (typeof s.amoledGradientEnabled === 'boolean' && typeof root.toggleAmoledGradient === 'function') root.toggleAmoledGradient(s.amoledGradientEnabled, false);
         if (typeof s.bgIntensity === 'number' && typeof root.setBgIntensity === 'function') root.setBgIntensity(s.bgIntensity);
         if (typeof s.bgSaturation === 'number' && typeof root.setBgSaturation === 'function') root.setBgSaturation(s.bgSaturation);
         if (typeof s.bgScope === 'string' && typeof root.setBgScope === 'function') root.setBgScope(s.bgScope);
@@ -1000,6 +1003,9 @@
         }
         if (typeof s.ytLyricsOffsetX === 'number' && isFinite(s.ytLyricsOffsetX) && typeof root.setYouTubeLyricsOffsetX === 'function') {
           root.setYouTubeLyricsOffsetX(s.ytLyricsOffsetX, false);
+        }
+        if (typeof s.ytLyricsOffsetY === 'number' && isFinite(s.ytLyricsOffsetY) && typeof root.setYouTubeLyricsOffsetY === 'function') {
+          root.setYouTubeLyricsOffsetY(s.ytLyricsOffsetY, false);
         }
         if (typeof s.ytLyricsFontSize === 'number' && isFinite(s.ytLyricsFontSize) && typeof root.setYouTubeLyricsFontSize === 'function') {
           root.setYouTubeLyricsFontSize(s.ytLyricsFontSize, false);

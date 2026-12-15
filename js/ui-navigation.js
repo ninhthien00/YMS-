@@ -398,16 +398,16 @@ function wcagContrastRatio(lumA, lumB) {
 function calibrateDarkModeAccent(r, g, b) {
   let [h, s, l] = rgbToHsl(r, g, b);
   if (s < 0.14) {
-    // Low-saturation cover: tint softly toward refined lavender-neutral so UI stays cohesive
-    h = 0.73;
-    s = 0.24;
+    // Low-saturation cover: tint softly toward refined cool silver-slate so UI stays calm & cohesive
+    h = 0.62;
+    s = 0.15;
   } else if (s > 0.70) {
     // Gently desaturate harsh neon colors so accents stay harmonious and comfortable
     s = Math.min(0.74, 0.70 + (s - 0.70) * 0.14);
   }
   l = Math.max(0.54, Math.min(0.76, l));
 
-  // Target >= 5.5:1 WCAG contrast on dark surface (#191624 -> luminance ~0.0115) while avoiding blinding white (> 0.68 lum)
+  // Target >= 5.5:1 WCAG contrast on dark surface (#12141b -> luminance ~0.009) while avoiding blinding white (> 0.68 lum)
   const DARK_SURFACE_LUM = 0.0115;
   let rgb = hslToRgb(h, s, l);
   let lum = relativeLuminance(rgb[0], rgb[1], rgb[2]);
@@ -423,23 +423,47 @@ function calibrateDarkModeAccent(r, g, b) {
     rgb = hslToRgb(h, s, l);
     lum = relativeLuminance(rgb[0], rgb[1], rgb[2]);
   }
-  const onPrimary = lum >= 0.24 ? '#14111d' : '#ffffff';
+  const onPrimary = lum >= 0.24 ? '#11131a' : '#ffffff';
   return { rgb, onPrimary, lum };
+}
+
+const DEFAULT_MUTED_PALETTE = Object.freeze({
+  primary: [122, 130, 150],
+  secondary: [74, 82, 102],
+  orbs: [
+    [36, 42, 58],
+    [26, 32, 46],
+    [42, 38, 54],
+    [22, 26, 36]
+  ]
+});
+
+function cloneDefaultMutedPalette() {
+  return {
+    primary: DEFAULT_MUTED_PALETTE.primary.slice(),
+    secondary: DEFAULT_MUTED_PALETTE.secondary.slice(),
+    orbs: DEFAULT_MUTED_PALETTE.orbs.map(c => c.slice())
+  };
 }
 
 function calibrateOrbColor(r, g, b, roleIdx = 0) {
   let [h, s, l] = rgbToHsl(r, g, b);
   if (s < 0.08) {
-    // Monochrome cover -> nuanced atmospheric slate-violet / cool twilight depth
-    h = (0.72 + roleIdx * 0.06) % 1;
-    s = 0.22 + roleIdx * 0.04;
-  } else if (s > 0.78) {
-    s = 0.78;
+    // Monochrome cover -> quiet smoky charcoal / muted slate depth (avoid rainbow or neon tint)
+    h = (0.62 + roleIdx * 0.025) % 1;
+    s = 0.08 + roleIdx * 0.015;
+    const monoMinL = 0.13 + (roleIdx % 2) * 0.02;
+    const monoMaxL = 0.22 - (roleIdx % 2) * 0.02;
+    l = Math.max(monoMinL, Math.min(monoMaxL, l * 0.45 + 0.11));
+    return hslToRgb(h, s, l);
   }
-  // Keep orbs rich & atmospheric: lift near-black and tame bright white glare
-  const targetMinL = 0.20 + (roleIdx % 2) * 0.04;
-  const targetMaxL = 0.44 - (roleIdx % 2) * 0.03;
-  l = Math.max(targetMinL, Math.min(targetMaxL, l < 0.22 ? l * 0.5 + 0.14 : (l > 0.58 ? 0.38 + (l - 0.58) * 0.14 : l)));
+  if (s > 0.64) {
+    s = 0.64;
+  }
+  // Keep orbs deep, muted & atmospheric: lift near-black subtly and tame bright glare
+  const targetMinL = 0.15 + (roleIdx % 2) * 0.03;
+  const targetMaxL = 0.34 - (roleIdx % 2) * 0.02;
+  l = Math.max(targetMinL, Math.min(targetMaxL, l < 0.18 ? l * 0.5 + 0.11 : (l > 0.52 ? 0.29 + (l - 0.52) * 0.12 : l)));
   return hslToRgb(h, s, l);
 }
 
@@ -447,7 +471,7 @@ function updateDynamicBgStage(orbs, immediate = false) {
   if (typeof document === 'undefined') return;
   const safeOrbs = Array.isArray(orbs) && orbs.length >= 4
     ? orbs.slice(0, 4)
-    : [[112, 78, 178], [76, 108, 176], [148, 86, 152], [68, 84, 148]];
+    : DEFAULT_MUTED_PALETTE.orbs;
   const signature = safeOrbs.map(c => c.join(',')).join('|');
 
   const docRoot = document.documentElement;
@@ -497,23 +521,26 @@ function updateDynamicBgStage(orbs, immediate = false) {
 }
 
 function deriveFallbackPaletteFromKey(keyStr) {
-  let hash = 2166136261;
   const s = String(keyStr || 'yms-default');
+  if (!keyStr || s === 'yms-default' || s.includes('default-cover.svg')) {
+    return cloneDefaultMutedPalette();
+  }
+  let hash = 2166136261;
   for (let i = 0; i < s.length; i++) {
     hash ^= s.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   const h1 = ((hash >>> 0) % 360) / 360;
-  const h2 = (h1 + 0.14) % 1;
-  const h3 = (h1 + 0.86) % 1;
-  const h4 = (h1 + 0.42) % 1;
-  const p = hslToRgb(h1, 0.54, 0.64);
-  const sec = hslToRgb(h2, 0.48, 0.56);
+  const h2 = (h1 + 0.08) % 1;
+  const h3 = (h1 + 0.92) % 1;
+  const h4 = (h1 + 0.16) % 1;
+  const p = hslToRgb(h1, 0.32, 0.54);
+  const sec = hslToRgb(h2, 0.26, 0.44);
   const orbs = [
-    calibrateOrbColor(...hslToRgb(h1, 0.62, 0.34), 0),
-    calibrateOrbColor(...hslToRgb(h2, 0.56, 0.30), 1),
-    calibrateOrbColor(...hslToRgb(h3, 0.54, 0.28), 2),
-    calibrateOrbColor(...hslToRgb(h4, 0.48, 0.26), 3)
+    calibrateOrbColor(...hslToRgb(h1, 0.34, 0.24), 0),
+    calibrateOrbColor(...hslToRgb(h2, 0.30, 0.20), 1),
+    calibrateOrbColor(...hslToRgb(h3, 0.28, 0.19), 2),
+    calibrateOrbColor(...hslToRgb(h4, 0.24, 0.17), 3)
   ];
   return { primary: p, secondary: sec, orbs };
 }
@@ -738,16 +765,17 @@ function extractFourOrbsFromPixels(data) {
     entry.scoreSum += pixelWeight;
   }
 
-  let r = 185, g = 158, b = 248;
-  if (totalCount > 0) {
-    r = Math.round(sumR / totalCount);
-    g = Math.round(sumG / totalCount);
-    b = Math.round(sumB / totalCount);
-    if (maxSat > 0.22) {
-      r = Math.round(r * 0.55 + bestSatR * 0.45);
-      g = Math.round(g * 0.55 + bestSatG * 0.45);
-      b = Math.round(b * 0.55 + bestSatB * 0.45);
-    }
+  if (totalCount === 0) {
+    return cloneDefaultMutedPalette();
+  }
+
+  let r = Math.round(sumR / totalCount);
+  let g = Math.round(sumG / totalCount);
+  let b = Math.round(sumB / totalCount);
+  if (maxSat > 0.22) {
+    r = Math.round(r * 0.55 + bestSatR * 0.45);
+    g = Math.round(g * 0.55 + bestSatG * 0.45);
+    b = Math.round(b * 0.55 + bestSatB * 0.45);
   }
 
   const ranked = Array.from(buckets.values())
@@ -776,9 +804,10 @@ function extractFourOrbsFromPixels(data) {
   while (selectedRaw.length < 4) {
     const base = selectedRaw[selectedRaw.length - 1];
     const [bh, bs, bl] = rgbToHsl(base[0], base[1], base[2]);
-    const shiftHue = (bh + 0.11 * selectedRaw.length) % 1;
-    const shiftSat = Math.max(0.24, Math.min(0.72, bs + 0.08));
-    const shiftLum = Math.max(0.24, Math.min(0.42, bl + (selectedRaw.length % 2 === 0 ? 0.07 : -0.06)));
+    const isMonoBase = bs < 0.08;
+    const shiftHue = (bh + (isMonoBase ? 0.03 : 0.08) * selectedRaw.length) % 1;
+    const shiftSat = isMonoBase ? Math.max(0.06, bs + 0.02) : Math.max(0.20, Math.min(0.60, bs + 0.04));
+    const shiftLum = Math.max(0.16, Math.min(0.32, bl + (selectedRaw.length % 2 === 0 ? 0.05 : -0.05)));
     selectedRaw.push(hslToRgb(shiftHue, shiftSat, shiftLum));
   }
 
@@ -836,6 +865,14 @@ function setPaletteCacheEntry(key, palette) {
 function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   if (!imgEl || !imgEl.src) return;
   const imgSrc = imgEl.src;
+  const isFallbackDefault = (typeof isDefaultCover === 'function' && isDefaultCover(imgSrc)) || String(imgSrc).includes('default-cover.svg');
+  if (isFallbackDefault) {
+    const muted = cloneDefaultMutedPalette();
+    lastDynamicThemeSrc = 'yms-default';
+    lastDynamicThemePalette = muted;
+    applyCachedDynamicPalette(muted);
+    return;
+  }
   const cacheKey = compactPaletteCacheKey(imgSrc);
   if (cacheKey === lastDynamicThemeSrc && lastDynamicThemePalette) {
     applyCachedDynamicPalette(lastDynamicThemePalette);
@@ -1963,6 +2000,9 @@ const YMS_DELEGATED_ACTIONS = {
   setBgScope: (_el, param) => {
     if (typeof setBgScope === 'function') setBgScope(param);
   },
+  toggleBgAdvanced: () => {
+    if (typeof toggleBgAdvanced === 'function') toggleBgAdvanced();
+  },
   restoreBackgroundDefaults: () => {
     if (typeof restoreBackgroundDefaults === 'function') restoreBackgroundDefaults(false);
   },
@@ -2251,7 +2291,7 @@ window.updateMiniPlayerVisibility = updateMiniPlayerVisibility;
 window.applyDynamicTheme = applyDynamicTheme;
 window.reapplyDynamicThemeForCurrentMode = () => {
   if (lastDynamicThemePalette) applyCachedDynamicPalette(lastDynamicThemePalette);
-  else updateDynamicBgStage(deriveFallbackPaletteFromKey('yms-default').orbs, true);
+  else updateDynamicBgStage(DEFAULT_MUTED_PALETTE.orbs, true);
 };
 window.YMSColorCalibration = {
   rgbToHsl,

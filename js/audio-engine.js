@@ -1101,6 +1101,10 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       if (miniArtistEl) miniArtistEl.innerText = hydrated.artist;
       if (hvTitleEl) hvTitleEl.innerText = hydrated.title;
       if (hvArtistEl) hvArtistEl.innerText = hydrated.artist;
+      if (cachedCurvedLabelEl) {
+        const phrase = `${String(hydrated.artist || '').toUpperCase()} • ${String(hydrated.title || '').toUpperCase()} • `;
+        cachedCurvedLabelEl.textContent = (phrase.repeat(5)).slice(0, 88);
+      }
       updateLyricsHeaderInfo(hydrated.title, nextArtistAlbum, activeHqCoverBlobUrl || hydrated.coverUrl || defaultSvgCover);
       const nextExt = hydrated.format || (hydrated.fileName.split('.').pop() || 'AUDIO').toUpperCase();
       const nextKhz = ((hydrated.sampleRate || 44100) / 1000).toFixed(1).replace(/\.0$/, '');

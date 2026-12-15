@@ -36,24 +36,24 @@
       visualizerEnabled: true,
       visualizerAllowComplex: true,
       visualizerIdleEnabled: true,
-      visualizerFps: 45,
+      visualizerFps: 30,
       visualizerDprCap: 1.5,
       visualizerLiquidSegments: 32,
       visualizerBarCount: 36,
-      visualizerWavePoints: 48,
-      backdropBlurCapPx: 14,
+      visualizerWavePoints: 44,
+      backdropBlurCapPx: 8,
       uiBackdropFilter: 'none',
-      lyricsBlurEnabled: true,
-      lyricsBlurWindow: 4,
-      lyricsBlurScale: 0.85,
-      lyricsSyncFps: 60,
-      lyricsDomWindowRadius: 16,
-      waveformTargetFps: 30,
+      lyricsBlurEnabled: false,
+      lyricsBlurWindow: 0,
+      lyricsBlurScale: 0,
+      lyricsSyncFps: 45,
+      lyricsDomWindowRadius: 14,
+      waveformTargetFps: 18,
       waveformAudioDecode: false,
-      hqCoverMaxDim: 640,
-      coverThumbCacheMax: 64,
-      lyricsCacheMax: 50,
-      libraryChunkSize: 36,
+      hqCoverMaxDim: 512,
+      coverThumbCacheMax: 56,
+      lyricsCacheMax: 45,
+      libraryChunkSize: 32,
       maxCoverWorkers: 1
     },
     medium: {
@@ -61,24 +61,24 @@
       visualizerEnabled: true,
       visualizerAllowComplex: true,
       visualizerIdleEnabled: true,
-      visualizerFps: 60,
-      visualizerDprCap: 2.0,
-      visualizerLiquidSegments: 40,
-      visualizerBarCount: 44,
-      visualizerWavePoints: 56,
-      backdropBlurCapPx: 20,
+      visualizerFps: 45,
+      visualizerDprCap: 1.75,
+      visualizerLiquidSegments: 36,
+      visualizerBarCount: 42,
+      visualizerWavePoints: 52,
+      backdropBlurCapPx: 14,
       uiBackdropFilter: 'none',
       lyricsBlurEnabled: true,
-      lyricsBlurWindow: 5,
-      lyricsBlurScale: 1.0,
-      lyricsSyncFps: 60,
-      lyricsDomWindowRadius: 18,
-      waveformTargetFps: 45,
+      lyricsBlurWindow: 2,
+      lyricsBlurScale: 0.72,
+      lyricsSyncFps: 50,
+      lyricsDomWindowRadius: 16,
+      waveformTargetFps: 26,
       waveformAudioDecode: false,
       hqCoverMaxDim: 768,
-      coverThumbCacheMax: 100,
-      lyricsCacheMax: 90,
-      libraryChunkSize: 48,
+      coverThumbCacheMax: 90,
+      lyricsCacheMax: 80,
+      libraryChunkSize: 44,
       maxCoverWorkers: 2
     },
     high: {
@@ -98,7 +98,7 @@
       lyricsBlurScale: 1.0,
       lyricsSyncFps: 60,
       lyricsDomWindowRadius: 24,
-      waveformTargetFps: 60,
+      waveformTargetFps: 36,
       waveformAudioDecode: true,
       hqCoverMaxDim: 1024,
       coverThumbCacheMax: 150,
@@ -154,17 +154,22 @@
     var adrenoMatch = r.match(/adreno(?:\s*\(tm\))?\s*(\d{3})/);
     if (adrenoMatch) {
       var num = parseInt(adrenoMatch[1], 10);
-      if (num < 600 || num === 610 || num === 612 || num === 616 || num === 618) return 'low';
-      if (num < 660) return 'medium';
-      if (num >= 710) return 'high';
+      if (num < 600 || num === 610 || num === 612 || num === 615 || num === 616 || num === 618) return 'low';
+      if (num < 660 || num === 702 || num === 710) return 'medium';
+      if (num >= 720) return 'high';
       return 'medium';
     }
 
     var maliGMatch = r.match(/mali-g(\d+)/);
     if (maliGMatch) {
       var gNum = parseInt(maliGMatch[1], 10);
+      if (gNum >= 100) {
+        if (gNum <= 510) return 'low';
+        if (gNum <= 615) return 'medium';
+        return 'high';
+      }
       if (gNum <= 57) return 'low';
-      if (gNum <= 77) return 'medium';
+      if (gNum <= 78) return 'medium';
       return 'high';
     }
     if (/mali-(t|4|mp)/i.test(r) || /powervr/i.test(r) || /videocore/i.test(r)) {
@@ -172,6 +177,9 @@
     }
     if (/immortalis/i.test(r) || /xclipse\s*9[245]\d/i.test(r)) {
       return 'high';
+    }
+    if (/xclipse/i.test(r)) {
+      return 'medium';
     }
     return '';
   }
@@ -235,6 +243,98 @@
   } catch (e) {}
 
   var listeners = new Set();
+  var reducedMotionQuery = null;
+  var isReducedMotionActive = false;
+  var isSaveDataActive = false;
+  var isLowBatteryActive = false;
+  var envWatchersBound = false;
+
+  function computeReducedMotionFlag() {
+    try {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        if (!reducedMotionQuery) {
+          reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        }
+        return !!reducedMotionQuery.matches;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function computeSaveDataFlag() {
+    try {
+      var conn = (typeof navigator !== 'undefined' && navigator) ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection) : null;
+      return !!(conn && conn.saveData === true);
+    } catch (e) {}
+    return false;
+  }
+
+  function isBatterySaverActive() {
+    return !!(isSaveDataActive || isLowBatteryActive);
+  }
+
+  function isReducedMotionEnabled() {
+    return !!isReducedMotionActive;
+  }
+
+  function bindEnvironmentalPowerWatchers() {
+    if (envWatchersBound) return;
+    envWatchersBound = true;
+    isReducedMotionActive = computeReducedMotionFlag();
+    isSaveDataActive = computeSaveDataFlag();
+
+    if (reducedMotionQuery) {
+      var onMotionChange = function (ev) {
+        var next = !!(ev ? ev.matches : computeReducedMotionFlag());
+        if (next !== isReducedMotionActive) {
+          isReducedMotionActive = next;
+          emitTierChange();
+        }
+      };
+      try {
+        if (typeof reducedMotionQuery.addEventListener === 'function') {
+          reducedMotionQuery.addEventListener('change', onMotionChange);
+        } else if (typeof reducedMotionQuery.addListener === 'function') {
+          reducedMotionQuery.addListener(onMotionChange);
+        }
+      } catch (e) {}
+    }
+
+    try {
+      var conn = (typeof navigator !== 'undefined' && navigator) ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection) : null;
+      if (conn && typeof conn.addEventListener === 'function') {
+        conn.addEventListener('change', function () {
+          var next = computeSaveDataFlag();
+          if (next !== isSaveDataActive) {
+            isSaveDataActive = next;
+            emitTierChange();
+          }
+        });
+      }
+    } catch (e) {}
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.getBattery === 'function') {
+        Promise.resolve(navigator.getBattery()).then(function (bat) {
+          if (!bat) return;
+          var syncBattery = function () {
+            var lvl = typeof bat.level === 'number' ? bat.level : 1;
+            var charging = !!bat.charging;
+            var nextLow = !charging && lvl <= 0.20;
+            if (nextLow !== isLowBatteryActive) {
+              isLowBatteryActive = nextLow;
+              emitTierChange();
+            }
+          };
+          syncBattery();
+          if (typeof bat.addEventListener === 'function') {
+            bat.addEventListener('levelchange', syncBattery);
+            bat.addEventListener('chargingchange', syncBattery);
+          }
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }
 
   function getActiveTier() {
     if (currentMode === 'low' || currentMode === 'medium' || currentMode === 'high') {
@@ -250,11 +350,38 @@
   function getProfile(tierOverride) {
     var t = tierOverride || getActiveTier();
     var base = TIER_PROFILES[t] || TIER_PROFILES.high;
-    if (!isAndroidWebViewEnv()) return base;
-    return Object.assign({}, base, {
-      backdropBlurCapPx: Math.min(base.backdropBlurCapPx, 20),
-      lyricsDomWindowRadius: Math.min(base.lyricsDomWindowRadius, 18)
+    var batterySaver = isBatterySaverActive();
+    var reducedMotion = isReducedMotionActive;
+    var isWv = isAndroidWebViewEnv();
+    if (!isWv && !batterySaver && !reducedMotion) return base;
+
+    var prof = Object.assign({}, base, {
+      batterySaver: batterySaver,
+      reducedMotion: reducedMotion
     });
+    if (isWv) {
+      prof.backdropBlurCapPx = Math.min(prof.backdropBlurCapPx, 14);
+      prof.lyricsDomWindowRadius = Math.min(prof.lyricsDomWindowRadius, 18);
+    }
+    if (batterySaver) {
+      prof.visualizerFps = Math.min(prof.visualizerFps, 30);
+      prof.visualizerDprCap = Math.min(prof.visualizerDprCap, 1.5);
+      prof.lyricsBlurEnabled = false;
+      prof.lyricsBlurWindow = 0;
+      prof.lyricsBlurScale = 0;
+      prof.lyricsSyncFps = Math.min(prof.lyricsSyncFps, 36);
+      prof.waveformTargetFps = Math.min(prof.waveformTargetFps, 16);
+      prof.backdropBlurCapPx = Math.min(prof.backdropBlurCapPx, 8);
+      prof.hqCoverMaxDim = Math.min(prof.hqCoverMaxDim, 512);
+      prof.uiBackdropFilter = 'none';
+    }
+    if (reducedMotion) {
+      prof.visualizerIdleEnabled = false;
+      prof.lyricsBlurEnabled = false;
+      prof.lyricsBlurWindow = 0;
+      prof.lyricsBlurScale = 0;
+    }
+    return prof;
   }
 
   var lastAppliedBlurCapPx = null;
@@ -265,8 +392,10 @@
     body.classList.toggle('is-android-webview', isAndroidWebViewEnv());
     body.classList.remove('perf-tier-low', 'perf-tier-medium', 'perf-tier-high');
     body.classList.add('perf-tier-' + prof.tier);
+    body.classList.toggle('yms-battery-saver', !!prof.batterySaver);
+    body.classList.toggle('yms-reduced-motion', !!prof.reducedMotion);
 
-    var forceUiBlur = !!(root.userPrefs && root.userPrefs.forceUiBlur);
+    var forceUiBlur = !!(root.userPrefs && root.userPrefs.forceUiBlur) && !prof.batterySaver;
     var blurOffByUser = typeof root.blurIntensity === 'number' && root.blurIntensity === 0;
     var disableUiBlur = blurOffByUser || (!forceUiBlur && prof.uiBackdropFilter === 'none');
     body.classList.toggle('no-ui-blur', disableUiBlur);
@@ -286,6 +415,12 @@
     } else {
       lastAppliedBlurCapPx = prof.backdropBlurCapPx;
     }
+    if (typeof root.syncDynamicBgMotion === 'function') {
+      root.syncDynamicBgMotion();
+    }
+    if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
+      root.YMSVinylRotation.sync();
+    }
   }
 
   function emitTierChange() {
@@ -295,7 +430,13 @@
       try { fn(prof, currentMode); } catch (e) {}
     });
     if (root.YMSBus && typeof root.YMSBus.emit === 'function') {
-      root.YMSBus.emit('perf:change', { mode: currentMode, tier: prof.tier, profile: prof });
+      root.YMSBus.emit('perf:change', {
+        mode: currentMode,
+        tier: prof.tier,
+        batterySaver: !!prof.batterySaver,
+        reducedMotion: !!prof.reducedMotion,
+        profile: prof
+      });
     }
   }
 
@@ -438,17 +579,31 @@
   }
 
   var watchdogSampled = false;
+  var watchdogTimerId = null;
+  var watchdogRafId = null;
+  function cancelWatchdog() {
+    if (watchdogTimerId !== null) {
+      clearTimeout(watchdogTimerId);
+      watchdogTimerId = null;
+    }
+    if (watchdogRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(watchdogRafId);
+      watchdogRafId = null;
+    }
+  }
   function runLightweightFrameWatchdog() {
     if (watchdogSampled || currentMode !== 'auto' || getActiveTier() === 'low') return;
     if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function' || typeof performance === 'undefined') return;
     if (typeof document !== 'undefined' && document.hidden) return;
     watchdogSampled = true;
+    cancelWatchdog();
 
     var frameCount = 0;
     var slowFrames = 0;
     var lastTs = performance.now();
 
     function step(now) {
+      watchdogRafId = null;
       if (currentMode !== 'auto' || (typeof document !== 'undefined' && document.hidden)) return;
       var delta = now - lastTs;
       lastTs = now;
@@ -457,7 +612,7 @@
       }
       frameCount++;
       if (frameCount < 28) {
-        requestAnimationFrame(step);
+        watchdogRafId = requestAnimationFrame(step);
         return;
       }
       if (slowFrames >= 11) {
@@ -466,15 +621,17 @@
       }
     }
 
-    setTimeout(function () {
-      if (typeof document !== 'undefined' && !document.hidden) {
+    watchdogTimerId = setTimeout(function () {
+      watchdogTimerId = null;
+      if (currentMode === 'auto' && typeof document !== 'undefined' && !document.hidden) {
         lastTs = performance.now();
-        requestAnimationFrame(step);
+        watchdogRafId = requestAnimationFrame(step);
       }
     }, 1500);
   }
 
   function init() {
+    bindEnvironmentalPowerWatchers();
     detectedTier = detectHardwareTier({ skipGpuProbe: currentMode !== 'auto' });
     applyDOMTierClasses();
     runLightweightFrameWatchdog();
@@ -506,6 +663,8 @@
     onChange: onChange,
     applyDOMTierClasses: applyDOMTierClasses,
     reportRuntimeFrame: reportRuntimeFrame,
+    isBatterySaver: isBatterySaverActive,
+    isReducedMotion: isReducedMotionEnabled,
     getHardwareSummary: getHardwareSummary,
     TIER_PROFILES: TIER_PROFILES
   };
