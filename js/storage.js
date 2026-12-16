@@ -902,6 +902,7 @@
             playerLayout: root.playerLayout,
             vinylCoverRotate: root.isVinylCoverRotateEnabled,
             coverSize: root.playerCoverSize,
+            waveformHeight: root.waveformHeight,
             visualizerStyle: root.visualizerStyle,
             bgMode: root.bgMode,
             dynBgSpeed: root.dynBgSpeed,
@@ -989,6 +990,9 @@
           root.setVinylCoverRotateEnabled(s.vinylCoverRotate, false);
         }
         if (typeof s.coverSize === 'number' && typeof root.setPlayerCoverSize === 'function') root.setPlayerCoverSize(s.coverSize);
+        if (typeof s.waveformHeight === 'number' && isFinite(s.waveformHeight) && typeof root.setWaveformHeight === 'function') {
+          root.setWaveformHeight(s.waveformHeight, false);
+        }
         if (s.visualizerStyle && typeof root.setVisualizerStyle === 'function') root.setVisualizerStyle(s.visualizerStyle);
         if (typeof s.bgMode === 'string' && typeof root.setBgMode === 'function') root.setBgMode(s.bgMode);
         if (typeof s.dynBgSpeed === 'number' && isFinite(s.dynBgSpeed) && typeof root.setDynBgSpeed === 'function') root.setDynBgSpeed(s.dynBgSpeed);

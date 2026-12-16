@@ -570,6 +570,9 @@ function applyYouTubeLyricsStyleUI() {
   const fzLabel = fontSize + 'px';
   if (fzBadge && fzBadge.innerText !== fzLabel) fzBadge.innerText = fzLabel;
 
+  if (typeof syncYtLyricsCollapsibleUI === 'function') {
+    syncYtLyricsCollapsibleUI();
+  }
   if (typeof updateYouTubeDockGeometry === 'function') {
     updateYouTubeDockGeometry();
   }

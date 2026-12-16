@@ -5025,12 +5025,14 @@ var YouTubePlayerBridge = (() => {
       isShuffle = true;
       safeSetStorage('yms_shuffle', 'true');
       if (shBtn) shBtn.classList.add('active');
+      if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
       const randIdx = Math.floor(Math.random() * playable.length);
       await playTrack(playable[randIdx], playable, randIdx, playlistContext);
     } else {
       isShuffle = false;
       safeSetStorage('yms_shuffle', 'false');
       if (shBtn) shBtn.classList.remove('active');
+      if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
       await playTrack(playable[0], playable, 0, playlistContext);
     }
   }

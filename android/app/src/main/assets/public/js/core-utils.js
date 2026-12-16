@@ -178,9 +178,17 @@
       cover_size: 'Kích thước ảnh cover',
       vinyl_cover_rotate: 'Xoay ảnh cover theo đĩa',
       vinyl_cover_rotate_sub: 'Đồng bộ tốc độ xoay của ảnh bìa, đĩa than và chữ chạy vòng',
+      waveform_height: 'Chiều cao sóng nhạc',
+      waveform_height_sub: 'Điều chỉnh độ cao hiển thị thanh sóng nhạc (60%–150%)',
+      waveform_height_reset: 'Đặt lại',
       theme_mode: 'Chủ đề màu', blur_intensity: 'Cường độ Blur nền',
       dynamic_art: 'Đổi màu nền theo ảnh bìa',
-      grp_bg_settings: 'Nền & Gradient (Background)',
+      grp_bg_settings: 'Kiểu nền',
+      bg_collapsible_sub: 'Tùy chỉnh phong cách và hiệu ứng nền Player',
+      bg_advanced_btn: 'Cài đặt nâng cao cho nền',
+      bg_sub_mode: 'Xem trước & Chế độ',
+      bg_sub_effects: 'Màu sắc & Hiệu ứng',
+      bg_sub_scope: 'Phạm vi & Khôi phục',
       bg_preview_player: 'Player', bg_preview_lists: 'Danh sách',
       bg_amoled_notice: 'Chế độ AMOLED đang bật — nền thuần đen #000000 được giữ nguyên.',
       bg_amoled_notice_grad: 'Chế độ AMOLED đang bật — Gradient & Dynamic Art hiển thị trên nền đen #000000.',
@@ -206,6 +214,8 @@
       bg_intensity: 'Background Intensity', bg_intensity_sub: 'Độ sáng và mức hiển thị của ảnh nền',
       bg_saturation: 'Background Saturation', bg_saturation_sub: 'Độ bão hòa màu của ảnh nền',
       bg_scope: 'Background Scope',
+      bg_advanced_title: 'Tùy chỉnh nâng cao',
+      bg_advanced_sub: 'Độ sáng, bão hòa màu, danh sách và phạm vi',
       bg_restore_defaults: 'Restore Defaults', bg_restore_defaults_sub: 'Khôi phục toàn bộ cài đặt nền về mặc định',
       bg_restore_btn: 'Khôi phục',
       viz_style: 'Sóng âm & Visualizer', grp_audio_eq: 'Equalizer 10 dải',
@@ -222,7 +232,11 @@
       lyric_anim_speed_sub: 'Điều chỉnh tốc độ chuyển dòng và độ mượt của hiệu ứng',
       word_sync: 'Đồng bộ từng từ (Word-by-Word)',
       word_sync_sub: 'Tô sáng từng từ theo thời gian thực khi lời có mốc chi tiết',
-      grp_yt_player_lyrics: 'Lời nhạc dưới video YouTube',
+      grp_yt_player_lyrics: 'Lyric YouTube',
+      yt_lrc_collapsible_sub: 'Tùy chỉnh cách hiển thị và hiệu ứng lời nhạc',
+      yt_lrc_advanced_btn: 'Cài đặt nâng cao cho Lyric YouTube',
+      yt_lrc_sub_display: 'Hiển thị & Kiểu chữ',
+      yt_lrc_sub_position: 'Vị trí hiển thị',
       yt_lrc_align: 'Căn chỉnh nội dung',
       yt_lrc_align_sub: 'Căn lề khối lời hiện tại và câu tiếp theo bên dưới video',
       yt_lrc_offset: 'Vị trí theo chiều ngang (Ox)',
@@ -251,7 +265,9 @@
       fpip_system_pip_sub: 'Thu gọn trình phát Android PiP khi thoát app nếu cửa sổ nổi đang tắt',
       fpip_perm_setup_title: 'Quyền hệ thống',
       fpip_check_all: 'Kiểm tra', fpip_recheck: 'Làm mới',
-      fpip_coloros_guide: 'Hướng dẫn'
+      fpip_coloros_guide: 'Hướng dẫn',
+      pm_favorite: 'Yêu thích', pm_add_playlist: 'Thêm Playlist', pm_queue: 'Hàng đợi',
+      pm_repeat: 'Lặp lại', pm_shuffle: 'Trộn bài', pm_eq: 'Equalizer'
     },
     en: {
       player: 'Player', lyrics: 'Lyrics', library: 'Library', settings: 'Settings', youtube: 'YouTube',
@@ -265,9 +281,17 @@
       cover_size: 'Cover Art Size',
       vinyl_cover_rotate: 'Rotate Cover with Vinyl',
       vinyl_cover_rotate_sub: 'Sync rotation speed across album art, vinyl disc, and circular text',
+      waveform_height: 'Waveform Height',
+      waveform_height_sub: 'Adjust waveform bar height on the player (60%–150%)',
+      waveform_height_reset: 'Reset',
       theme_mode: 'Theme Mode', blur_intensity: 'Backdrop Blur Intensity',
       dynamic_art: 'Dynamic cover backdrop',
-      grp_bg_settings: 'Background & Gradient',
+      grp_bg_settings: 'Background Style',
+      bg_collapsible_sub: 'Customize player background style and effects',
+      bg_advanced_btn: 'Advanced background settings',
+      bg_sub_mode: 'Preview & Mode',
+      bg_sub_effects: 'Color & Effects',
+      bg_sub_scope: 'Scope & Reset',
       bg_preview_player: 'Player', bg_preview_lists: 'Lists',
       bg_amoled_notice: 'AMOLED Mode active — pure #000000 black background is preserved.',
       bg_amoled_notice_grad: 'AMOLED Mode active — Gradient & Dynamic Art are enabled over pure #000000 black.',
@@ -293,6 +317,8 @@
       bg_intensity: 'Background Intensity', bg_intensity_sub: 'Brightness and visibility of background artwork',
       bg_saturation: 'Background Saturation', bg_saturation_sub: 'Color saturation of background artwork',
       bg_scope: 'Background Scope',
+      bg_advanced_title: 'Advanced Settings',
+      bg_advanced_sub: 'Brightness, saturation, lists & scope',
       bg_restore_defaults: 'Restore Defaults', bg_restore_defaults_sub: 'Reset all background settings to defaults',
       bg_restore_btn: 'Restore',
       viz_style: 'Visualizer Style', grp_audio_eq: '10-Band Equalizer',
@@ -309,7 +335,11 @@
       lyric_anim_speed_sub: 'Adjust line transition speed and animation smoothness',
       word_sync: 'Word-by-Word Sync',
       word_sync_sub: 'Highlight individual words in real time when timed lyrics exist',
-      grp_yt_player_lyrics: 'YouTube Video Lyrics',
+      grp_yt_player_lyrics: 'YouTube Lyrics',
+      yt_lrc_collapsible_sub: 'Customize lyric display and effects',
+      yt_lrc_advanced_btn: 'Advanced YouTube Lyrics settings',
+      yt_lrc_sub_display: 'Display & Typography',
+      yt_lrc_sub_position: 'Display Position',
       yt_lrc_align: 'Content Alignment',
       yt_lrc_align_sub: 'Align current and next lyric lines directly beneath the video',
       yt_lrc_offset: 'Horizontal Position (X-Axis)',
@@ -338,7 +368,9 @@
       fpip_system_pip_sub: 'Use Android PiP player when leaving the app if bubble is off',
       fpip_perm_setup_title: 'System Permissions',
       fpip_check_all: 'Check', fpip_recheck: 'Refresh',
-      fpip_coloros_guide: 'Guide'
+      fpip_coloros_guide: 'Guide',
+      pm_favorite: 'Favorite', pm_add_playlist: 'Add Playlist', pm_queue: 'Queue',
+      pm_repeat: 'Repeat', pm_shuffle: 'Shuffle', pm_eq: 'Equalizer'
     }
   };
 
@@ -418,15 +450,15 @@
   var BG_SETTINGS_DEFAULTS = Object.freeze({
     bgMode: 'dynamic',
     dynBgSpeed: 1.0,
-    dynBgVisibility: 75,
-    bgGradIntensity: 45,
+    dynBgVisibility: 56,
+    bgGradIntensity: 32,
     bgGradColorMode: 'auto',
-    bgGradColor: '#7c4dff',
+    bgGradColor: '#3c455c',
     bgGradForLists: false,
     amoledGradientEnabled: false,
     blurIntensity: 56,
-    bgIntensity: 48,
-    bgSaturation: 150,
+    bgIntensity: 36,
+    bgSaturation: 105,
     bgScope: 'all'
   });
   root.BG_SETTINGS_DEFAULTS = BG_SETTINGS_DEFAULTS;
@@ -468,6 +500,11 @@
 
   var parsedCoverSize = parseInt(safeGetStorage('yms_cover_size', '100'), 10);
   root.playerCoverSize = isFinite(parsedCoverSize) ? Math.max(70, Math.min(125, parsedCoverSize)) : 100;
+  root.WAVEFORM_HEIGHT_DEFAULT = 100;
+  var parsedWaveHeight = parseInt(safeGetStorage('yms_waveform_height', String(root.WAVEFORM_HEIGHT_DEFAULT)), 10);
+  root.waveformHeight = isFinite(parsedWaveHeight)
+    ? Math.max(60, Math.min(150, parsedWaveHeight))
+    : root.WAVEFORM_HEIGHT_DEFAULT;
   root.sleepTimerId = null;
   root.sleepTimerType = 'off';
   var parsedOffset = parseFloat(safeGetStorage('yms_lrc_offset', '0'));
@@ -690,7 +727,7 @@
     var body = document.body;
     var mode = ['static', 'gradient', 'dynamic'].indexOf(root.bgMode) !== -1 ? root.bgMode : 'dynamic';
     var dynSpeed = Math.max(0.4, Math.min(2.0, Number(root.dynBgSpeed) || 1.0));
-    var dynVis = Math.max(20, Math.min(100, parseInt(root.dynBgVisibility, 10) || 75));
+    var dynVis = Math.max(20, Math.min(100, parseInt(root.dynBgVisibility, 10) || 56));
     var gradInt = Math.max(0, Math.min(100, parseInt(root.bgGradIntensity, 10) || 0));
     var bgInt = Math.max(0, Math.min(100, parseInt(root.bgIntensity, 10) || 0));
     var bgSat = Math.max(0, Math.min(250, parseInt(root.bgSaturation, 10) || 0));
@@ -728,7 +765,7 @@
       var dynVisRatio = dynVis / 100;
       var dynStageOpacity = bgInt <= 0
         ? '0'
-        : Math.min(0.94, (0.24 + dynVisRatio * 0.58) * (0.45 + intRatio * 0.55)).toFixed(3);
+        : Math.min(0.88, (0.16 + dynVisRatio * 0.56) * (0.42 + intRatio * 0.58)).toFixed(3);
       docRoot.style.setProperty('--bg-intensity-ratio', intRatio.toFixed(3));
       docRoot.style.setProperty('--bg-img-opacity', imgOpacity);
       docRoot.style.setProperty('--bg-img-brightness', imgBrightness);
@@ -762,13 +799,81 @@
     root.refreshBackgroundSettingsUI();
   };
 
+  root.bgAdvancedExpanded = false;
+  root.ytLyricsAdvancedExpanded = false;
+
+  function setBgRowHidden(el, shouldHide) {
+    if (!el) return;
+    var hide = !!shouldHide;
+    if (el.classList.contains('set-progressive-hidden') !== hide) {
+      el.classList.toggle('set-progressive-hidden', hide);
+    }
+    if (el.hidden !== hide) {
+      el.hidden = hide;
+    }
+    if (hide) {
+      if (el.getAttribute('aria-hidden') !== 'true') el.setAttribute('aria-hidden', 'true');
+    } else if (el.hasAttribute('aria-hidden')) {
+      el.removeAttribute('aria-hidden');
+    }
+  }
+
+  function syncCollapsibleCardState(cardId, bodyId, triggerId, expanded) {
+    if (typeof document === 'undefined') return;
+    var open = !!expanded;
+    var card = document.getElementById(cardId);
+    var body = document.getElementById(bodyId);
+    var btn = document.getElementById(triggerId);
+    if (card && card.classList.contains('is-expanded') !== open) {
+      card.classList.toggle('is-expanded', open);
+    }
+    if (btn) {
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (btn.classList.contains('is-expanded') !== open) {
+        btn.classList.toggle('is-expanded', open);
+      }
+    }
+    if (body) {
+      body.setAttribute('aria-hidden', open ? 'false' : 'true');
+      if (open) {
+        body.removeAttribute('inert');
+      } else {
+        body.setAttribute('inert', '');
+      }
+    }
+  }
+
+  root.syncYtLyricsCollapsibleUI = function () {
+    syncCollapsibleCardState(
+      'yt-lrc-collapsible-card',
+      'yt-lrc-advanced-group',
+      'btn-yt-lrc-advanced-toggle',
+      !!root.ytLyricsAdvancedExpanded
+    );
+  };
+
+  root.toggleYtLyricsAdvanced = function (forceState) {
+    var next = typeof forceState === 'boolean' ? forceState : !root.ytLyricsAdvancedExpanded;
+    root.ytLyricsAdvancedExpanded = !!next;
+    root.syncYtLyricsCollapsibleUI();
+    if (typeof forceState !== 'boolean') vibrate();
+  };
+
+  root.toggleBgAdvanced = function (forceState) {
+    var next = typeof forceState === 'boolean' ? forceState : !root.bgAdvancedExpanded;
+    root.bgAdvancedExpanded = !!next;
+    root.refreshBackgroundSettingsUI();
+    if (typeof forceState !== 'boolean') vibrate();
+  };
+
   root.refreshBackgroundSettingsUI = function () {
     if (typeof document === 'undefined') return;
     var lang = root.currentLang === 'en' ? 'en' : 'vi';
     var mode = ['static', 'gradient', 'dynamic'].indexOf(root.bgMode) !== -1 ? root.bgMode : 'dynamic';
     var isDynMode = (mode === 'dynamic');
+    var isGradMode = (mode === 'gradient');
     var dynSpeed = Math.max(0.4, Math.min(2.0, Number(root.dynBgSpeed) || 1.0));
-    var dynVis = Math.max(20, Math.min(100, parseInt(root.dynBgVisibility, 10) || 75));
+    var dynVis = Math.max(20, Math.min(100, parseInt(root.dynBgVisibility, 10) || 56));
     var gradInt = Math.max(0, Math.min(100, parseInt(root.bgGradIntensity, 10) || 0));
     var bgInt = Math.max(0, Math.min(100, parseInt(root.bgIntensity, 10) || 0));
     var bgSat = Math.max(0, Math.min(250, parseInt(root.bgSaturation, 10) || 0));
@@ -776,6 +881,8 @@
     var gradHex = normalizeHexColor(root.bgGradColor);
     var scope = root.bgScope || 'all';
     var isAmoled = !!(document.body && document.body.classList.contains('theme-amoled'));
+    var wantAmoledGrad = !!root.amoledGradientEnabled;
+    var effectsActive = !isAmoled || wantAmoledGrad;
 
     root.setSegmentedActive('seg-bg-mode', mode);
     var dynBgToggle = document.getElementById('toggle-dynamic-bg');
@@ -796,15 +903,6 @@
     var visBadge = document.getElementById('dyn-bg-vis-val-badge');
     if (visSlider && parseInt(visSlider.value, 10) !== dynVis) visSlider.value = dynVis;
     if (visBadge && visBadge.innerText !== (dynVis + '%')) visBadge.innerText = dynVis + '%';
-
-    var speedRow = document.getElementById('set-row-dyn-bg-speed');
-    var visRow = document.getElementById('set-row-dyn-bg-visibility');
-    if (speedRow && speedRow.classList.contains('is-dimmed-control') !== !isDynMode) {
-      speedRow.classList.toggle('is-dimmed-control', !isDynMode);
-    }
-    if (visRow && visRow.classList.contains('is-dimmed-control') !== !isDynMode) {
-      visRow.classList.toggle('is-dimmed-control', !isDynMode);
-    }
 
     var gradSlider = document.getElementById('bg-grad-slider');
     var gradBadge = document.getElementById('bg-grad-val-badge');
@@ -878,8 +976,8 @@
     }
 
     var amoledGradToggle = document.getElementById('toggle-amoled-gradient');
-    if (amoledGradToggle && amoledGradToggle.checked !== !!root.amoledGradientEnabled) {
-      amoledGradToggle.checked = !!root.amoledGradientEnabled;
+    if (amoledGradToggle && amoledGradToggle.checked !== wantAmoledGrad) {
+      amoledGradToggle.checked = wantAmoledGrad;
     }
 
     var amoledNotice = document.getElementById('bg-amoled-notice');
@@ -887,7 +985,7 @@
       if (amoledNotice.hidden !== !isAmoled) {
         amoledNotice.hidden = !isAmoled;
       }
-      var noticeKey = root.amoledGradientEnabled ? 'bg_amoled_notice_grad' : 'bg_amoled_notice';
+      var noticeKey = wantAmoledGrad ? 'bg_amoled_notice_grad' : 'bg_amoled_notice';
       if (amoledNotice.getAttribute('data-i18n') !== noticeKey) {
         amoledNotice.setAttribute('data-i18n', noticeKey);
       }
@@ -897,6 +995,51 @@
         amoledNotice.innerText = nextNoticeTxt;
       }
     }
+
+    /* Context-aware visibility filtering inside unified collapsible Background section */
+    var amoledGradRow = document.getElementById('set-row-amoled-gradient');
+    var bgModeRow = document.getElementById('set-row-bg-mode');
+    var dynVisRow = document.getElementById('set-row-dyn-bg-visibility');
+    var dynSpeedRow = document.getElementById('set-row-dyn-bg-speed');
+    var bgGradRow = document.getElementById('set-row-bg-gradient');
+    var bgGradColorRow = document.getElementById('set-row-bg-grad-color');
+    var blurRow = document.getElementById('set-row-blur');
+    var bgIntRow = document.getElementById('set-row-bg-intensity');
+    var bgSatRow = document.getElementById('set-row-bg-saturation');
+    var bgListsRow = document.getElementById('set-row-bg-grad-lists');
+    var bgScopeRow = document.getElementById('set-row-bg-scope');
+    var effectsSubhead = document.getElementById('bg-subhead-effects');
+    var scopeSubhead = document.getElementById('bg-subhead-scope');
+
+    setBgRowHidden(amoledGradRow, !isAmoled);
+    setBgRowHidden(bgModeRow, !effectsActive);
+    setBgRowHidden(dynVisRow, !effectsActive || !isDynMode);
+    setBgRowHidden(dynSpeedRow, !effectsActive || !isDynMode);
+    setBgRowHidden(bgGradRow, !effectsActive || !isGradMode);
+    setBgRowHidden(bgGradColorRow, !effectsActive || !isGradMode);
+    setBgRowHidden(blurRow, !effectsActive || isAmoled);
+
+    var showIntensity = effectsActive && (!isAmoled || isDynMode);
+    var showSaturation = effectsActive && (!isAmoled || isDynMode);
+    var showGradLists = effectsActive && mode !== 'static';
+    var showScope = effectsActive;
+    var showAnyEffect = effectsActive && (
+      (!isAmoled) || isDynMode || isGradMode || showIntensity || showSaturation
+    );
+
+    setBgRowHidden(bgIntRow, !showIntensity);
+    setBgRowHidden(bgSatRow, !showSaturation);
+    setBgRowHidden(bgListsRow, !showGradLists);
+    setBgRowHidden(bgScopeRow, !showScope);
+    setBgRowHidden(effectsSubhead, !showAnyEffect);
+    setBgRowHidden(scopeSubhead, !showScope && !isAmoled);
+
+    syncCollapsibleCardState(
+      'bg-collapsible-card',
+      'bg-advanced-group',
+      'btn-bg-advanced-toggle',
+      !!root.bgAdvancedExpanded
+    );
   };
 
   root.setBgMode = function (mode, skipPersist) {
@@ -1229,6 +1372,50 @@
     }
   };
 
+  var lastAppliedWaveHeightScale = '';
+  root.setWaveformHeight = function (val, skipPersist) {
+    var parsed = parseInt(val, 10);
+    var clamped = Math.max(60, Math.min(150, isFinite(parsed) ? parsed : root.WAVEFORM_HEIGHT_DEFAULT));
+    var changed = root.waveformHeight !== clamped;
+    root.waveformHeight = clamped;
+    if (!skipPersist) safeSetStorage('yms_waveform_height', String(clamped));
+
+    var slider = document.getElementById('waveform-height-slider');
+    var badge = document.getElementById('waveform-height-val-badge');
+    var resetBtn = document.getElementById('btn-waveform-height-reset');
+    if (slider && parseInt(slider.value, 10) !== clamped) slider.value = String(clamped);
+    var badgeTxt = clamped + '%';
+    if (badge && badge.innerText !== badgeTxt) badge.innerText = badgeTxt;
+    if (resetBtn) {
+      var isDefault = clamped === root.WAVEFORM_HEIGHT_DEFAULT;
+      resetBtn.disabled = isDefault;
+      if (resetBtn.classList.contains('is-default') !== isDefault) {
+        resetBtn.classList.toggle('is-default', isDefault);
+      }
+    }
+
+    var scaleStr = (clamped / 100).toFixed(2);
+    if (lastAppliedWaveHeightScale !== scaleStr) {
+      lastAppliedWaveHeightScale = scaleStr;
+      document.documentElement.style.setProperty('--waveform-height-scale', scaleStr);
+      if (typeof root.updateYouTubeDockGeometry === 'function') {
+        root.updateYouTubeDockGeometry();
+      }
+    }
+    if (!skipPersist && changed && typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
+      root.YMSSettings.refreshSummaries();
+    }
+  };
+
+  root.resetWaveformHeight = function (skipToast) {
+    var wasDefault = root.waveformHeight === root.WAVEFORM_HEIGHT_DEFAULT;
+    root.setWaveformHeight(root.WAVEFORM_HEIGHT_DEFAULT, false);
+    if (!skipToast && !wasDefault) {
+      root.showToast(root.currentLang === 'en' ? 'Waveform height reset to 100%' : 'Đã khôi phục chiều cao sóng nhạc mặc định (100%)');
+    }
+    if (!skipToast) vibrate();
+  };
+
   root.updateNetworkBadge = function (overrideOnline) {
     var online = typeof overrideOnline === 'boolean'
       ? overrideOnline
@@ -1268,6 +1455,12 @@
     }
     if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshAll === 'function') {
       root.YMSSettings.refreshAll();
+    }
+    if (typeof root.syncPlayerMoreMenuState === 'function') {
+      root.syncPlayerMoreMenuState();
+    }
+    if (typeof root.checkTitleMarquee === 'function') {
+      root.checkTitleMarquee();
     }
   };
 
@@ -1328,16 +1521,16 @@
         stageBox = box;
         availW = Math.max(160, Math.min(box.width, vw - sideInset * 2));
         if (isYtBelowLyrics) {
-          var desiredLrcH = Math.round(Math.max(46, Math.min(108, ytFz * 3.55 + 14)));
-          var minVideoH = Math.min(126, box.height * 0.56);
-          var lrcReserveH = Math.min(desiredLrcH, Math.max(42, box.height - minVideoH - 12));
-          var topPad = Math.max(4, Math.min(14, box.height * 0.035));
-          var midGap = Math.max(8, Math.min(16, box.height * 0.045));
-          availH = Math.max(82, box.height - topPad - midGap - lrcReserveH);
+          var desiredLrcH = Math.round(Math.max(36, Math.min(64, ytFz * 2.35 + 10)));
+          var minVideoH = Math.min(132, box.height * 0.60);
+          var lrcReserveH = Math.min(desiredLrcH, Math.max(34, box.height - minVideoH - 10));
+          var topPad = Math.max(4, Math.min(12, box.height * 0.03));
+          var midGap = Math.max(6, Math.min(12, box.height * 0.036));
+          availH = Math.max(84, box.height - topPad - midGap - lrcReserveH);
         } else {
-          var verticalGap = Math.max(10, Math.min(24, box.height * 0.06));
+          var verticalGap = Math.max(8, Math.min(20, box.height * 0.05));
           centerY = box.top + box.height * 0.5;
-          availH = Math.max(90, box.height - verticalGap * 2);
+          availH = Math.max(92, box.height - verticalGap * 2);
         }
       }
     }
@@ -1350,19 +1543,19 @@
 
     var docRoot = document.documentElement;
     if (isYtBelowLyrics && stageBox) {
-      var lrcDesired = Math.round(Math.max(46, Math.min(108, ytFz * 3.55 + 14)));
-      var lrcGap = Math.max(8, Math.min(16, stageBox.height * 0.045));
-      var totalBlockH = videoH + lrcGap + Math.min(lrcDesired, Math.max(42, stageBox.height - videoH - lrcGap));
-      var topInStage = Math.max(4, Math.round((stageBox.height - totalBlockH) * 0.42));
+      var lrcDesired = Math.round(Math.max(36, Math.min(64, ytFz * 2.35 + 10)));
+      var lrcGap = Math.max(6, Math.min(12, stageBox.height * 0.036));
+      var totalBlockH = videoH + lrcGap + Math.min(lrcDesired, Math.max(34, stageBox.height - videoH - lrcGap));
+      var topInStage = Math.max(4, Math.round((stageBox.height - totalBlockH) * 0.45));
       centerY = stageBox.top + topInStage + videoH * 0.5;
       var lrcRelTop = Math.round(topInStage + videoH + lrcGap);
-      var lrcMaxH = Math.max(40, Math.round(stageBox.height - lrcRelTop - 2));
+      var lrcMaxH = Math.max(34, Math.round(stageBox.height - lrcRelTop - 2));
       docRoot.style.setProperty('--yt-lrc-rel-top', lrcRelTop + 'px');
       docRoot.style.setProperty('--yt-lrc-max-h', lrcMaxH + 'px');
     } else if (isYtBelowLyrics) {
       centerY = vh * 0.30;
       docRoot.style.setProperty('--yt-lrc-rel-top', Math.round(videoH + 14) + 'px');
-      docRoot.style.setProperty('--yt-lrc-max-h', '96px');
+      docRoot.style.setProperty('--yt-lrc-max-h', '64px');
     }
 
     docRoot.style.setProperty('--yt-dock-top', centerY.toFixed(1) + 'px');
@@ -1443,6 +1636,7 @@
 
     if (root.btnShuffle) root.btnShuffle.classList.toggle('active', root.isShuffle);
     if (root.btnRepeat) root.btnRepeat.classList.toggle('active', root.repeatMode > 0);
+    if (typeof root.syncPlayerMoreMenuState === 'function') root.syncPlayerMoreMenuState();
 
     [root.artImg, root.miniArt, root.lrcHeaderArt].filter(Boolean).forEach(function (img) {
       img.src = defaultSvgCover;

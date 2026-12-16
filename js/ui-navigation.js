@@ -2214,6 +2214,14 @@ const YMS_DELEGATED_ACTIONS = {
       setPlayerCoverSize(param !== undefined && param !== '' ? Number(param) : el.value);
     }
   },
+  setWaveformHeight: (el, param) => {
+    if (typeof setWaveformHeight === 'function') {
+      setWaveformHeight(param !== undefined && param !== '' ? Number(param) : el.value);
+    }
+  },
+  resetWaveformHeight: () => {
+    if (typeof resetWaveformHeight === 'function') resetWaveformHeight(false);
+  },
   setBlurIntensity: (el, param) => {
     if (typeof setBlurIntensity === 'function') {
       setBlurIntensity(param !== undefined && param !== '' ? Number(param) : el.value);
@@ -2269,6 +2277,9 @@ const YMS_DELEGATED_ACTIONS = {
   },
   toggleBgAdvanced: () => {
     if (typeof toggleBgAdvanced === 'function') toggleBgAdvanced();
+  },
+  toggleYtLyricsAdvanced: () => {
+    if (typeof toggleYtLyricsAdvanced === 'function') toggleYtLyricsAdvanced();
   },
   restoreBackgroundDefaults: () => {
     if (typeof restoreBackgroundDefaults === 'function') restoreBackgroundDefaults(false);

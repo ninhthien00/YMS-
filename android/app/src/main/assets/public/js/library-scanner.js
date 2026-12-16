@@ -293,10 +293,9 @@ function buildPhysicalTrackSignature(track) {
   return String(track.key || track.uri || '');
 }
 
-function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUnit = null) {
+function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUnit = null, scanHints = null) {
   const uri = String(raw.uri || raw.contentUri || raw.path || '');
   const fileName = raw.fileName || raw.displayName || uri.split('/').pop() || `track_${idx}.mp3`;
-  const smart = parseSmartFilename(fileName);
   const trackKey = uri || raw.key || `${raw.folder || 'SAF'}/${fileName}`;
   const c = customMetaDb[trackKey] || customMetaDb[fileName] || customMetaDb[uri] || {};
   const ext = (raw.format || fileName.split('.').pop() || 'AUDIO').toUpperCase();
@@ -306,7 +305,26 @@ function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUn
   const folderPath = raw.folderPath || raw.relativePath || raw.bucketPath || folderName;
   const incomingLrc = raw.lrcText || raw.lyrics || null;
   const lrcUri = raw.lrcUri ? String(raw.lrcUri) : null;
-  const hasNativeMeta = !!(durationSec > 0 && raw.title && raw.artist && raw.album);
+  const rawAlbumClean = sanitizeMetadataField(raw.album, 'album');
+  const resolved = resolveTrackMetadataFromSources({
+    fileName,
+    folderName,
+    folderPath,
+    embeddedTitle: raw.title,
+    embeddedArtist: raw.artist,
+    embeddedAlbum: rawAlbumClean,
+    embeddedGenre: raw.genre,
+    trackNo: raw.trackNo,
+    customMeta: c,
+    batchHints: scanHints && scanHints.batchHints ? scanHints.batchHints : null,
+    knownArtists: scanHints && scanHints.knownArtists ? scanHints.knownArtists : null
+  });
+  const hasNativeMeta = !!(
+    durationSec > 0 &&
+    (resolved.titleSource === 'tag' || resolved.titleSource === 'custom') &&
+    (resolved.artistSource === 'tag' || resolved.artistSource === 'custom') &&
+    rawAlbumClean
+  );
   const albumId = Number(raw.albumId || 0);
   const coverUri = raw.coverUri ? String(raw.coverUri) : null;
   const coverSource = raw.coverSource ? String(raw.coverSource) : (coverUri ? 'folder' : null);
@@ -326,12 +344,15 @@ function normalizeNativeTrackItem(raw, idx, payloadDurationUnit = null, bridgeUn
     bitrate: Number(raw.bitrate || 0),
     bitDepth: Number(raw.bitDepth || 0),
     duration: durationSec,
-    title: c.title || raw.title || smart.title,
-    artist: c.artist || raw.artist || smart.artist || 'Nghệ sĩ chưa biết',
-    album: c.album || raw.album || folderName,
-    genre: c.genre || raw.genre || 'Chưa phân loại',
+    title: resolved.title,
+    artist: resolved.artist,
+    album: resolved.album,
+    genre: resolved.genre,
+    titleSource: resolved.titleSource,
+    artistSource: resolved.artistSource,
+    metaVer: YMS_META_SCANNER_VERSION,
     year: raw.year || null,
-    trackNo: Number(raw.trackNo || smart.trackNo || 0),
+    trackNo: Number(resolved.trackNo || 0),
     folder: folderName,
     fileName: fileName,
     missing: false,
@@ -482,18 +503,23 @@ function ingestNativePageIntoSession(rawPayload, state) {
         }
       }
 
-      // Preserve lazily hydrated tags when re-scanning directory index
-      if (prev._nativeMetaHydrated && !normalized._nativeMetaHydrated) {
+      // Preserve reliably hydrated tags when re-scanning directory index
+      const prevHydratedFresh = !!(prev._nativeMetaHydrated && (prev.metaVer || 0) >= YMS_META_SCANNER_VERSION);
+      if (prevHydratedFresh && !normalized._nativeMetaHydrated && !fileChanged) {
         normalized.title = custom.title || prev.title || normalized.title;
         normalized.artist = custom.artist || prev.artist || normalized.artist;
         normalized.album = custom.album || prev.album || normalized.album;
         normalized.genre = custom.genre || prev.genre || normalized.genre;
+        normalized.titleSource = custom.title ? 'custom' : (prev.titleSource || normalized.titleSource);
+        normalized.artistSource = custom.artist ? 'custom' : (prev.artistSource || normalized.artistSource);
         normalized.year = prev.year || normalized.year;
         normalized.trackNo = prev.trackNo || normalized.trackNo;
         if (!normalized.duration && prev.duration > 0) normalized.duration = prev.duration;
         if (!normalized.bitrate && prev.bitrate > 0) normalized.bitrate = prev.bitrate;
         if (prev.sampleRate > 0) normalized.sampleRate = prev.sampleRate;
         normalized._nativeMetaHydrated = true;
+      } else if (!fileChanged && (prev.metaVer || 0) < YMS_META_SCANNER_VERSION && !custom.title && !custom.artist) {
+        normalized._nativeMetaHydrated = false;
       }
       normalized.lrcUri = normalized.lrcUri || prev.lrcUri || null;
       const hadLrc = !!(normalized.lrcText || normalized.lrcUri || prev.hasLrc || prev.lrcText);
@@ -502,10 +528,18 @@ function ingestNativePageIntoSession(rawPayload, state) {
       const wasMissing = !!prev.missing;
       if (wasMissing) state.stats.missingChanged++;
 
+      const textMetaChanged = (
+        prev.title !== normalized.title ||
+        prev.artist !== normalized.artist ||
+        prev.album !== normalized.album ||
+        prev.genre !== normalized.genre ||
+        (prev.metaVer || 0) !== (normalized.metaVer || 0)
+      );
       const metaChanged = (
         fileChanged ||
         coverRefChanged ||
         invalidateCover ||
+        textMetaChanged ||
         prev.lrcUri !== normalized.lrcUri ||
         wasMissing ||
         (normalized.duration > 0 && Math.abs((prev.duration || 0) - normalized.duration) > 1.5) ||
@@ -579,6 +613,8 @@ async function finalizeNativeIngestSession(state, silent = false) {
   window.allSongs = [...state.nextSongs, ...state.keptOtherTracks];
   allSongs.forEach((s, idx) => { s.id = idx; });
 
+  reconcileLibraryFilenameMetadata(state.nextSongs);
+
   if (state.playingSongKey) {
     let nextCur = allSongs.findIndex(s => s.key === state.playingSongKey);
     if (nextCur === -1 && state.playingSongSig) {
@@ -643,6 +679,8 @@ async function finalizeNativeIngestSession(state, silent = false) {
   if (!silent) {
     showToast(`Đã đồng bộ ${state.nextSongs.length} bài hát từ URI gốc (+${state.stats.added} mới${removedKeys.length ? `, -${removedKeys.length} xóa` : ''}${state.stats.skippedDup ? `, lọc ${state.stats.skippedDup} trùng` : ''})`);
   }
+
+  scheduleNativeMetadataBatchHydration();
 }
 
 async function ingestNativeTrackList(rawPayload, silent = false, options = {}) {
@@ -657,6 +695,235 @@ async function ingestNativeTrackList(rawPayload, silent = false, options = {}) {
   await finalizeNativeIngestSession(state, silent);
 }
 
+function getKnownLibraryArtistsSet(songsList = allSongs) {
+  const known = new Set();
+  if (!Array.isArray(songsList)) return known;
+  for (let i = 0; i < songsList.length; i++) {
+    const s = songsList[i];
+    if (!s || !s.artist) continue;
+    if (s.artistSource !== 'tag' && s.artistSource !== 'custom') continue;
+    const clean = sanitizeMetadataField(s.artist, 'artist');
+    if (clean) {
+      const k = normalizeMetaCompareKey(clean);
+      if (k) known.add(k);
+    }
+  }
+  return known;
+}
+
+function reconcileLibraryFilenameMetadata(targetSongs = allSongs, extraPersistBucket = null) {
+  if (!Array.isArray(targetSongs) || !targetSongs.length) return 0;
+  const knownArtists = getKnownLibraryArtistsSet(allSongs);
+  const batchHints = buildFilenameBatchHints(targetSongs, knownArtists);
+  const toSave = [];
+
+  for (let i = 0; i < targetSongs.length; i++) {
+    const song = targetSongs[i];
+    if (!song || !song.fileName) continue;
+    const custom = customMetaDb[song.key] || customMetaDb[song.fileName] || customMetaDb[song.uri] || {};
+    if (custom.artist && custom.title) continue;
+    if (song.artistSource === 'tag' || song.artistSource === 'custom') continue;
+
+    const resolved = resolveTrackMetadataFromSources({
+      fileName: song.fileName,
+      folderName: song.folder || '',
+      folderPath: song.folderPath || song.folder || '',
+      embeddedTitle: song.titleSource === 'tag' ? song.title : null,
+      embeddedTitleIsFilenameFallback: song.titleSource !== 'tag',
+      embeddedArtist: null,
+      embeddedAlbum: song.album && song.album !== song.folder ? song.album : null,
+      embeddedGenre: song.genre && song.genre !== 'Chưa phân loại' ? song.genre : null,
+      trackNo: song.trackNo,
+      customMeta: custom,
+      batchHints,
+      knownArtists
+    });
+
+    let changed = false;
+    if (!custom.title && song.titleSource !== 'tag' && resolved.title && resolved.title !== song.title) {
+      song.title = resolved.title;
+      song.titleSource = resolved.titleSource;
+      changed = true;
+    }
+    if (!custom.artist && resolved.artist && resolved.artist !== song.artist) {
+      song.artist = resolved.artist;
+      song.artistSource = resolved.artistSource;
+      changed = true;
+    }
+    if (!song.metaVer || song.metaVer < YMS_META_SCANNER_VERSION) {
+      if (resolved.artistSource === 'filename' || changed) {
+        song.metaVer = YMS_META_SCANNER_VERSION;
+      }
+    }
+    if (changed) {
+      toSave.push({
+        ...song,
+        order: song.id,
+        _newThumbBlob: null,
+        _preserveExistingLrc: !!song.hasLrc && !song.lrcText
+      });
+    }
+  }
+
+  if (toSave.length) {
+    if (Array.isArray(extraPersistBucket)) {
+      extraPersistBucket.push(...toSave);
+    } else {
+      persistSongMetaBatch(toSave);
+    }
+  }
+  return toSave.length;
+}
+window.reconcileLibraryFilenameMetadata = reconcileLibraryFilenameMetadata;
+
+function reconcileAndRepairLegacyLibraryMetadata() {
+  if (!Array.isArray(allSongs) || !allSongs.length) return 0;
+  const knownArtists = getKnownLibraryArtistsSet(allSongs);
+  const batchHints = buildFilenameBatchHints(allSongs, knownArtists);
+  const repaired = [];
+
+  for (let i = 0; i < allSongs.length; i++) {
+    const song = allSongs[i];
+    if (!song || !song.fileName) continue;
+    if ((song.metaVer || 0) >= YMS_META_SCANNER_VERSION) continue;
+
+    const custom = customMetaDb[song.key] || customMetaDb[song.fileName] || customMetaDb[song.uri] || {};
+    let changed = false;
+
+    const cleanArtist = sanitizeMetadataField(song.artist, 'artist');
+    if (!custom.artist && song.artist && !cleanArtist) {
+      song.artist = 'Nghệ sĩ chưa biết';
+      song.artistSource = 'none';
+      changed = true;
+    }
+
+    const stripped = stripFilenameToBase(song.fileName);
+    const parts = stripped.base.split(/\s+[-–—]\s+/).map(p => p.trim()).filter(Boolean);
+    if (!custom.artist && !custom.title && parts.length >= 2) {
+      const legacyLeft = parts[0];
+      const legacyRight = parts.slice(1).join(' - ').trim();
+      const artistMatchedLeft = normalizeMetaCompareKey(song.artist) === normalizeMetaCompareKey(legacyLeft);
+      const titleMatchedRight = normalizeMetaCompareKey(song.title) === normalizeMetaCompareKey(legacyRight);
+      const titleMatchedFullStem = normalizeMetaCompareKey(song.title) === normalizeMetaCompareKey(stripped.rawStem) ||
+        normalizeMetaCompareKey(song.title) === normalizeMetaCompareKey(stripped.base);
+      const isRightQualifier = isVersionOrQualifierSegment(legacyRight);
+
+      const smart = parseSmartFilename(song.fileName, {
+        folderName: song.folder || '',
+        folderPath: song.folderPath || song.folder || '',
+        batchHints,
+        knownArtists
+      });
+      const hasConfidentOppositeFlip = !!(
+        titleMatchedRight &&
+        smart &&
+        smart.artist &&
+        smart.artistConfidence !== 'ambiguous' &&
+        smart.artistConfidence !== 'none' &&
+        normalizeMetaCompareKey(smart.artist) !== normalizeMetaCompareKey(song.artist)
+      );
+
+      if (artistMatchedLeft && (titleMatchedFullStem || (titleMatchedRight && (isRightQualifier || hasConfidentOppositeFlip)))) {
+        song.title = smart.title || stripped.base;
+        song.artist = smart.artist || 'Nghệ sĩ chưa biết';
+        song.titleSource = 'filename';
+        song.artistSource = smart.artist ? 'filename' : 'none';
+        if (!song.uri) song.metaVer = YMS_META_SCANNER_VERSION;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      repaired.push({
+        ...song,
+        order: song.id,
+        _newThumbBlob: null,
+        _preserveExistingLrc: !!song.hasLrc && !song.lrcText
+      });
+    }
+  }
+
+  if (repaired.length) {
+    persistSongMetaBatch(repaired);
+  }
+  return repaired.length;
+}
+window.reconcileAndRepairLegacyLibraryMetadata = reconcileAndRepairLegacyLibraryMetadata;
+
+function applyNativeTrackMetadataToSong(song, meta) {
+  if (!song || !meta) return false;
+  const custom = customMetaDb[song.key] || customMetaDb[song.fileName] || customMetaDb[song.uri] || {};
+  const metaTitle = sanitizeMetadataField(meta.title, 'title');
+  const metaArtist = sanitizeMetadataField(meta.artist || meta.albumArtist, 'artist');
+  const metaAlbum = sanitizeMetadataField(meta.album, 'album');
+  const metaGenre = sanitizeMetadataField(meta.genre, 'genre');
+  const knownArtists = getKnownLibraryArtistsSet(allSongs);
+  let updated = false;
+
+  if (!custom.title && metaTitle) {
+    if (song.titleSource !== 'tag' || song.title !== metaTitle) {
+      song.title = metaTitle;
+      song.titleSource = 'tag';
+      updated = true;
+    }
+  }
+
+  if (!custom.artist) {
+    if (metaArtist) {
+      if (song.artistSource !== 'tag' || song.artist !== metaArtist) {
+        song.artist = metaArtist;
+        song.artistSource = 'tag';
+        updated = true;
+      }
+    } else if (metaTitle) {
+      const inferred = parseSmartFilename(song.fileName, {
+        embeddedTitle: metaTitle,
+        embeddedTitleIsFilenameFallback: false,
+        folderName: song.folder || '',
+        folderPath: song.folderPath || song.folder || '',
+        knownArtists
+      });
+      if (inferred.artist && song.artist !== inferred.artist) {
+        song.artist = inferred.artist;
+        song.artistSource = 'filename';
+        updated = true;
+      } else if (!inferred.artist && song.artistSource !== 'tag' && song.artist !== 'Nghệ sĩ chưa biết') {
+        // Clear old naive filename guess when file actually has no embedded artist tag
+        const stripped = stripFilenameToBase(song.fileName);
+        const parts = stripped.base.split(/\s+[-–—]\s+/).map(p => p.trim()).filter(Boolean);
+        if (parts.length >= 2 && normalizeMetaCompareKey(song.artist) === normalizeMetaCompareKey(parts[0]) &&
+            normalizeMetaCompareKey(metaTitle) === normalizeMetaCompareKey(parts[0])) {
+          song.artist = 'Nghệ sĩ chưa biết';
+          song.artistSource = 'none';
+          updated = true;
+        }
+      }
+    }
+  }
+
+  if (!custom.album && metaAlbum && (!song.album || song.album === song.folder || song.album === 'Album chưa biết')) {
+    song.album = metaAlbum;
+    updated = true;
+  }
+  if (!custom.genre && metaGenre && (!song.genre || song.genre === 'Chưa phân loại')) {
+    song.genre = metaGenre;
+    updated = true;
+  }
+  if (meta.year && !song.year) { song.year = String(meta.year); updated = true; }
+  if (meta.trackNo > 0 && !song.trackNo) { song.trackNo = Number(meta.trackNo); updated = true; }
+  if (meta.durationMs > 0 && (!song.duration || Math.abs(song.duration - (meta.durationMs / 1000)) > 1)) {
+    song.duration = meta.durationMs / 1000;
+    updated = true;
+  }
+  if (meta.bitrate > 0 && !song.bitrate) { song.bitrate = Number(meta.bitrate); updated = true; }
+  if (meta.sampleRate > 0 && song.sampleRate !== Number(meta.sampleRate)) { song.sampleRate = Number(meta.sampleRate); updated = true; }
+  if (meta.bitDepth > 0 && !song.bitDepth) { song.bitDepth = Number(meta.bitDepth); updated = true; }
+
+  song._nativeMetaHydrated = true;
+  song.metaVer = YMS_META_SCANNER_VERSION;
+  return updated;
+}
+
 const pendingNativeMetaHydration = new Map();
 async function hydrateNativeTrackMetadataLazy(song) {
   if (!song || !song.uri || !String(song.uri).startsWith('content://')) return null;
@@ -669,34 +936,11 @@ async function hydrateNativeTrackMetadataLazy(song) {
     try {
       const meta = await window.YMSNative.getTrackMetadata({ uri: song.uri });
       if (!meta || meta.available === false) return null;
-      const custom = customMetaDb[song.key] || customMetaDb[song.fileName] || customMetaDb[song.uri] || {};
-      let updated = false;
-      if (!custom.title && meta.title && (!song.title || song.title === parseSmartFilename(song.fileName).title)) {
-        song.title = meta.title;
-        updated = true;
-      }
-      if (!custom.artist && meta.artist && (!song.artist || song.artist === 'Nghệ sĩ chưa biết')) {
-        song.artist = meta.artist;
-        updated = true;
-      }
-      if (!custom.album && meta.album && (!song.album || song.album === song.folder)) {
-        song.album = meta.album;
-        updated = true;
-      }
-      if (!custom.genre && meta.genre && (!song.genre || song.genre === 'Chưa phân loại')) {
-        song.genre = meta.genre;
-        updated = true;
-      }
-      if (meta.year && !song.year) { song.year = String(meta.year); updated = true; }
-      if (meta.trackNo > 0 && !song.trackNo) { song.trackNo = Number(meta.trackNo); updated = true; }
-      if (meta.durationMs > 0 && (!song.duration || Math.abs(song.duration - (meta.durationMs / 1000)) > 1)) {
-        song.duration = meta.durationMs / 1000;
-        updated = true;
-      }
-      if (meta.bitrate > 0 && !song.bitrate) { song.bitrate = Number(meta.bitrate); updated = true; }
-      if (meta.sampleRate > 0 && song.sampleRate !== Number(meta.sampleRate)) { song.sampleRate = Number(meta.sampleRate); updated = true; }
-      song._nativeMetaHydrated = true;
+      const updated = applyNativeTrackMetadataToSong(song, meta);
       persistSongMetaBatch([{ ...song, order: song.id, _newThumbBlob: null, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
+      if (updated) {
+        markLibraryStatsDirty();
+      }
       return { updated, song };
     } catch (e) {
       return null;
@@ -708,6 +952,118 @@ async function hydrateNativeTrackMetadataLazy(song) {
   return promise;
 }
 window.hydrateNativeTrackMetadataLazy = hydrateNativeTrackMetadataLazy;
+
+let _nativeBatchHydrationToken = 0;
+async function scheduleNativeMetadataBatchHydration() {
+  if (!hasCapacitorLocalMusicBridge()) return;
+  const hasBatch = typeof window.YMSNative.getTrackMetadataBatch === 'function';
+  const hasSingle = typeof window.YMSNative.getTrackMetadata === 'function';
+  if (!hasBatch && !hasSingle) return;
+  if (!Array.isArray(allSongs) || !allSongs.length) return;
+
+  const myToken = ++_nativeBatchHydrationToken;
+  const targets = allSongs.filter(s =>
+    s && s.uri && String(s.uri).startsWith('content://') &&
+    (!s._nativeMetaHydrated || (s.metaVer || 0) < YMS_META_SCANNER_VERSION)
+  );
+  if (!targets.length) return;
+
+  const BATCH_SIZE = 15;
+  let dirtySinceRender = false;
+  let batchesDone = 0;
+
+  for (let start = 0; start < targets.length; start += BATCH_SIZE) {
+    if (myToken !== _nativeBatchHydrationToken || isImporting) return;
+    const chunk = targets.slice(start, start + BATCH_SIZE);
+    const uris = chunk.map(s => s.uri);
+    const toPersist = [];
+
+    try {
+      let items = null;
+      if (hasBatch) {
+        const res = await window.YMSNative.getTrackMetadataBatch({ uris });
+        if (myToken !== _nativeBatchHydrationToken) return;
+        if (res && res.success && Array.isArray(res.items)) {
+          items = res.items;
+        }
+      }
+      if (!items && hasSingle) {
+        items = [];
+        for (let j = 0; j < chunk.length; j++) {
+          if (myToken !== _nativeBatchHydrationToken) return;
+          const singleRes = await window.YMSNative.getTrackMetadata({ uri: chunk[j].uri });
+          items.push(singleRes || { uri: chunk[j].uri, success: false });
+        }
+      }
+
+      if (Array.isArray(items)) {
+        const byUri = new Map();
+        for (let k = 0; k < items.length; k++) {
+          if (items[k] && items[k].uri) byUri.set(items[k].uri, items[k]);
+        }
+        for (let j = 0; j < chunk.length; j++) {
+          const song = chunk[j];
+          const meta = byUri.get(song.uri) || items[j];
+          if (meta && meta.available !== false) {
+            const changed = applyNativeTrackMetadataToSong(song, meta);
+            if (changed) dirtySinceRender = true;
+            toPersist.push({
+              ...song,
+              order: song.id,
+              _newThumbBlob: null,
+              _preserveExistingLrc: !!song.hasLrc && !song.lrcText
+            });
+          }
+        }
+      }
+    } catch (e) {}
+
+    if (toPersist.length) {
+      persistSongMetaBatch(toPersist);
+    }
+
+    batchesDone++;
+    if (dirtySinceRender && (batchesDone % 3 === 0 || start + BATCH_SIZE >= targets.length)) {
+      dirtySinceRender = false;
+      markLibraryStatsDirty();
+      updateLibraryStatsBar();
+      renderLibraryView();
+      if (typeof curIndex === 'number' && curIndex >= 0 && allSongs[curIndex]) {
+        const curSong = allSongs[curIndex];
+        if (chunk.includes(curSong)) {
+          if (typeof checkTitleMarquee === 'function') checkTitleMarquee(curSong.title);
+          const artistAlbum = curSong.album && curSong.album !== curSong.folder ? `${curSong.artist} - ${curSong.album}` : curSong.artist;
+          const artistEl = document.getElementById('artist');
+          const miniArtistEl = document.getElementById('mini-artist');
+          const hvTitleEl = document.getElementById('hv-title');
+          const hvArtistEl = document.getElementById('hv-artist');
+          const curvedLabelEl = document.getElementById('vinyl-curved-label');
+          if (artistEl) artistEl.innerText = artistAlbum;
+          if (miniArtistEl) miniArtistEl.innerText = curSong.artist;
+          if (hvTitleEl) hvTitleEl.innerText = curSong.title;
+          if (hvArtistEl) hvArtistEl.innerText = curSong.artist;
+          if (curvedLabelEl) {
+            const phrase = `${String(curSong.artist || '').toUpperCase()} • ${String(curSong.title || '').toUpperCase()} • `;
+            curvedLabelEl.textContent = (phrase.repeat(5)).slice(0, 88);
+          }
+          if (typeof updateLyricsHeaderInfo === 'function') updateLyricsHeaderInfo(curSong.title, artistAlbum);
+        }
+      }
+    }
+
+    await new Promise(r => setTimeout(r, 35));
+  }
+
+  if (myToken === _nativeBatchHydrationToken) {
+    const postReconciled = reconcileLibraryFilenameMetadata(allSongs);
+    if (postReconciled > 0 || dirtySinceRender) {
+      markLibraryStatsDirty();
+      updateLibraryStatsBar(true);
+      renderLibraryView();
+    }
+  }
+}
+window.scheduleNativeMetadataBatchHydration = scheduleNativeMetadataBatchHydration;
 
 async function scanNativeMediaStore(silent = false) {
   const capNative = hasCapacitorLocalMusicBridge();
@@ -841,32 +1197,7 @@ function isValidAudioCandidate(fileName, fileSize) {
   return true;
 }
 
-function parseSmartFilename(fileName) {
-  let base = (fileName || 'Unknown')
-    .replace(/\.(mp3|flac|wav|m4a|mp4|aac|ogg|opus|webm|wma)$/i, '')
-    .replace(/\[(320kbps|128kbps|flac|lossless|hi-res|official|mv|audio|lyric|lyrics)\]/gi, '')
-    .replace(/\((official\s*(mv|video|audio|lyric\s*video)?|audio\s*only|lyric\s*video|hd|hq)\)/gi, '')
-    .replace(/_/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  let trackNo = 0;
-  const trackPrefix = base.match(/^(\d{1,3})[\.\-\)\s]+\s*(.+)$/);
-  if (trackPrefix) {
-    trackNo = parseInt(trackPrefix[1], 10) || 0;
-    base = trackPrefix[2].trim();
-  }
-
-  const dashParts = base.split(/\s+[-–—]\s+/);
-  if (dashParts.length >= 2 && dashParts[0].length >= 2 && dashParts[0].length <= 48) {
-    return {
-      artist: dashParts[0].trim(),
-      title: dashParts.slice(1).join(' - ').trim() || base,
-      trackNo
-    };
-  }
-  return { artist: null, title: base || 'Unknown', trackNo };
-}
+// Filename smart parsing & context heuristics are provided by metadata-parser.js
 
 const _libBannerState = {
   scanning: false,
@@ -1177,6 +1508,17 @@ async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
     await walk(dirHandle);
 
     const total = collected.length;
+    const scanKnownArtists = getKnownLibraryArtistsSet(allSongs);
+    const scanBatchHints = buildFilenameBatchHints(
+      collected.map(item => ({
+        fileName: item.name,
+        folderPath: (item.path || '').replace(/\/$/, ''),
+        folder: item.path.replace(/\/$/, '').split('/').pop() || dirHandle.name || 'Thư mục nhạc'
+      })),
+      scanKnownArtists
+    );
+    const scanContext = { batchHints: scanBatchHints, knownArtists: scanKnownArtists };
+
     let processed = 0, added = 0, updated = 0, skippedDup = 0, skippedInvalid = 0, unchanged = 0;
     let lastUiFlush = 0, lastRenderFlush = 0;
     const batchToSave = [];
@@ -1204,7 +1546,8 @@ async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
       const fCovKey = String(item.path || '').toLowerCase();
       const folderCoverMissingRefresh = existing && !existing.coverFp && folderCoverMap.has(fCovKey);
       const folderCoverRescanRefresh = existing && isIncremental && existing.coverSource === 'folder' && folderCoverMap.has(fCovKey);
-      if (existing && existing.size === fileObj.size && (!existing.lastModified || existing.lastModified === fileObj.lastModified) && !folderCoverMissingRefresh && !folderCoverRescanRefresh) {
+      const needsMetaUpgrade = existing && ((existing.metaVer || 0) < YMS_META_SCANNER_VERSION);
+      if (existing && existing.size === fileObj.size && (!existing.lastModified || existing.lastModified === fileObj.lastModified) && !folderCoverMissingRefresh && !folderCoverRescanRefresh && !needsMetaUpgrade) {
         existing.handle = item.entry;
         seenSignatures.add(sig);
         if (existing.missing) {
@@ -1222,7 +1565,7 @@ async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
         return;
       }
       const folderName = item.path.replace(/\/$/, '').split('/').pop() || dirHandle.name || 'Thư mục nhạc';
-      const rec = await buildLightweightSongRecord(fileObj, key, item.path, folderName, item.entry, existing);
+      const rec = await buildLightweightSongRecord(fileObj, key, item.path, folderName, item.entry, existing, scanContext);
       processed++;
 
       if (!rec) {
@@ -1260,6 +1603,9 @@ async function scanAndBuildLibrary(dirHandle, isIncremental = false) {
       }
     }, signal);
 
+    if (!signal.aborted) {
+      reconcileLibraryFilenameMetadata(allSongs, batchToSave);
+    }
     if (batchToSave.length) persistSongMetaBatch(batchToSave);
 
     let removed = 0;
@@ -1365,6 +1711,20 @@ async function handleFallbackLocalFiles(files) {
     const existingByKey = new Map(allSongs.map(s => [s.key, s]));
     const seenSignatures = new Set(allSongs.filter(s => s && !s.missing).map(s => buildPhysicalTrackSignature(s)));
     const total = audioFiles.length;
+    const scanKnownArtists = getKnownLibraryArtistsSet(allSongs);
+    const scanBatchHints = buildFilenameBatchHints(
+      audioFiles.map(f => {
+        const rel = f.webkitRelativePath || f.name;
+        const parts = rel.split('/');
+        return {
+          fileName: f.name,
+          folderPath: parts.length > 1 ? parts.slice(0, -1).join('/') : '',
+          folder: parts.length > 1 ? parts[parts.length - 2] : 'Nhạc trên máy'
+        };
+      }),
+      scanKnownArtists
+    );
+    const scanContext = { batchHints: scanBatchHints, knownArtists: scanKnownArtists };
     const batchToSave = [];
     let processed = 0, added = 0, skippedDup = 0, skippedInvalid = 0;
     let lastUiFlush = 0, lastRenderFlush = 0;
@@ -1381,7 +1741,8 @@ async function handleFallbackLocalFiles(files) {
 
       const sig = `${file.name.toLowerCase()}::${file.size}`;
       const existing = existingByKey.get(rel);
-      if ((existing && existing.size === file.size) || (!existing && seenSignatures.has(sig))) {
+      const needsMetaUpgrade = existing && ((existing.metaVer || 0) < YMS_META_SCANNER_VERSION);
+      if ((existing && existing.size === file.size && !needsMetaUpgrade) || (!existing && seenSignatures.has(sig))) {
         sessionFileMap.set(rel, file);
         if (existing && existing.missing) {
           existing.missing = false;
@@ -1397,7 +1758,7 @@ async function handleFallbackLocalFiles(files) {
       const folderPath = parts.length > 1 ? parts.slice(0, -1).join('/') + '/' : '';
       const folderName = parts.length > 1 ? parts[parts.length - 2] : 'Nhạc trên máy';
 
-      const rec = await buildLightweightSongRecord(file, rel, folderPath, folderName, null, existing);
+      const rec = await buildLightweightSongRecord(file, rel, folderPath, folderName, null, existing, scanContext);
       processed++;
 
       if (!rec) {
@@ -1428,6 +1789,9 @@ async function handleFallbackLocalFiles(files) {
       }
     }, signal);
 
+    if (!signal.aborted) {
+      reconcileLibraryFilenameMetadata(allSongs, batchToSave);
+    }
     if (batchToSave.length) persistSongMetaBatch(batchToSave);
     allSongs.forEach((s, idx) => { s.id = idx; });
     markLibraryStatsDirty();
@@ -1818,6 +2182,7 @@ async function playLocalSongList(songs, startIdx = 0, forceShuffle = false, cont
       window.isShuffle = true;
       safeSetStorage('yms_shuffle', 'true');
       if (btnShuffle) btnShuffle.classList.add('active');
+      if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
     }
     pickIdx = Math.floor(Math.random() * descriptors.length);
   }
@@ -2495,10 +2860,17 @@ function saveMetadataChanges() {
   const aEl = document.getElementById('edit-meta-artist');
   const alEl = document.getElementById('edit-meta-album');
   const gEl = document.getElementById('edit-meta-genre');
-  if (tEl) song.title = tEl.value.trim() || song.title;
-  if (aEl) song.artist = aEl.value.trim() || song.artist;
+  if (tEl) {
+    song.title = tEl.value.trim() || song.title;
+    song.titleSource = 'custom';
+  }
+  if (aEl) {
+    song.artist = aEl.value.trim() || song.artist;
+    song.artistSource = 'custom';
+  }
   if (alEl) song.album = alEl.value.trim() || song.album;
   if (gEl) song.genre = gEl.value.trim() || 'Chưa phân loại';
+  song.metaVer = YMS_META_SCANNER_VERSION;
 
   const metaEntry = { title: song.title, artist: song.artist, album: song.album, genre: song.genre };
   customMetaDb[song.key] = metaEntry;
@@ -2516,6 +2888,7 @@ function saveMetadataChanges() {
     if (hvArtist) hvArtist.innerText = song.artist;
     updateLyricsHeaderInfo(song.title, song.artist);
   }
+  markLibraryStatsDirty();
   renderLibraryView();
   if (typeof closeAllOverlays === 'function') closeAllOverlays();
   showToast('Đã cập nhật thông tin bài hát');

@@ -312,6 +312,7 @@ var YMSSettings = (() => {
     { id: 'layout', group: 'appearance', rowId: 'set-row-layout', vi: 'Kiểu trình phát (Poweramp / Đĩa than)', en: 'Player Layout', keywords: 'layout trinh phat poweramp vinyl dia than' },
     { id: 'vinyl-cover-rotate', group: 'appearance', rowId: 'set-row-vinyl-cover-rotate', vi: 'Xoay ảnh cover theo đĩa', en: 'Rotate Cover with Vinyl', toggleId: 'toggle-vinyl-cover-rotate', keywords: 'xoay anh cover dia than vinyl rotate spin' },
     { id: 'cover-size', group: 'appearance', rowId: 'set-row-cover-size', vi: 'Kích thước ảnh cover', en: 'Cover Art Size', keywords: 'cover size kich thuoc anh bia to nho poweramp vinyl' },
+    { id: 'waveform-height', group: 'appearance', rowId: 'set-row-waveform-height', vi: 'Chiều cao sóng nhạc (Waveform Height)', en: 'Waveform Height', keywords: 'waveform height chieu cao song nhac thanh song seekbar' },
     { id: 'amoled-gradient', group: 'appearance', rowId: 'set-row-amoled-gradient', vi: 'Dùng nền Gradient & Dynamic Art trong AMOLED', en: 'Gradient & Dynamic Art in AMOLED', toggleId: 'toggle-amoled-gradient', isVisible: isAmoledThemeActive, keywords: 'amoled gradient dynamic art nen mau den oled background' },
     { id: 'bg-mode', group: 'appearance', rowId: 'set-row-bg-mode', vi: 'Kiểu nền (Tĩnh / Gradient / Dynamic Art)', en: 'Background Mode (Static / Gradient / Dynamic)', isVisible: isBgEffectsConfigurable, keywords: 'background mode kieu nen tinh static gradient dynamic album artwork salt player nen dong radial crossfade' },
     { id: 'dyn-bg-visibility', group: 'appearance', rowId: 'set-row-dyn-bg-visibility', vi: 'Mức độ hiển thị nền động', en: 'Dynamic Background Visibility', isVisible: isBgModeDynamic, keywords: 'visibility muc do hien thi nen dong dynamic background do sang' },
@@ -422,8 +423,15 @@ var YMSSettings = (() => {
   function focusSettingRow(rowId) {
     if (!rowId) return;
     const preRow = document.getElementById(rowId);
-    if (preRow && preRow.closest && preRow.closest('#bg-advanced-group') && typeof toggleBgAdvanced === 'function') {
-      toggleBgAdvanced(true);
+    let expandedCollapsible = false;
+    if (preRow && preRow.closest) {
+      if (preRow.closest('#bg-advanced-group') && typeof toggleBgAdvanced === 'function') {
+        if (!window.bgAdvancedExpanded) expandedCollapsible = true;
+        toggleBgAdvanced(true);
+      } else if (preRow.closest('#yt-lrc-advanced-group') && typeof toggleYtLyricsAdvanced === 'function') {
+        if (!window.ytLyricsAdvancedExpanded) expandedCollapsible = true;
+        toggleYtLyricsAdvanced(true);
+      }
     }
     setTimeout(() => {
       const row = document.getElementById(rowId);
@@ -431,7 +439,7 @@ var YMSSettings = (() => {
       try { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
       row.classList.add('set-row-flash');
       setTimeout(() => row.classList.remove('set-row-flash'), 1100);
-    }, 70);
+    }, expandedCollapsible ? 280 : 70);
   }
 
   function openGroup(groupId, opts = {}) {
@@ -952,6 +960,10 @@ var YMSSettings = (() => {
       if (coverSlider && parseInt(coverSlider.value, 10) !== playerCoverSize) coverSlider.value = playerCoverSize;
       setTextIfChanged(coverBadge, `${playerCoverSize}%`);
       if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-cover-size-presets', playerCoverSize);
+    }
+
+    if (typeof setWaveformHeight === 'function' && typeof waveformHeight === 'number') {
+      setWaveformHeight(waveformHeight, true);
     }
 
     if (typeof refreshBackgroundSettingsUI === 'function') {

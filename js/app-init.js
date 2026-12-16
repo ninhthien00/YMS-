@@ -93,6 +93,7 @@
     safeCall('setSegmentedActive', ['seg-viz-style', root.visualizerStyle]);
     safeCall('setBlurIntensity', [root.blurIntensity, true]);
     safeCall('setPlayerCoverSize', [root.playerCoverSize]);
+    safeCall('setWaveformHeight', [root.waveformHeight, true]);
     safeCall('setLyricAnimSpeed', [root.lyricAnimSpeed, true]);
     safeCall('setVinylCoverRotateEnabled', [root.isVinylCoverRotateEnabled, true]);
     safeCall('applyYouTubeLyricsStyleUI');

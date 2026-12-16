@@ -472,203 +472,233 @@
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-vinyl-cover-rotate" checked="" data-change-action="toggleVinylCoverRotate"><span class="slider"></span></label>
               </div>
+
+              <div class="set-row" id="set-row-waveform-height">
+                <div class="set-row-head-inline">
+                  <div class="set-row-text">
+                    <span class="setting-label" data-i18n="waveform_height">Chiều cao sóng nhạc</span>
+                    <div class="set-row-sub" data-i18n="waveform_height_sub">Điều chỉnh độ cao hiển thị thanh sóng nhạc (60%–150%)</div>
+                  </div>
+                  <div class="wave-height-actions">
+                    <span id="waveform-height-val-badge" class="blur-val-badge">100%</span>
+                    <button type="button" id="btn-waveform-height-reset" class="btn-tool wave-height-reset-btn is-default" data-action="resetWaveformHeight" data-i18n="waveform_height_reset" disabled>Đặt lại</button>
+                  </div>
+                </div>
+                <div class="blur-slider-row">
+                  <input type="range" id="waveform-height-slider" class="blur-range-input" min="60" max="150" step="1" value="100" data-input-action="setWaveformHeight">
+                </div>
+              </div>
             </div>
 
-            <div class="settings-section-label" data-i18n="grp_bg_settings">Nền &amp; Gradient (Background)</div>
-            <div class="settings-section-surface" id="bg-settings-surface">
-              <div class="set-row" id="set-row-bg-preview">
-                <div class="bg-live-preview-box" id="bg-live-preview-box" aria-hidden="true">
-                  <div class="bg-preview-pane bg-preview-player">
-                    <img id="bg-preview-img-player" class="bg-preview-img" src="./assets/images/default-cover.svg" alt="">
-                    <div class="bg-preview-dyn-orbs"></div>
-                    <div class="bg-preview-vignette"></div>
-                    <div class="bg-preview-grad"></div>
-                    <div class="bg-preview-overlay-meta">
-                      <span class="bg-preview-disc"></span>
-                      <span class="bg-preview-tag" data-i18n="bg_preview_player">Player</span>
+            <div class="settings-section-surface settings-collapsible-card" id="bg-collapsible-card">
+              <div class="settings-collapsible-head">
+                <div class="settings-collapsible-copy">
+                  <div class="settings-collapsible-title" data-i18n="grp_bg_settings">Kiểu nền</div>
+                  <div class="settings-collapsible-desc" data-i18n="bg_collapsible_sub">Tùy chỉnh phong cách và hiệu ứng nền Player</div>
+                </div>
+                <button type="button"
+                  class="settings-collapsible-trigger"
+                  id="btn-bg-advanced-toggle"
+                  data-action="toggleBgAdvanced"
+                  aria-expanded="false"
+                  aria-controls="bg-advanced-group">
+                  <span class="settings-collapsible-trigger-label" data-i18n="bg_advanced_btn">Cài đặt nâng cao cho nền</span>
+                  <svg class="settings-collapsible-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+              </div>
+
+              <div id="bg-advanced-group" class="settings-collapsible-body" aria-hidden="true" inert>
+                <div class="settings-collapsible-inner">
+                  <div class="settings-collapsible-content" id="bg-settings-surface">
+                    <div class="settings-collapsible-subhead" id="bg-subhead-mode" data-i18n="bg_sub_mode">Xem trước &amp; Chế độ</div>
+
+                    <div class="set-row" id="set-row-bg-preview">
+                      <div class="bg-live-preview-box" id="bg-live-preview-box" aria-hidden="true">
+                        <div class="bg-preview-pane bg-preview-player">
+                          <img id="bg-preview-img-player" class="bg-preview-img" src="./assets/images/default-cover.svg" alt="">
+                          <div class="bg-preview-dyn-orbs"></div>
+                          <div class="bg-preview-vignette"></div>
+                          <div class="bg-preview-grad"></div>
+                          <div class="bg-preview-overlay-meta">
+                            <span class="bg-preview-disc"></span>
+                            <span class="bg-preview-tag" data-i18n="bg_preview_player">Player</span>
+                          </div>
+                        </div>
+                        <div class="bg-preview-pane bg-preview-list" id="bg-preview-list-pane">
+                          <img id="bg-preview-img-list" class="bg-preview-img" src="./assets/images/default-cover.svg" alt="">
+                          <div class="bg-preview-dyn-orbs bg-preview-dyn-list"></div>
+                          <div class="bg-preview-vignette"></div>
+                          <div class="bg-preview-grad bg-preview-grad-list"></div>
+                          <div class="bg-preview-list-lines">
+                            <span class="bg-preview-row"></span>
+                            <span class="bg-preview-row short"></span>
+                            <span class="bg-preview-tag" data-i18n="bg_preview_lists">Danh sách</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div id="bg-amoled-notice" class="bg-amoled-notice" hidden data-i18n="bg_amoled_notice">Chế độ AMOLED đang bật — nền thuần đen #000000 được giữ nguyên.</div>
                     </div>
-                  </div>
-                  <div class="bg-preview-pane bg-preview-list" id="bg-preview-list-pane">
-                    <img id="bg-preview-img-list" class="bg-preview-img" src="./assets/images/default-cover.svg" alt="">
-                    <div class="bg-preview-dyn-orbs bg-preview-dyn-list"></div>
-                    <div class="bg-preview-vignette"></div>
-                    <div class="bg-preview-grad bg-preview-grad-list"></div>
-                    <div class="bg-preview-list-lines">
-                      <span class="bg-preview-row"></span>
-                      <span class="bg-preview-row short"></span>
-                      <span class="bg-preview-tag" data-i18n="bg_preview_lists">Danh sách</span>
+
+                    <div class="set-row inline" id="set-row-amoled-gradient">
+                      <div class="set-row-text">
+                        <div class="setting-label" data-i18n="bg_amoled_gradient">Dùng nền Gradient &amp; Dynamic Art trong AMOLED</div>
+                        <div class="set-row-sub" data-i18n="bg_amoled_gradient_sub">Cho phép hiển thị nền Gradient hoặc Dynamic Art trên nền thuần đen #000000 khi bật AMOLED</div>
+                      </div>
+                      <label class="switch"><input type="checkbox" id="toggle-amoled-gradient" data-change-action="toggleAmoledGradient"><span class="slider"></span></label>
                     </div>
-                  </div>
-                </div>
-                <div id="bg-amoled-notice" class="bg-amoled-notice" hidden data-i18n="bg_amoled_notice">Chế độ AMOLED đang bật — nền thuần đen #000000 được giữ nguyên.</div>
-              </div>
 
-              <div class="set-row inline" id="set-row-amoled-gradient">
-                <div class="set-row-text">
-                  <div class="setting-label" data-i18n="bg_amoled_gradient">Dùng nền Gradient &amp; Dynamic Art trong AMOLED</div>
-                  <div class="set-row-sub" data-i18n="bg_amoled_gradient_sub">Cho phép hiển thị nền Gradient hoặc Dynamic Art trên nền thuần đen #000000 khi bật AMOLED</div>
-                </div>
-                <label class="switch"><input type="checkbox" id="toggle-amoled-gradient" data-change-action="toggleAmoledGradient"><span class="slider"></span></label>
-              </div>
-
-              <div class="set-row" id="set-row-bg-mode">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="bg_mode">Kiểu nền (Background Mode)</span>
-                    <div class="set-row-sub" data-i18n="bg_mode_sub">Chọn nền ảnh tĩnh, gradient tùy chỉnh hoặc nền động từ ảnh bìa</div>
-                  </div>
-                </div>
-                <div class="segmented-group" id="seg-bg-mode">
-                  <button type="button" class="seg-btn" data-val="static" data-action="setBgMode" data-param="static" data-i18n="bg_mode_static">Nền tĩnh</button>
-                  <button type="button" class="seg-btn" data-val="gradient" data-action="setBgMode" data-param="gradient" data-i18n="bg_mode_gradient">Gradient</button>
-                  <button type="button" class="seg-btn active" data-val="dynamic" data-action="setBgMode" data-param="dynamic" data-i18n="bg_mode_dynamic">Dynamic Art</button>
-                </div>
-              </div>
-
-              <div class="set-row" id="set-row-dyn-bg-visibility">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="dyn_bg_visibility">Mức độ hiển thị nền động</span>
-                    <div class="set-row-sub" data-i18n="dyn_bg_visibility_sub">Điều chỉnh độ nổi bật của các lớp màu động so với nội dung</div>
-                  </div>
-                  <span id="dyn-bg-vis-val-badge" class="blur-val-badge">56%</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="dyn-bg-vis-slider" class="blur-range-input" min="20" max="100" step="2" value="56" data-input-action="setDynBgVisibility">
-                </div>
-              </div>
-
-              <div class="set-row" id="set-row-dyn-bg-speed">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="dyn_bg_speed">Animation Speed (Tốc độ nền động)</span>
-                    <div class="set-row-sub" data-i18n="dyn_bg_speed_sub">Tốc độ chuyển động quỹ đạo của các vùng màu nền</div>
-                  </div>
-                  <span id="dyn-bg-speed-val-badge" class="blur-val-badge">1.0x</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="dyn-bg-speed-slider" class="blur-range-input" min="0.4" max="2.0" step="0.05" value="1.0" data-input-action="setDynBgSpeed">
-                </div>
-              </div>
-
-              <div class="set-row" id="set-row-bg-gradient">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="bg_gradient">Background Gradient</span>
-                    <div class="set-row-sub" data-i18n="bg_gradient_sub">Cường độ lớp phủ màu gradient từ Không đến Tối đa</div>
-                  </div>
-                  <span id="bg-grad-val-badge" class="blur-val-badge">32%</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="bg-grad-slider" class="blur-range-input" min="0" max="100" step="2" value="32" data-input-action="setBgGradientIntensity">
-                </div>
-              </div>
-
-              <div class="set-row" id="set-row-bg-grad-color">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="bg_grad_color">Background Gradient Color</span>
-                    <div class="set-row-sub" data-i18n="bg_grad_color_sub">Theo màu ảnh bìa hoặc chọn màu tùy chỉnh</div>
-                  </div>
-                  <span id="bg-grad-color-badge" class="blur-val-badge">Tự động</span>
-                </div>
-                <div class="bg-color-controls-row" id="bg-grad-color-swatches">
-                  <button type="button" id="btn-bg-grad-auto" class="btn-tool bg-color-auto-btn active" data-action="setBgGradientColorMode" data-param="auto" data-i18n="bg_color_auto">Theo bìa</button>
-                  <label class="bg-color-picker-pill" title="Chọn màu bất kỳ">
-                    <input type="color" id="bg-grad-color-picker" value="#3c455c" data-input-action="setBgGradientCustomColor" data-change-action="setBgGradientCustomColor">
-                    <span class="bg-color-picker-dot" id="bg-grad-color-dot"></span>
-                  </label>
-                  <button type="button" class="bg-swatch-btn" data-color="#7c4dff" style="--swatch:#7c4dff;" data-action="setBgGradientCustomColor" data-param="#7c4dff" aria-label="Tím"></button>
-                  <button type="button" class="bg-swatch-btn" data-color="#2979ff" style="--swatch:#2979ff;" data-action="setBgGradientCustomColor" data-param="#2979ff" aria-label="Xanh dương"></button>
-                  <button type="button" class="bg-swatch-btn" data-color="#00acc1" style="--swatch:#00acc1;" data-action="setBgGradientCustomColor" data-param="#00acc1" aria-label="Cyan"></button>
-                  <button type="button" class="bg-swatch-btn" data-color="#e53935" style="--swatch:#e53935;" data-action="setBgGradientCustomColor" data-param="#e53935" aria-label="Đỏ"></button>
-                  <button type="button" class="bg-swatch-btn" data-color="#fb8c00" style="--swatch:#fb8c00;" data-action="setBgGradientCustomColor" data-param="#fb8c00" aria-label="Cam"></button>
-                  <button type="button" class="bg-swatch-btn" data-color="#2e7d32" style="--swatch:#2e7d32;" data-action="setBgGradientCustomColor" data-param="#2e7d32" aria-label="Xanh lá"></button>
-                </div>
-              </div>
-
-              <div class="set-row" id="set-row-blur">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="bg_blur">Background Blur</span>
-                    <div class="set-row-sub" data-i18n="bg_blur_sub">Độ mờ ảnh nền phía sau trình phát</div>
-                  </div>
-                  <span id="blur-val-badge" class="blur-val-badge">56px</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="blur-intensity-slider" class="blur-range-input" min="0" max="90" step="2" value="56" data-input-action="setBlurIntensity">
-                </div>
-              </div>
-
-              <button type="button" class="set-row tap bg-advanced-toggle" id="btn-bg-advanced-toggle" data-action="toggleBgAdvanced" aria-expanded="false" aria-controls="bg-advanced-group">
-                <div class="set-row-text">
-                  <div class="setting-label" data-i18n="bg_advanced_title">Tùy chỉnh nâng cao</div>
-                  <div class="set-row-sub" data-i18n="bg_advanced_sub">Độ sáng, bão hòa màu, danh sách và phạm vi</div>
-                </div>
-                <span class="set-row-value">
-                  <span id="bg-advanced-summary">Tất cả</span>
-                  <svg class="bg-advanced-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                </span>
-              </button>
-
-              <div id="bg-advanced-group" class="bg-advanced-group set-progressive-hidden" hidden aria-hidden="true">
-                <div class="set-row" id="set-row-bg-intensity">
-                  <div class="set-row-head-inline">
-                    <div>
-                      <span class="setting-label" data-i18n="bg_intensity">Background Intensity</span>
-                      <div class="set-row-sub" data-i18n="bg_intensity_sub">Độ sáng và mức hiển thị của ảnh nền</div>
+                    <div class="set-row" id="set-row-bg-mode">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="bg_mode">Kiểu nền (Background Mode)</span>
+                          <div class="set-row-sub" data-i18n="bg_mode_sub">Chọn nền ảnh tĩnh, gradient tùy chỉnh hoặc nền động từ ảnh bìa</div>
+                        </div>
+                      </div>
+                      <div class="segmented-group" id="seg-bg-mode">
+                        <button type="button" class="seg-btn" data-val="static" data-action="setBgMode" data-param="static" data-i18n="bg_mode_static">Nền tĩnh</button>
+                        <button type="button" class="seg-btn" data-val="gradient" data-action="setBgMode" data-param="gradient" data-i18n="bg_mode_gradient">Gradient</button>
+                        <button type="button" class="seg-btn active" data-val="dynamic" data-action="setBgMode" data-param="dynamic" data-i18n="bg_mode_dynamic">Dynamic Art</button>
+                      </div>
                     </div>
-                    <span id="bg-intensity-val-badge" class="blur-val-badge">36%</span>
-                  </div>
-                  <div class="blur-slider-row">
-                    <input type="range" id="bg-intensity-slider" class="blur-range-input" min="0" max="100" step="2" value="36" data-input-action="setBgIntensity">
-                  </div>
-                </div>
 
-                <div class="set-row" id="set-row-bg-saturation">
-                  <div class="set-row-head-inline">
-                    <div>
-                      <span class="setting-label" data-i18n="bg_saturation">Background Saturation</span>
-                      <div class="set-row-sub" data-i18n="bg_saturation_sub">Độ bão hòa màu của ảnh nền</div>
+                    <div class="settings-collapsible-subhead" id="bg-subhead-effects" data-i18n="bg_sub_effects">Màu sắc &amp; Hiệu ứng</div>
+
+                    <div class="set-row" id="set-row-dyn-bg-visibility">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="dyn_bg_visibility">Mức độ hiển thị nền động</span>
+                          <div class="set-row-sub" data-i18n="dyn_bg_visibility_sub">Điều chỉnh độ nổi bật của các lớp màu động so với nội dung</div>
+                        </div>
+                        <span id="dyn-bg-vis-val-badge" class="blur-val-badge">56%</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="dyn-bg-vis-slider" class="blur-range-input" min="20" max="100" step="2" value="56" data-input-action="setDynBgVisibility">
+                      </div>
                     </div>
-                    <span id="bg-saturation-val-badge" class="blur-val-badge">105%</span>
-                  </div>
-                  <div class="blur-slider-row">
-                    <input type="range" id="bg-saturation-slider" class="blur-range-input" min="0" max="250" step="5" value="105" data-input-action="setBgSaturation">
-                  </div>
-                </div>
 
-                <div class="set-row inline" id="set-row-bg-grad-lists">
-                  <div class="set-row-text">
-                    <div class="setting-label" data-i18n="bg_grad_lists">Background Gradient For Lists</div>
-                    <div class="set-row-sub" data-i18n="bg_grad_lists_sub">Áp dụng lớp màu gradient lên danh sách thư viện &amp; YouTube</div>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="toggle-bg-grad-lists" data-change-action="toggleBgGradForLists"><span class="slider"></span></label>
-                </div>
-
-                <div class="set-row" id="set-row-bg-scope">
-                  <div class="set-row-head-inline">
-                    <div>
-                      <span class="setting-label" data-i18n="bg_scope">Background Scope</span>
-                      <div class="set-row-sub" id="set-bg-scope-sub">Chỉ áp dụng trong phạm vi đã chọn</div>
+                    <div class="set-row" id="set-row-dyn-bg-speed">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="dyn_bg_speed">Animation Speed (Tốc độ nền động)</span>
+                          <div class="set-row-sub" data-i18n="dyn_bg_speed_sub">Tốc độ chuyển động quỹ đạo của các vùng màu nền</div>
+                        </div>
+                        <span id="dyn-bg-speed-val-badge" class="blur-val-badge">1.0x</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="dyn-bg-speed-slider" class="blur-range-input" min="0.4" max="2.0" step="0.05" value="1.0" data-input-action="setDynBgSpeed">
+                      </div>
                     </div>
-                  </div>
-                  <div class="segmented-group" id="seg-bg-scope">
-                    <button type="button" class="seg-btn" data-val="player" data-action="setBgScope" data-param="player">Player</button>
-                    <button type="button" class="seg-btn" data-val="player_lyrics" data-action="setBgScope" data-param="player_lyrics">Player &amp; Lyric</button>
-                    <button type="button" class="seg-btn" data-val="player_lists" data-action="setBgScope" data-param="player_lists">Player &amp; List</button>
-                    <button type="button" class="seg-btn active" data-val="all" data-action="setBgScope" data-param="all">Tất cả</button>
+
+                    <div class="set-row" id="set-row-bg-gradient">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="bg_gradient">Background Gradient</span>
+                          <div class="set-row-sub" data-i18n="bg_gradient_sub">Cường độ lớp phủ màu gradient từ Không đến Tối đa</div>
+                        </div>
+                        <span id="bg-grad-val-badge" class="blur-val-badge">32%</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="bg-grad-slider" class="blur-range-input" min="0" max="100" step="2" value="32" data-input-action="setBgGradientIntensity">
+                      </div>
+                    </div>
+
+                    <div class="set-row" id="set-row-bg-grad-color">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="bg_grad_color">Background Gradient Color</span>
+                          <div class="set-row-sub" data-i18n="bg_grad_color_sub">Theo màu ảnh bìa hoặc chọn màu tùy chỉnh</div>
+                        </div>
+                        <span id="bg-grad-color-badge" class="blur-val-badge">Tự động</span>
+                      </div>
+                      <div class="bg-color-controls-row" id="bg-grad-color-swatches">
+                        <button type="button" id="btn-bg-grad-auto" class="btn-tool bg-color-auto-btn active" data-action="setBgGradientColorMode" data-param="auto" data-i18n="bg_color_auto">Theo bìa</button>
+                        <label class="bg-color-picker-pill" title="Chọn màu bất kỳ">
+                          <input type="color" id="bg-grad-color-picker" value="#3c455c" data-input-action="setBgGradientCustomColor" data-change-action="setBgGradientCustomColor">
+                          <span class="bg-color-picker-dot" id="bg-grad-color-dot"></span>
+                        </label>
+                        <button type="button" class="bg-swatch-btn" data-color="#7c4dff" style="--swatch:#7c4dff;" data-action="setBgGradientCustomColor" data-param="#7c4dff" aria-label="Tím"></button>
+                        <button type="button" class="bg-swatch-btn" data-color="#2979ff" style="--swatch:#2979ff;" data-action="setBgGradientCustomColor" data-param="#2979ff" aria-label="Xanh dương"></button>
+                        <button type="button" class="bg-swatch-btn" data-color="#00acc1" style="--swatch:#00acc1;" data-action="setBgGradientCustomColor" data-param="#00acc1" aria-label="Cyan"></button>
+                        <button type="button" class="bg-swatch-btn" data-color="#e53935" style="--swatch:#e53935;" data-action="setBgGradientCustomColor" data-param="#e53935" aria-label="Đỏ"></button>
+                        <button type="button" class="bg-swatch-btn" data-color="#fb8c00" style="--swatch:#fb8c00;" data-action="setBgGradientCustomColor" data-param="#fb8c00" aria-label="Cam"></button>
+                        <button type="button" class="bg-swatch-btn" data-color="#2e7d32" style="--swatch:#2e7d32;" data-action="setBgGradientCustomColor" data-param="#2e7d32" aria-label="Xanh lá"></button>
+                      </div>
+                    </div>
+
+                    <div class="set-row" id="set-row-blur">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="bg_blur">Background Blur</span>
+                          <div class="set-row-sub" data-i18n="bg_blur_sub">Độ mờ ảnh nền phía sau trình phát</div>
+                        </div>
+                        <span id="blur-val-badge" class="blur-val-badge">56px</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="blur-intensity-slider" class="blur-range-input" min="0" max="90" step="2" value="56" data-input-action="setBlurIntensity">
+                      </div>
+                    </div>
+
+                    <div class="set-row" id="set-row-bg-intensity">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="bg_intensity">Background Intensity</span>
+                          <div class="set-row-sub" data-i18n="bg_intensity_sub">Độ sáng và mức hiển thị của ảnh nền</div>
+                        </div>
+                        <span id="bg-intensity-val-badge" class="blur-val-badge">36%</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="bg-intensity-slider" class="blur-range-input" min="0" max="100" step="2" value="36" data-input-action="setBgIntensity">
+                      </div>
+                    </div>
+
+                    <div class="set-row" id="set-row-bg-saturation">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="bg_saturation">Background Saturation</span>
+                          <div class="set-row-sub" data-i18n="bg_saturation_sub">Độ bão hòa màu của ảnh nền</div>
+                        </div>
+                        <span id="bg-saturation-val-badge" class="blur-val-badge">105%</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="bg-saturation-slider" class="blur-range-input" min="0" max="250" step="5" value="105" data-input-action="setBgSaturation">
+                      </div>
+                    </div>
+
+                    <div class="settings-collapsible-subhead" id="bg-subhead-scope" data-i18n="bg_sub_scope">Phạm vi &amp; Khôi phục</div>
+
+                    <div class="set-row inline" id="set-row-bg-grad-lists">
+                      <div class="set-row-text">
+                        <div class="setting-label" data-i18n="bg_grad_lists">Background Gradient For Lists</div>
+                        <div class="set-row-sub" data-i18n="bg_grad_lists_sub">Áp dụng lớp màu gradient lên danh sách thư viện &amp; YouTube</div>
+                      </div>
+                      <label class="switch"><input type="checkbox" id="toggle-bg-grad-lists" data-change-action="toggleBgGradForLists"><span class="slider"></span></label>
+                    </div>
+
+                    <div class="set-row" id="set-row-bg-scope">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="bg_scope">Background Scope</span>
+                          <div class="set-row-sub" id="set-bg-scope-sub">Chỉ áp dụng trong phạm vi đã chọn</div>
+                        </div>
+                      </div>
+                      <div class="segmented-group" id="seg-bg-scope">
+                        <button type="button" class="seg-btn" data-val="player" data-action="setBgScope" data-param="player">Player</button>
+                        <button type="button" class="seg-btn" data-val="player_lyrics" data-action="setBgScope" data-param="player_lyrics">Player &amp; Lyric</button>
+                        <button type="button" class="seg-btn" data-val="player_lists" data-action="setBgScope" data-param="player_lists">Player &amp; List</button>
+                        <button type="button" class="seg-btn active" data-val="all" data-action="setBgScope" data-param="all">Tất cả</button>
+                      </div>
+                    </div>
+
+                    <button type="button" class="set-row tap" id="set-row-bg-restore" data-action="restoreBackgroundDefaults">
+                      <div class="set-row-text">
+                        <div class="setting-label" data-i18n="bg_restore_defaults">Restore Defaults</div>
+                        <div class="set-row-sub" data-i18n="bg_restore_defaults_sub">Khôi phục toàn bộ cài đặt nền về mặc định</div>
+                      </div>
+                      <span class="set-row-value" data-i18n="bg_restore_btn">Khôi phục</span>
+                    </button>
                   </div>
                 </div>
               </div>
-
-              <button type="button" class="set-row tap" id="set-row-bg-restore" data-action="restoreBackgroundDefaults">
-                <div class="set-row-text">
-                  <div class="setting-label" data-i18n="bg_restore_defaults">Restore Defaults</div>
-                  <div class="set-row-sub" data-i18n="bg_restore_defaults_sub">Khôi phục toàn bộ cài đặt nền về mặc định</div>
-                </div>
-                <span class="set-row-value" data-i18n="bg_restore_btn">Khôi phục</span>
-              </button>
             </div>
 
             <div class="settings-section-label">Sóng âm &amp; Visualizer</div>
@@ -777,72 +807,97 @@
               </div>
             </div>
 
-            <div class="settings-section-label" data-i18n="grp_yt_player_lyrics">Lời nhạc dưới video YouTube</div>
-            <div class="settings-section-surface">
-              <div class="set-row" id="set-row-yt-lrc-align">
-                <div>
-                  <span class="setting-label" data-i18n="yt_lrc_align">Căn chỉnh nội dung</span>
-                  <div class="set-row-sub" data-i18n="yt_lrc_align_sub">Căn lề khối lời hiện tại và câu tiếp theo bên dưới video</div>
+            <div class="settings-section-surface settings-collapsible-card" id="yt-lrc-collapsible-card">
+              <div class="settings-collapsible-head">
+                <div class="settings-collapsible-copy">
+                  <div class="settings-collapsible-title" data-i18n="grp_yt_player_lyrics">Lyric YouTube</div>
+                  <div class="settings-collapsible-desc" data-i18n="yt_lrc_collapsible_sub">Tùy chỉnh cách hiển thị và hiệu ứng lời nhạc</div>
                 </div>
-                <div class="segmented-group" id="seg-yt-lrc-align">
-                  <button type="button" class="seg-btn" data-val="left" data-action="setYouTubeLyricsAlign" data-param="left">Trái</button>
-                  <button type="button" class="seg-btn active" data-val="center" data-action="setYouTubeLyricsAlign" data-param="center">Giữa</button>
-                  <button type="button" class="seg-btn" data-val="right" data-action="setYouTubeLyricsAlign" data-param="right">Phải</button>
-                </div>
+                <button type="button"
+                  class="settings-collapsible-trigger"
+                  id="btn-yt-lrc-advanced-toggle"
+                  data-action="toggleYtLyricsAdvanced"
+                  aria-expanded="false"
+                  aria-controls="yt-lrc-advanced-group">
+                  <span class="settings-collapsible-trigger-label" data-i18n="yt_lrc_advanced_btn">Cài đặt nâng cao cho Lyric YouTube</span>
+                  <svg class="settings-collapsible-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
               </div>
 
-              <div class="set-row" id="set-row-yt-lrc-fontsize">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="yt_lrc_fontsize">Kích thước font chữ</span>
-                    <div class="set-row-sub" data-i18n="yt_lrc_fontsize_sub">Cỡ chữ lời bài hát hiển thị bên dưới video YouTube</div>
-                  </div>
-                  <span id="yt-lrc-fontsize-badge" class="blur-val-badge">16px</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="yt-lrc-fontsize-slider" class="blur-range-input" min="12" max="24" step="1" value="16" data-input-action="setYouTubeLyricsFontSize">
-                </div>
-                <div class="segmented-group" id="seg-yt-lrc-fontsize-presets">
-                  <button type="button" class="seg-btn" data-val="13" data-action="setYouTubeLyricsFontSize" data-param="13">Nhỏ</button>
-                  <button type="button" class="seg-btn active" data-val="16" data-action="setYouTubeLyricsFontSize" data-param="16">Vừa</button>
-                  <button type="button" class="seg-btn" data-val="19" data-action="setYouTubeLyricsFontSize" data-param="19">Lớn</button>
-                  <button type="button" class="seg-btn" data-val="22" data-action="setYouTubeLyricsFontSize" data-param="22">Rất lớn</button>
-                </div>
-              </div>
+              <div id="yt-lrc-advanced-group" class="settings-collapsible-body" aria-hidden="true" inert>
+                <div class="settings-collapsible-inner">
+                  <div class="settings-collapsible-content" id="yt-lrc-settings-surface">
+                    <div class="settings-collapsible-subhead" data-i18n="yt_lrc_sub_display">Hiển thị &amp; Kiểu chữ</div>
 
-              <div class="set-row" id="set-row-yt-lrc-offset">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="yt_lrc_offset">Vị trí theo chiều ngang (Ox)</span>
-                    <div class="set-row-sub" data-i18n="yt_lrc_offset_sub">Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video</div>
-                  </div>
-                  <span id="yt-lrc-offset-x-badge" class="blur-val-badge">0px</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="yt-lrc-offset-x-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetX">
-                </div>
-                <div class="segmented-group" id="seg-yt-lrc-offset-presets">
-                  <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetX" data-param="-32">-32px</button>
-                  <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetX" data-param="0">Giữa (0)</button>
-                  <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetX" data-param="32">+32px</button>
-                </div>
-              </div>
+                    <div class="set-row" id="set-row-yt-lrc-align">
+                      <div>
+                        <span class="setting-label" data-i18n="yt_lrc_align">Căn chỉnh nội dung</span>
+                        <div class="set-row-sub" data-i18n="yt_lrc_align_sub">Căn lề khối lời hiện tại và câu tiếp theo bên dưới video</div>
+                      </div>
+                      <div class="segmented-group" id="seg-yt-lrc-align">
+                        <button type="button" class="seg-btn" data-val="left" data-action="setYouTubeLyricsAlign" data-param="left">Trái</button>
+                        <button type="button" class="seg-btn active" data-val="center" data-action="setYouTubeLyricsAlign" data-param="center">Giữa</button>
+                        <button type="button" class="seg-btn" data-val="right" data-action="setYouTubeLyricsAlign" data-param="right">Phải</button>
+                      </div>
+                    </div>
 
-              <div class="set-row" id="set-row-yt-lrc-offset-y">
-                <div class="set-row-head-inline">
-                  <div>
-                    <span class="setting-label" data-i18n="yt_lrc_offset_y">Vị trí theo chiều dọc (Oy)</span>
-                    <div class="set-row-sub" data-i18n="yt_lrc_offset_y_sub">Dịch chuyển khối lời nhạc lên hoặc xuống dưới video</div>
+                    <div class="set-row" id="set-row-yt-lrc-fontsize">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="yt_lrc_fontsize">Kích thước font chữ</span>
+                          <div class="set-row-sub" data-i18n="yt_lrc_fontsize_sub">Cỡ chữ lời bài hát hiển thị bên dưới video YouTube</div>
+                        </div>
+                        <span id="yt-lrc-fontsize-badge" class="blur-val-badge">16px</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="yt-lrc-fontsize-slider" class="blur-range-input" min="12" max="24" step="1" value="16" data-input-action="setYouTubeLyricsFontSize">
+                      </div>
+                      <div class="segmented-group" id="seg-yt-lrc-fontsize-presets">
+                        <button type="button" class="seg-btn" data-val="13" data-action="setYouTubeLyricsFontSize" data-param="13">Nhỏ</button>
+                        <button type="button" class="seg-btn active" data-val="16" data-action="setYouTubeLyricsFontSize" data-param="16">Vừa</button>
+                        <button type="button" class="seg-btn" data-val="19" data-action="setYouTubeLyricsFontSize" data-param="19">Lớn</button>
+                        <button type="button" class="seg-btn" data-val="22" data-action="setYouTubeLyricsFontSize" data-param="22">Rất lớn</button>
+                      </div>
+                    </div>
+
+                    <div class="settings-collapsible-subhead" data-i18n="yt_lrc_sub_position">Vị trí hiển thị</div>
+
+                    <div class="set-row" id="set-row-yt-lrc-offset">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="yt_lrc_offset">Vị trí theo chiều ngang (Ox)</span>
+                          <div class="set-row-sub" data-i18n="yt_lrc_offset_sub">Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video</div>
+                        </div>
+                        <span id="yt-lrc-offset-x-badge" class="blur-val-badge">0px</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="yt-lrc-offset-x-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetX">
+                      </div>
+                      <div class="segmented-group" id="seg-yt-lrc-offset-presets">
+                        <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetX" data-param="-32">-32px</button>
+                        <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetX" data-param="0">Giữa (0)</button>
+                        <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetX" data-param="32">+32px</button>
+                      </div>
+                    </div>
+
+                    <div class="set-row" id="set-row-yt-lrc-offset-y">
+                      <div class="set-row-head-inline">
+                        <div>
+                          <span class="setting-label" data-i18n="yt_lrc_offset_y">Vị trí theo chiều dọc (Oy)</span>
+                          <div class="set-row-sub" data-i18n="yt_lrc_offset_y_sub">Dịch chuyển khối lời nhạc lên hoặc xuống dưới video</div>
+                        </div>
+                        <span id="yt-lrc-offset-y-badge" class="blur-val-badge">0px</span>
+                      </div>
+                      <div class="blur-slider-row">
+                        <input type="range" id="yt-lrc-offset-y-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetY">
+                      </div>
+                      <div class="segmented-group" id="seg-yt-lrc-offset-y-presets">
+                        <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetY" data-param="-32">-32px</button>
+                        <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetY" data-param="0">Mặc định (0)</button>
+                        <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetY" data-param="32">+32px</button>
+                      </div>
+                    </div>
                   </div>
-                  <span id="yt-lrc-offset-y-badge" class="blur-val-badge">0px</span>
-                </div>
-                <div class="blur-slider-row">
-                  <input type="range" id="yt-lrc-offset-y-slider" class="blur-range-input" min="-60" max="60" step="2" value="0" data-input-action="setYouTubeLyricsOffsetY">
-                </div>
-                <div class="segmented-group" id="seg-yt-lrc-offset-y-presets">
-                  <button type="button" class="seg-btn" data-val="-32" data-action="setYouTubeLyricsOffsetY" data-param="-32">-32px</button>
-                  <button type="button" class="seg-btn active" data-val="0" data-action="setYouTubeLyricsOffsetY" data-param="0">Mặc định (0)</button>
-                  <button type="button" class="seg-btn" data-val="32" data-action="setYouTubeLyricsOffsetY" data-param="32">+32px</button>
                 </div>
               </div>
             </div>

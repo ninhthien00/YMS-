@@ -65,9 +65,9 @@ function getVizPerf() {
 
 const vizToneCache = {
   key: '',
-  p: [132, 126, 166],
-  s: [82, 102, 128],
-  hl: [152, 146, 186]
+  p: [108, 114, 134],
+  s: [64, 72, 92],
+  hl: [132, 138, 158]
 };
 
 const vizGradCache = {
@@ -78,8 +78,8 @@ const vizGradCache = {
 };
 
 let artworkPalette = {
-  primary: [208, 188, 255],
-  secondary: [130, 175, 255]
+  primary: [122, 130, 150],
+  secondary: [74, 82, 102]
 };
 
 const fluidState = {
@@ -92,8 +92,8 @@ const fluidState = {
   prevBass: 0,
   bassImpulse: 0,
   activityMix: 0,
-  curPrimary: [132, 126, 166],
-  curSecondary: [82, 102, 128],
+  curPrimary: [108, 114, 134],
+  curSecondary: [64, 72, 92],
   smoothBars: new Float32Array(64)
 };
 let lastVizTs = typeof performance !== 'undefined' ? performance.now() : Date.now();

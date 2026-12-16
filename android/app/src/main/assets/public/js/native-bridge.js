@@ -571,6 +571,9 @@
     getTrackMetadata: function (payload, options) {
       return invokeNative('getTrackMetadata', normalizePayload(payload), options);
     },
+    getTrackMetadataBatch: function (payload, options) {
+      return invokeNative('getTrackMetadataBatch', normalizePayload(payload), Object.assign({ timeoutMs: 20000 }, options || {}));
+    },
     getTrackLyrics: function (payload, options) {
       return invokeNative('getTrackLyrics', normalizePayload(payload), options);
     },
