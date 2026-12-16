@@ -930,6 +930,7 @@ async function playFavoritesPlaylist(forceShuffle = false) {
     safeSetStorage('yms_shuffle', 'false');
     if (typeof btnShuffle !== 'undefined' && btnShuffle) btnShuffle.classList.remove('active');
   }
+  if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   await UnifiedPlaybackController.playUnifiedItem(snap.allItems[startIdx], snap.allItems, startIdx, FAVORITES_PLAYLIST_ID, 'Bài hát yêu thích');
   if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
   showToast(forceShuffle ? 'Trộn phát Bài hát yêu thích' : 'Đang phát Bài hát yêu thích');
@@ -1142,6 +1143,7 @@ async function playEntirePlaylist(playlistId, forceShuffle = false) {
       safeSetStorage('yms_shuffle', 'true');
       if (typeof btnShuffle !== 'undefined' && btnShuffle) btnShuffle.classList.add('active');
     }
+    if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
     const randIdx = Math.floor(Math.random() * pl.items.length);
     await UnifiedPlaybackController.playUnifiedItem(pl.items[randIdx], pl.items, randIdx, playlistId, pl.name);
     showToast(`Phát ngẫu nhiên "${pl.name}"`);
@@ -1151,6 +1153,7 @@ async function playEntirePlaylist(playlistId, forceShuffle = false) {
       safeSetStorage('yms_shuffle', 'false');
       if (typeof btnShuffle !== 'undefined' && btnShuffle) btnShuffle.classList.remove('active');
     }
+    if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
     await UnifiedPlaybackController.playUnifiedItem(pl.items[0], pl.items, 0, playlistId, pl.name);
     showToast(`Đang phát "${pl.name}"`);
   }
@@ -1188,6 +1191,7 @@ async function playAllPlaylistsLibrary(forceShuffle = false) {
       if (typeof btnShuffle !== 'undefined' && btnShuffle) btnShuffle.classList.remove('active');
     }
   }
+  if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   await UnifiedPlaybackController.playUnifiedItem(merged[startIdx], merged, startIdx, null, 'Tất cả Playlist');
   if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
   showToast(forceShuffle ? `Trộn phát ${merged.length} bài từ Playlist` : `Đang phát ${merged.length} bài từ Playlist`);

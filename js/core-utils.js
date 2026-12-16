@@ -253,7 +253,9 @@
       fpip_system_pip_sub: 'Thu gọn trình phát Android PiP khi thoát app nếu cửa sổ nổi đang tắt',
       fpip_perm_setup_title: 'Quyền hệ thống',
       fpip_check_all: 'Kiểm tra', fpip_recheck: 'Làm mới',
-      fpip_coloros_guide: 'Hướng dẫn'
+      fpip_coloros_guide: 'Hướng dẫn',
+      pm_favorite: 'Yêu thích', pm_add_playlist: 'Thêm Playlist', pm_queue: 'Hàng đợi',
+      pm_repeat: 'Lặp lại', pm_shuffle: 'Trộn bài', pm_eq: 'Equalizer'
     },
     en: {
       player: 'Player', lyrics: 'Lyrics', library: 'Library', settings: 'Settings', youtube: 'YouTube',
@@ -342,7 +344,9 @@
       fpip_system_pip_sub: 'Use Android PiP player when leaving the app if bubble is off',
       fpip_perm_setup_title: 'System Permissions',
       fpip_check_all: 'Check', fpip_recheck: 'Refresh',
-      fpip_coloros_guide: 'Guide'
+      fpip_coloros_guide: 'Guide',
+      pm_favorite: 'Favorite', pm_add_playlist: 'Add Playlist', pm_queue: 'Queue',
+      pm_repeat: 'Repeat', pm_shuffle: 'Shuffle', pm_eq: 'Equalizer'
     }
   };
 
@@ -1361,6 +1365,12 @@
     if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshAll === 'function') {
       root.YMSSettings.refreshAll();
     }
+    if (typeof root.syncPlayerMoreMenuState === 'function') {
+      root.syncPlayerMoreMenuState();
+    }
+    if (typeof root.checkTitleMarquee === 'function') {
+      root.checkTitleMarquee();
+    }
   };
 
   root.openEqSettings = function () {
@@ -1420,16 +1430,16 @@
         stageBox = box;
         availW = Math.max(160, Math.min(box.width, vw - sideInset * 2));
         if (isYtBelowLyrics) {
-          var desiredLrcH = Math.round(Math.max(46, Math.min(108, ytFz * 3.55 + 14)));
-          var minVideoH = Math.min(126, box.height * 0.56);
-          var lrcReserveH = Math.min(desiredLrcH, Math.max(42, box.height - minVideoH - 12));
-          var topPad = Math.max(4, Math.min(14, box.height * 0.035));
-          var midGap = Math.max(8, Math.min(16, box.height * 0.045));
-          availH = Math.max(82, box.height - topPad - midGap - lrcReserveH);
+          var desiredLrcH = Math.round(Math.max(36, Math.min(64, ytFz * 2.35 + 10)));
+          var minVideoH = Math.min(132, box.height * 0.60);
+          var lrcReserveH = Math.min(desiredLrcH, Math.max(34, box.height - minVideoH - 10));
+          var topPad = Math.max(4, Math.min(12, box.height * 0.03));
+          var midGap = Math.max(6, Math.min(12, box.height * 0.036));
+          availH = Math.max(84, box.height - topPad - midGap - lrcReserveH);
         } else {
-          var verticalGap = Math.max(10, Math.min(24, box.height * 0.06));
+          var verticalGap = Math.max(8, Math.min(20, box.height * 0.05));
           centerY = box.top + box.height * 0.5;
-          availH = Math.max(90, box.height - verticalGap * 2);
+          availH = Math.max(92, box.height - verticalGap * 2);
         }
       }
     }
@@ -1442,19 +1452,19 @@
 
     var docRoot = document.documentElement;
     if (isYtBelowLyrics && stageBox) {
-      var lrcDesired = Math.round(Math.max(46, Math.min(108, ytFz * 3.55 + 14)));
-      var lrcGap = Math.max(8, Math.min(16, stageBox.height * 0.045));
-      var totalBlockH = videoH + lrcGap + Math.min(lrcDesired, Math.max(42, stageBox.height - videoH - lrcGap));
-      var topInStage = Math.max(4, Math.round((stageBox.height - totalBlockH) * 0.42));
+      var lrcDesired = Math.round(Math.max(36, Math.min(64, ytFz * 2.35 + 10)));
+      var lrcGap = Math.max(6, Math.min(12, stageBox.height * 0.036));
+      var totalBlockH = videoH + lrcGap + Math.min(lrcDesired, Math.max(34, stageBox.height - videoH - lrcGap));
+      var topInStage = Math.max(4, Math.round((stageBox.height - totalBlockH) * 0.45));
       centerY = stageBox.top + topInStage + videoH * 0.5;
       var lrcRelTop = Math.round(topInStage + videoH + lrcGap);
-      var lrcMaxH = Math.max(40, Math.round(stageBox.height - lrcRelTop - 2));
+      var lrcMaxH = Math.max(34, Math.round(stageBox.height - lrcRelTop - 2));
       docRoot.style.setProperty('--yt-lrc-rel-top', lrcRelTop + 'px');
       docRoot.style.setProperty('--yt-lrc-max-h', lrcMaxH + 'px');
     } else if (isYtBelowLyrics) {
       centerY = vh * 0.30;
       docRoot.style.setProperty('--yt-lrc-rel-top', Math.round(videoH + 14) + 'px');
-      docRoot.style.setProperty('--yt-lrc-max-h', '96px');
+      docRoot.style.setProperty('--yt-lrc-max-h', '64px');
     }
 
     docRoot.style.setProperty('--yt-dock-top', centerY.toFixed(1) + 'px');
@@ -1535,6 +1545,7 @@
 
     if (root.btnShuffle) root.btnShuffle.classList.toggle('active', root.isShuffle);
     if (root.btnRepeat) root.btnRepeat.classList.toggle('active', root.repeatMode > 0);
+    if (typeof root.syncPlayerMoreMenuState === 'function') root.syncPlayerMoreMenuState();
 
     [root.artImg, root.miniArt, root.lrcHeaderArt].filter(Boolean).forEach(function (img) {
       img.src = defaultSvgCover;

@@ -112,9 +112,8 @@ let peekMarqueeResizeRaf = null;
 
 let cachedYtLyricsWrapEl = null;
 let cachedYtLrcCurEl = null;
-let cachedYtLrcNextEl = null;
 let ytLrcSwapAltToggle = false;
-let lastYtLrcRenderState = { state: '', current: '\u0000', next: '\u0000', empty: null };
+let lastYtLrcRenderState = { state: '', current: '\u0000', empty: null };
 
 function getLyricsDomEl(cacheRef, id) {
   if (cacheRef && cacheRef.isConnected) return cacheRef;
@@ -434,56 +433,43 @@ function resolveYouTubePlayerLyricsState() {
     : 'idle';
   const data = getSafeLrcData();
   if (loadState === 'loading') {
-    return { state: 'loading', current: 'Đang tải lời bài hát...', next: '', isEmpty: true };
+    return { state: 'loading', current: 'Đang tải lời bài hát...', isEmpty: true };
   }
   if (!data.length) {
-    return { state: 'empty', current: 'Chưa có lời bài hát', next: '', isEmpty: true };
+    return { state: 'empty', current: 'Chưa có lời bài hát', isEmpty: true };
   }
 
   const curTime = typeof getActivePlaybackCurrentTime === 'function' ? getActivePlaybackCurrentTime() : 0;
   const aIdx = findActiveLyricIndex(curTime + getSafeLrcOffset());
   let current = '';
-  let next = '';
   let isEmpty = false;
 
   if (aIdx < 0) {
+    let hasNonEmpty = false;
     for (let k = 0; k < data.length; k++) {
-      const cand = String(data[k]?.text || '').trim();
-      if (cand) {
-        next = cand;
+      if (String(data[k]?.text || '').trim()) {
+        hasNonEmpty = true;
         break;
       }
     }
-    current = next ? '♪' : '';
+    current = hasNonEmpty ? '♪' : '';
     isEmpty = true;
   } else {
     current = String(data[aIdx]?.text || '').trim();
-    for (let k = aIdx + 1; k < data.length; k++) {
-      const cand = String(data[k]?.text || '').trim();
-      if (cand) {
-        next = cand;
-        break;
-      }
-    }
-    if (!current && !next) {
-      current = '♪';
-      isEmpty = true;
-    } else if (!current) {
+    if (!current) {
       current = '♪';
       isEmpty = true;
     }
   }
-  return { state: 'active', current, next, isEmpty };
+  return { state: 'active', current, isEmpty };
 }
 
 function updateYouTubePlayerLyricsDOM(stateObj = null, opts = {}) {
   cachedYtLyricsWrapEl = getLyricsDomEl(cachedYtLyricsWrapEl, 'yt-player-lyrics');
   cachedYtLrcCurEl = getLyricsDomEl(cachedYtLrcCurEl, 'yt-lrc-current');
-  cachedYtLrcNextEl = getLyricsDomEl(cachedYtLrcNextEl, 'yt-lrc-next');
   const wrapEl = cachedYtLyricsWrapEl;
   const curEl = cachedYtLrcCurEl;
-  const nextEl = cachedYtLrcNextEl;
-  if (!wrapEl || !curEl || !nextEl) return;
+  if (!wrapEl || !curEl) return;
 
   const isYtSource = typeof document !== 'undefined' && document.body && document.body.classList.contains('source-youtube');
   cachedPlayerTabEl = getLyricsDomEl(cachedPlayerTabEl, 'tab-player');
@@ -500,26 +486,20 @@ function updateYouTubePlayerLyricsDOM(stateObj = null, opts = {}) {
 
   const resolved = stateObj || resolveYouTubePlayerLyricsState();
   const curTxt = String(resolved.current || '');
-  const nxtTxt = String(resolved.next || '');
   const isEmpty = !!resolved.isEmpty;
 
   const curChanged = lastYtLrcRenderState.current !== curTxt;
-  const nxtChanged = lastYtLrcRenderState.next !== nxtTxt;
   const emptyChanged = lastYtLrcRenderState.empty !== isEmpty;
-  if (!curChanged && !nxtChanged && !emptyChanged) return;
+  if (!curChanged && !emptyChanged) return;
 
   lastYtLrcRenderState.state = resolved.state || '';
   lastYtLrcRenderState.current = curTxt;
-  lastYtLrcRenderState.next = nxtTxt;
   lastYtLrcRenderState.empty = isEmpty;
 
   if (emptyChanged || curEl.classList.contains('is-empty-state') !== isEmpty) {
     curEl.classList.toggle('is-empty-state', isEmpty);
   }
   if (curEl.textContent !== curTxt) curEl.textContent = curTxt;
-  if (nextEl.textContent !== nxtTxt) nextEl.textContent = nxtTxt;
-  const nextDisplay = nxtTxt ? '' : 'none';
-  if (nextEl.style.display !== nextDisplay) nextEl.style.display = nextDisplay;
 
   const perfCfg = getLyricsPerfConfig();
   const allowAnimate = !opts.instant && !perfCfg.reducedMotion && onPlayer && !document.hidden && resolved.state === 'active' && !isEmpty && curChanged;
@@ -528,13 +508,8 @@ function updateYouTubePlayerLyricsDOM(stateObj = null, opts = {}) {
     const cls = ytLrcSwapAltToggle ? 'yt-lrc-swap' : 'yt-lrc-swap-alt';
     curEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
     curEl.classList.add(cls);
-    if (nxtTxt && nxtChanged) {
-      nextEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
-      nextEl.classList.add(cls);
-    }
   } else {
     curEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
-    nextEl.classList.remove('yt-lrc-swap', 'yt-lrc-swap-alt');
   }
 }
 

@@ -1186,6 +1186,7 @@ function toggleShuffle() {
   window.isShuffle = !isShuffle;
   safeSetStorage('yms_shuffle', String(isShuffle));
   if (btnShuffle) btnShuffle.classList.toggle('active', isShuffle);
+  if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   showToast(isShuffle ? 'Đã bật trộn bài' : 'Đã tắt trộn bài');
 }
 
@@ -1193,7 +1194,23 @@ function toggleRepeat() {
   window.repeatMode = (repeatMode + 1) % 3;
   safeSetStorage('yms_repeat', String(repeatMode));
   if (btnRepeat) btnRepeat.classList.toggle('active', repeatMode > 0);
+  if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   showToast(['Tắt lặp lại', 'Lặp danh sách', 'Lặp 1 bài'][repeatMode]);
+}
+
+function triggerFavSparklePop(btn) {
+  if (!btn || (document.body && document.body.classList.contains('yms-reduced-motion'))) return;
+  btn.classList.remove('fav-sparkle-pop');
+  if (btn._favPopTimer) {
+    clearTimeout(btn._favPopTimer);
+    btn._favPopTimer = null;
+  }
+  void btn.offsetWidth;
+  btn.classList.add('fav-sparkle-pop');
+  btn._favPopTimer = setTimeout(() => {
+    btn._favPopTimer = null;
+    btn.classList.remove('fav-sparkle-pop');
+  }, 420);
 }
 
 function toggleFavoriteLocal() {
@@ -1202,17 +1219,26 @@ function toggleFavoriteLocal() {
   const added = !favorites.has(key);
   added ? favorites.add(key) : favorites.delete(key);
   safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
-  updateFavUI(key);
+  updateFavUI(key, { animate: added });
   if (typeof currentLibCategory !== 'undefined' && currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
   showToast(added ? 'Đã thêm vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
 }
 
-function updateFavUI(key) {
+function updateFavUI(key, opts = {}) {
   const isFav = favorites.has(key);
-  if (btnFav) btnFav.classList.toggle('fav-active', isFav);
-  const heartEl = document.getElementById('fav-heart-char');
-  if (heartEl) heartEl.innerText = isFav ? '♥' : '♡';
-  if (hvBtnFav) hvBtnFav.classList.toggle('fav-active', isFav);
+  if (btnFav) {
+    btnFav.classList.toggle('fav-active', isFav);
+    btnFav.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+    if (opts.animate && isFav) triggerFavSparklePop(btnFav);
+    else if (!isFav) btnFav.classList.remove('fav-sparkle-pop');
+  }
+  if (hvBtnFav) {
+    hvBtnFav.classList.toggle('fav-active', isFav);
+    hvBtnFav.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+    if (opts.animate && isFav) triggerFavSparklePop(hvBtnFav);
+    else if (!isFav) hvBtnFav.classList.remove('fav-sparkle-pop');
+  }
+  if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
 }
 
 /* ==========================================================================
@@ -1693,7 +1719,7 @@ var UnifiedPlaybackController = (() => {
       added ? favorites.add(key) : favorites.delete(key);
       safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
       saveYouTubeFavMeta(track, added);
-      updateFavUI(key);
+      updateFavUI(key, { animate: added });
       if (typeof currentLibCategory !== 'undefined' && (currentLibCategory === 'favs' || currentLibCategory === 'playlists') && typeof renderLibraryView === 'function') renderLibraryView();
       if (typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.refreshActiveHighlights === 'function') {
         window.YouTubeLibraryModule.refreshActiveHighlights();

@@ -2182,6 +2182,7 @@ async function playLocalSongList(songs, startIdx = 0, forceShuffle = false, cont
       window.isShuffle = true;
       safeSetStorage('yms_shuffle', 'true');
       if (btnShuffle) btnShuffle.classList.add('active');
+      if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
     }
     pickIdx = Math.floor(Math.random() * descriptors.length);
   }
