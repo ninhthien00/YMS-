@@ -3443,22 +3443,62 @@
         return Promise.resolve();
       }
 
+      let _lifecycleInstalled = false;
+      let _resumeCoordPromise = null;
+      let _resumeQueuedReason = null;
+
+      async function coordinateAppResume(reason) {
+        if (!hasCapacitorNativeAvailable()) {
+          scheduleResumeRecheck(reason);
+          return;
+        }
+        if (_resumeCoordPromise) {
+          _resumeQueuedReason = reason;
+          return _resumeCoordPromise;
+        }
+        _resumeCoordPromise = (async () => {
+          let activeReason = reason;
+          while (true) {
+            _resumeQueuedReason = null;
+            try {
+              if (typeof window.reconcileWithNativePlaybackState === 'function') {
+                await window.reconcileWithNativePlaybackState(activeReason);
+              }
+            } catch (e) {}
+            try {
+              await flushPendingNativeMediaCommands(activeReason);
+            } catch (e) {}
+
+            const nativeOwns = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative);
+            const activeSourceNow = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getActiveSource === 'function')
+              ? UnifiedPlaybackController.getActiveSource()
+              : 'local';
+            if (!nativeOwns && activeSourceNow === 'youtube') {
+              const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+              syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: activeReason });
+            }
+            scheduleResumeRecheck(activeReason);
+            if (!_resumeQueuedReason) break;
+            activeReason = _resumeQueuedReason;
+          }
+        })();
+        try {
+          return await _resumeCoordPromise;
+        } finally {
+          _resumeCoordPromise = null;
+        }
+      }
+
       function installLifecycle() {
+        if (_lifecycleInstalled) return;
+        _lifecycleInstalled = true;
+
         document.addEventListener('visibilitychange', () => {
           if (document.hidden) {
             activateOnBackground('visibilitychange');
           } else {
             if (isActive) closeExternalPip('foreground-visible');
-            if (hasCapacitorNativeAvailable()) {
-              if (typeof window.reconcileWithNativePlaybackState === 'function') {
-                window.reconcileWithNativePlaybackState('visibility_visible');
-              }
-              flushPendingNativeMediaCommands('visibility-visible').finally(() => {
-                const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-                syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'activity_resumed' });
-              });
-            }
-            scheduleResumeRecheck('visibility-visible');
+            coordinateAppResume('visibility_visible');
           }
         });
 
@@ -3469,16 +3509,7 @@
         window.addEventListener('pageshow', () => {
           if (!document.hidden) {
             if (isActive) closeExternalPip('pageshow');
-            if (hasCapacitorNativeAvailable()) {
-              if (typeof window.reconcileWithNativePlaybackState === 'function') {
-                window.reconcileWithNativePlaybackState('pageshow');
-              }
-              flushPendingNativeMediaCommands('pageshow').finally(() => {
-                const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-                syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'activity_pageshow' });
-              });
-            }
-            scheduleResumeRecheck('pageshow');
+            coordinateAppResume('pageshow');
           }
         });
 
@@ -3490,16 +3521,7 @@
 
         // Native WebView / Capacitor Host Lifecycle Hooks
         window.onAppResumed = () => {
-          if (hasCapacitorNativeAvailable()) {
-            if (typeof window.reconcileWithNativePlaybackState === 'function') {
-              window.reconcileWithNativePlaybackState('native_onAppResumed');
-            }
-            flushPendingNativeMediaCommands('native-onAppResumed').finally(() => {
-              const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-              syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'native_onAppResumed' });
-            });
-          }
-          scheduleResumeRecheck('native-onAppResumed');
+          coordinateAppResume('native_onAppResumed');
         };
         window.onNativeAppBackgrounded = () => activateOnBackground('native-background');
         window.onNativeAppForegrounded = () => handlePipRestoreAction('native-foreground');
@@ -3538,8 +3560,11 @@
               if (!ev || typeof ev.pendingMediaCommandCount === 'undefined' || Number(ev.pendingMediaCommandCount || 0) > 0) {
                 flushPendingNativeMediaCommands('native-resume-event');
               } else if (!document.hidden) {
-                const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-                syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'native_resume_sync' });
+                const nativeOwns = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative);
+                if (!nativeOwns) {
+                  const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+                  syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'native_resume_sync' });
+                }
               }
               refreshNativePermissionsAsync({
                 interactive: false,
@@ -3595,35 +3620,35 @@
 
         // Live state propagation across all external surfaces via single unified state hub
         const pushImmediateExternalUpdate = () => {
-          const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-          syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'immediate_external_update' });
+          if (typeof window !== 'undefined' && window._ymsApplyingNativeSnapshot) return;
+          const nativeOwns = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative);
+          if (!nativeOwns) {
+            const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+            syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'immediate_external_update' });
+          }
           if (!isActive) return;
           if (activeBackend === 'document-pip' && docPipApi) docPipApi.render(true);
         };
 
-        if (typeof syncPlaybackUI === 'function' && !syncPlaybackUI.__ymsFpipV2) {
-          const prevSyncPlaybackUI = syncPlaybackUI;
-          syncPlaybackUI = function(isPlaying) {
-            prevSyncPlaybackUI(isPlaying);
-            pushImmediateExternalUpdate();
-          };
-          syncPlaybackUI.__ymsFpipV2 = true;
-        }
-
         if (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.syncYouTubeNowPlayingUI === 'function' && !UnifiedPlaybackController.syncYouTubeNowPlayingUI.__ymsFpipV2) {
           const prevYtUi = UnifiedPlaybackController.syncYouTubeNowPlayingUI;
-          UnifiedPlaybackController.syncYouTubeNowPlayingUI = function(track, activeToken) {
-            const res = prevYtUi(track, activeToken);
+          UnifiedPlaybackController.syncYouTubeNowPlayingUI = function(track, activeToken, opts) {
+            const res = prevYtUi(track, activeToken, opts);
             pushImmediateExternalUpdate();
             return res;
           };
           UnifiedPlaybackController.syncYouTubeNowPlayingUI.__ymsFpipV2 = true;
         }
 
-        if (typeof audio !== 'undefined' && audio) {
-          audio.addEventListener('play', pushImmediateExternalUpdate);
-          audio.addEventListener('pause', pushImmediateExternalUpdate);
-          audio.addEventListener('loadedmetadata', pushImmediateExternalUpdate);
+        if (typeof audio !== 'undefined' && audio && !audio.dataset.ymsFpipBound) {
+          audio.dataset.ymsFpipBound = '1';
+          const onWvAudioEvent = () => {
+            if (typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative) return;
+            pushImmediateExternalUpdate();
+          };
+          audio.addEventListener('play', onWvAudioEvent);
+          audio.addEventListener('pause', onWvAudioEvent);
+          audio.addEventListener('loadedmetadata', onWvAudioEvent);
         }
       }
 

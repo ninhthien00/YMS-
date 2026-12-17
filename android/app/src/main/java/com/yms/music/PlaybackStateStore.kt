@@ -26,6 +26,7 @@ object PlaybackStateStore {
     private const val PREFS_NAME = "yms_unified_playback_store_v1"
     private const val PREF_STATE_JSON = "unified_state_json"
     private const val PERSIST_THROTTLE_MS = 5000L
+    private val NATIVE_SESSION_ID: String = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
     enum class ActivityLifecyclePhase {
         NONE,
@@ -152,6 +153,7 @@ object PlaybackStateStore {
                 put("playlistId", playlistId)
                 put("queueTitle", queueTitle)
                 put("nativeEngineActive", nativeEngineActive)
+                put("nativeSessionId", NATIVE_SESSION_ID)
                 put("stateVersion", stateVersion)
                 put("commandSeq", commandSeq)
                 put("lastAction", lastAction)
@@ -590,12 +592,19 @@ object PlaybackStateStore {
                 NativeLocalAudioEngine.hasLoadedQueue() &&
                 (base.nativeEngineActive || base.hasTrack)
 
-            // Guard 1: Never allow an empty WebView bootstrap/init payload to overwrite active ExoPlayer state.
+            val rawIncomingSource = (trackObj?.getString("source") ?: data.getString("source")) ?: base.source
+            val incomingSource = if (rawIncomingSource.lowercase() == "youtube") "youtube" else "local"
+            val trackMismatch = base.trackId.isNotBlank() && incomingTrackId.isNotBlank() && incomingTrackId != base.trackId
+
+            // Guard 1: Never allow stale WebView bootstrap/resume/UI feedback payloads to overwrite active ExoPlayer state.
             val isLifecycleSync = reason in setOf(
                 "init", "startup", "legacy_media_sync", "webview_resume", "js_unified_sync",
-                "activity_resumed", "activity_pageshow", "native_onAppResumed", "native_resume_sync"
+                "activity_resumed", "activity_pageshow", "native_onAppResumed", "native_resume_sync",
+                "immediate_external_update", "playback_ui_sync", "pip_init"
             )
-            if (nativeLocalRunning && (!incomingHasTrack || incomingTrackId.isBlank()) && isLifecycleSync) {
+            if (nativeLocalRunning && isLifecycleSync &&
+                (!incomingHasTrack || incomingTrackId.isBlank() || incomingSource != "local" || trackMismatch)
+            ) {
                 return@synchronized SyncUpdateResult(base, accepted = false, rejectedReason = "native_local_authoritative_protected")
             }
 

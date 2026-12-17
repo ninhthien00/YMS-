@@ -668,6 +668,16 @@ object NativeLocalAudioEngine {
         runOnMain {
             stopPositionSyncTicker()
             exoPlayer?.pause()
+            val cur = PlaybackStateStore.getState(appCtx)
+            val normalizedSrc = if (targetSource.trim().lowercase() == "youtube") "youtube" else "local"
+            val updated = cur.copy(
+                source = normalizedSrc,
+                isPlaying = false,
+                playbackState = if (cur.hasTrack) "paused" else "idle",
+                nativeEngineActive = false,
+                lastAction = "switch_source:$normalizedSrc"
+            )
+            PlaybackStateStore.updateState(appCtx, updated, "switch_source:$normalizedSrc")
             MediaSessionManager.syncPlayerForSource(appCtx, targetSource)
         }
     }

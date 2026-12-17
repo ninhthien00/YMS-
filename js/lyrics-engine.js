@@ -633,6 +633,23 @@ async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
   const activeToken = targetToken;
   if (activeToken !== getSafePlaybackToken() || !song) return;
 
+  const songIdentityKey = getLyricsCacheKey(song);
+  if (songIdentityKey && window.ymsLyricsTrackKey === songIdentityKey) {
+    if (window.ymsLyricsLoadState === 'ready' && getSafeLrcData().length > 0) {
+      window.ymsLyricsOwnerToken = activeToken;
+      if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+      return;
+    }
+    if (window.ymsLyricsLoadState === 'empty') {
+      window.ymsLyricsOwnerToken = activeToken;
+      return;
+    }
+    if (window.ymsLyricsLoadState === 'loading' && window.activeLyricsAbortCtrl) {
+      window.ymsLyricsOwnerToken = activeToken;
+      return;
+    }
+  }
+
   if (typeof window !== 'undefined' && window.activeLyricsAbortCtrl) {
     try { window.activeLyricsAbortCtrl.abort(); } catch (e) {}
   }
@@ -644,6 +661,17 @@ async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
 
   resetLyricScrollController();
 
+  if (song.lrcText) {
+    const parsedSync = parseLyricsText(song.lrcText);
+    if (Array.isArray(parsedSync) && parsedSync.length > 0) {
+      window.ymsLyricsTrackKey = songIdentityKey;
+      window.ymsLyricsOwnerToken = activeToken;
+      window.lrcData = parsedSync;
+      renderLyricsView(getSafeLrcData(), activeToken);
+      return;
+    }
+  }
+
   const trackMain = document.getElementById('lyrics-track');
   if (trackMain) {
     trackMain.style.transform = 'translate3d(0, 0, 0)';
@@ -652,6 +680,7 @@ async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
   setPeekLyricState('Đang tải lời bài hát...', '');
   window.lrcData = [];
   window.ymsLyricsLoadState = 'loading';
+  window.ymsLyricsTrackKey = songIdentityKey;
   window.ymsLyricsOwnerToken = activeToken;
   updateYouTubePlayerLyricsDOM({ state: 'loading', current: 'Đang tải lời bài hát...', next: '', isEmpty: true }, { instant: true });
   cachedLrcCards = [];
@@ -662,12 +691,7 @@ async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
     window.YMSFloatingPiP.notifyLyricsStateChanged('loading');
   }
 
-  const cacheKey = getLyricsCacheKey(song);
-
-  if (song.lrcText) {
-    window.lrcData = parseLyricsText(song.lrcText);
-    if (getSafeLrcData().length > 0) { renderLyricsView(getSafeLrcData(), activeToken); return; }
-  }
+  const cacheKey = songIdentityKey;
 
   if (!song.lrcText && song.hasLrc && song.key) {
     const dbLrc = await getSongLrcFromDB(song.key);

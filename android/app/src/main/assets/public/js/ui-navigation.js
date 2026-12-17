@@ -309,34 +309,55 @@ function checkTitleMarquee(titleText) {
     : (titleEl ? (titleEl.textContent || '') : '');
 
   if (titleEl && container) {
-    if (titleEl.textContent !== resolvedTitle) titleEl.textContent = resolvedTitle;
-    resetMainTitleMarquee(container, trackEl, cloneEl);
-
     const reducedMotion = !!(document.body && document.body.classList.contains('yms-reduced-motion'));
     const isHidden = !!(typeof document !== 'undefined' && document.hidden);
     const inPiP = !!(document.body && document.body.classList.contains('yms-in-pip'));
     const containerW = container.clientWidth || container.offsetWidth || 0;
-    const titleW = Math.max(titleEl.scrollWidth || 0, titleEl.offsetWidth || 0);
+    const prev = container._ymsMarqueeState;
+    const alreadySynced = prev &&
+      prev.title === resolvedTitle &&
+      prev.width === containerW &&
+      prev.reducedMotion === reducedMotion &&
+      prev.inPiP === inPiP &&
+      titleEl.textContent === resolvedTitle &&
+      (!prev.overflow || (trackEl && trackEl.classList.contains('scroll-marquee')));
 
-    if (!reducedMotion && !isHidden && !inPiP && containerW > 0 && titleW > containerW + 2) {
-      const gapPx = 44;
-      const shiftPx = Math.ceil(titleW + gapPx);
-      const durSec = Math.max(8.0, Math.min(28.0, (shiftPx / 28) / 0.72));
-      if (trackEl) {
+    if (!alreadySynced) {
+      if (titleEl.textContent !== resolvedTitle) titleEl.textContent = resolvedTitle;
+      resetMainTitleMarquee(container, trackEl, cloneEl);
+
+      const titleW = Math.max(titleEl.scrollWidth || 0, titleEl.offsetWidth || 0);
+      const isOverflow = !reducedMotion && !isHidden && !inPiP && containerW > 0 && titleW > containerW + 2;
+      if (isOverflow && trackEl) {
+        const gapPx = 44;
+        const shiftPx = Math.ceil(titleW + gapPx);
+        const durSec = Math.max(8.0, Math.min(28.0, (shiftPx / 28) / 0.72));
         if (cloneEl) cloneEl.textContent = resolvedTitle;
         trackEl.style.setProperty('--title-marquee-shift', `${shiftPx}px`);
         trackEl.style.setProperty('--title-marquee-dur', `${durSec.toFixed(2)}s`);
         trackEl.classList.add('scroll-marquee');
         container.classList.add('is-overflowing');
       }
+      container._ymsMarqueeState = {
+        title: resolvedTitle,
+        width: containerW,
+        reducedMotion,
+        inPiP,
+        overflow: isOverflow
+      };
     }
   }
   if (miniTitleEl && miniWrapper) {
-    miniTitleEl.innerText = resolvedTitle;
-    miniTitleEl.classList.remove('scroll-marquee');
-    if (miniTitleEl.offsetWidth > miniWrapper.offsetWidth) {
-      miniTitleEl.innerText = `${resolvedTitle}   •   ${resolvedTitle}   •   `;
-      miniTitleEl.classList.add('scroll-marquee');
+    const wrapW = miniWrapper.offsetWidth || 0;
+    if (miniTitleEl._ymsRawTitle !== resolvedTitle || miniTitleEl._ymsWrapWidth !== wrapW) {
+      miniTitleEl.innerText = resolvedTitle;
+      miniTitleEl.classList.remove('scroll-marquee');
+      if (wrapW > 0 && miniTitleEl.offsetWidth > wrapW) {
+        miniTitleEl.innerText = `${resolvedTitle}   •   ${resolvedTitle}   •   `;
+        miniTitleEl.classList.add('scroll-marquee');
+      }
+      miniTitleEl._ymsRawTitle = resolvedTitle;
+      miniTitleEl._ymsWrapWidth = wrapW;
     }
   }
 }
@@ -1576,9 +1597,12 @@ function registerPlaybackUIHooks() {
   if (typeof window.syncPlaybackUI === 'function' && !window.syncPlaybackUI.__ymsWebViewHooked) {
     const _origSyncPlaybackUI = window.syncPlaybackUI;
     window.syncPlaybackUI = function(isPlaying) {
-      _origSyncPlaybackUI(isPlaying);
-      syncWebViewMediaSession(isPlaying, true);
+      const changed = _origSyncPlaybackUI(isPlaying);
       updateWakeLockForPlayback(isPlaying);
+      if (changed !== false && !window._ymsApplyingNativeSnapshot) {
+        syncWebViewMediaSession(isPlaying, true);
+      }
+      return changed;
     };
     window.syncPlaybackUI.__ymsWebViewHooked = true;
   }

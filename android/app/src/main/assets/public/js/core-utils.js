@@ -545,11 +545,51 @@
     if (root.pendingYtAutoSkipTimer) { clearTimeout(root.pendingYtAutoSkipTimer); root.pendingYtAutoSkipTimer = null; }
   };
 
+  root.getSongPrimaryKey = function (song) {
+    if (!song || typeof song !== 'object') return '';
+    return String(song.key || song.fileName || song.uri || '');
+  };
+
+  root.findLocalSongIndexByIdentity = function (songsList, criteria) {
+    if (!Array.isArray(songsList) || !songsList.length || !criteria) return -1;
+    var c = (typeof criteria === 'string') ? { key: criteria, fileName: criteria } : criteria;
+    var key = c.key ? String(c.key) : '';
+    var uri = c.uri ? String(c.uri) : '';
+    var fileName = c.fileName ? String(c.fileName) : '';
+    var allowMissing = !!c.allowMissing;
+    var i, s;
+
+    if (key) {
+      for (i = 0; i < songsList.length; i++) {
+        s = songsList[i];
+        if (!s || (!allowMissing && s.missing)) continue;
+        if (s.key && s.key === key) return i;
+      }
+    }
+    if (uri) {
+      for (i = 0; i < songsList.length; i++) {
+        s = songsList[i];
+        if (!s || (!allowMissing && s.missing)) continue;
+        if (s.uri && s.uri === uri) return i;
+      }
+    }
+    var targetFile = fileName || key;
+    if (targetFile) {
+      for (i = 0; i < songsList.length; i++) {
+        s = songsList[i];
+        if (!s || (!allowMissing && s.missing)) continue;
+        if (s.fileName && s.fileName === targetFile) return i;
+      }
+    }
+    return -1;
+  };
+
   root.bumpPlaybackToken = function () {
     root.cancelPendingAutoSkipTimers();
     root.abortInFlightLyricsRequests();
     root.lrcData = [];
     root.ymsLyricsLoadState = 'loading';
+    root.ymsLyricsTrackKey = '';
     var nextTok = ++root.playbackToken;
     root.ymsLyricsOwnerToken = nextTok;
     if (typeof root.YMSFloatingPiP !== 'undefined' && typeof root.YMSFloatingPiP.onTrackSwitched === 'function') {
@@ -558,13 +598,76 @@
     return nextTok;
   };
 
+  root._ymsActiveCoverState = { trackKey: '', src: '', quality: 0 };
+
+  root.resetActivePlayerCoverState = function () {
+    root._ymsActiveCoverState = { trackKey: '', src: '', quality: 0 };
+  };
+
+  root.applyActivePlayerCover = function (coverSrc, trackKey, opts) {
+    var options = (opts && typeof opts === 'object') ? opts : {};
+    var resolvedSrc = coverSrc ? String(coverSrc) : defaultSvgCover;
+    var resolvedKey = trackKey ? String(trackKey) : '';
+    var isDef = (typeof root.isDefaultCover === 'function') ? !!root.isDefaultCover(resolvedSrc) : (resolvedSrc === defaultSvgCover);
+    var quality = typeof options.quality === 'number'
+      ? options.quality
+      : (isDef ? 0 : ((resolvedSrc.indexOf('data:image/') === 0 || resolvedSrc.indexOf('blob:') === 0) ? 2 : 1));
+    var state = root._ymsActiveCoverState || (root._ymsActiveCoverState = { trackKey: '', src: '', quality: 0 });
+    var sameTrack = !!(resolvedKey && state.trackKey && state.trackKey === resolvedKey);
+
+    if (!options.force && sameTrack) {
+      if (quality === 0 && state.quality > 0) return false;
+      if (quality < state.quality && !options.allowDowngrade) return false;
+      if (state.src === resolvedSrc) return false;
+    }
+
+    var artChanged = (state.src !== resolvedSrc) || (state.trackKey !== resolvedKey);
+    state.trackKey = resolvedKey;
+    state.src = resolvedSrc;
+    state.quality = quality;
+
+    var mainArt = root.artImg || (typeof document !== 'undefined' ? document.getElementById('art-img') : null);
+    var miniArtEl = root.miniArt || (typeof document !== 'undefined' ? document.getElementById('mini-art') : null);
+    var lrcArtEl = root.lrcHeaderArt || (typeof document !== 'undefined' ? document.getElementById('lrc-header-art') : null);
+
+    if (mainArt && mainArt._ymsLastSrc !== resolvedSrc) {
+      mainArt._ymsLastSrc = resolvedSrc;
+      mainArt.src = resolvedSrc;
+    }
+    if (typeof root.setBackdropCover === 'function') {
+      root.setBackdropCover(resolvedSrc);
+    } else if (root.bgBlur && root.bgBlur._ymsLastSrc !== resolvedSrc) {
+      root.bgBlur._ymsLastSrc = resolvedSrc;
+      root.bgBlur.src = resolvedSrc;
+    }
+    if (miniArtEl && miniArtEl._ymsLastSrc !== resolvedSrc) {
+      miniArtEl._ymsLastSrc = resolvedSrc;
+      miniArtEl.src = resolvedSrc;
+    }
+    if (options.updateLyricsHeader !== false && lrcArtEl && lrcArtEl._ymsLastSrc !== resolvedSrc) {
+      lrcArtEl._ymsLastSrc = resolvedSrc;
+      lrcArtEl.src = resolvedSrc;
+    }
+    if (options.applyTheme !== false && artChanged && mainArt && typeof root.applyDynamicTheme === 'function') {
+      root.applyDynamicTheme(mainArt, typeof options.token === 'number' ? options.token : root.playbackToken);
+    }
+    return artChanged;
+  };
+
   root.updateLyricsHeaderInfo = function (titleText, artistText, coverSrc) {
     var tEl = document.getElementById('lrc-header-title');
     var aEl = document.getElementById('lrc-header-artist');
     var imgEl = document.getElementById('lrc-header-art');
-    if (tEl && titleText !== undefined) tEl.innerText = titleText;
-    if (aEl && artistText !== undefined) aEl.innerText = artistText;
-    if (imgEl && coverSrc) imgEl.src = coverSrc;
+    if (tEl && titleText !== undefined && tEl.textContent !== String(titleText)) {
+      tEl.innerText = titleText;
+    }
+    if (aEl && artistText !== undefined && aEl.textContent !== String(artistText)) {
+      aEl.innerText = artistText;
+    }
+    if (imgEl && coverSrc && imgEl._ymsLastSrc !== String(coverSrc)) {
+      imgEl._ymsLastSrc = String(coverSrc);
+      imgEl.src = coverSrc;
+    }
   };
 
   root.setSegmentedActive = function (containerId, val) {
@@ -1231,11 +1334,27 @@
     var bgEl = root.bgBlur || document.getElementById('bg-blur');
     if (!bgEl) return;
     var rawSrc = coverSrc ? String(coverSrc) : '';
+
+    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+    var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
+    var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
+    var cacheKey = rawSrc ? (compactBackdropSrcKey(rawSrc) + '|' + blurPx) : '';
+
+    if (rawSrc &&
+        root._lastRawBackdropCover === rawSrc &&
+        bgEl._ymsRawCover === rawSrc &&
+        root._lastBackdropBakeKey === cacheKey &&
+        (bgEl.classList.contains('is-preblurred') || blurPx <= 0 || bgEl._ymsLoadingBakeKey === cacheKey || bgEl.classList.contains('blur-fallback-lite') || (typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-amoled')))) {
+      syncBackgroundPreviewImages(rawSrc);
+      return;
+    }
+
     root._lastRawBackdropCover = rawSrc;
     syncBackgroundPreviewImages(rawSrc);
 
     if (!rawSrc) {
       bgEl._ymsRawCover = '';
+      bgEl._ymsLoadingBakeKey = '';
       root._lastBackdropBakeKey = '';
       bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
       bgEl.removeAttribute('src');
@@ -1244,27 +1363,25 @@
 
     if (typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-amoled')) {
       bgEl._ymsRawCover = rawSrc;
-      root._lastBackdropBakeKey = '';
+      bgEl._ymsLoadingBakeKey = '';
+      root._lastBackdropBakeKey = cacheKey;
       return;
     }
 
-    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
-    var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
-    var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
-
     if (blurPx <= 0) {
       bgEl._ymsRawCover = rawSrc;
-      root._lastBackdropBakeKey = '';
+      bgEl._ymsLoadingBakeKey = '';
+      root._lastBackdropBakeKey = cacheKey;
       bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
       if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
       return;
     }
 
-    var cacheKey = compactBackdropSrcKey(rawSrc) + '|' + blurPx;
     root._lastBackdropBakeKey = cacheKey;
     if (_backdropBakeCache.has(cacheKey)) {
       var cachedUrl = _backdropBakeCache.get(cacheKey);
       bgEl._ymsRawCover = rawSrc;
+      bgEl._ymsLoadingBakeKey = '';
       bgEl.classList.remove('blur-fallback-lite');
       bgEl.classList.add('is-preblurred');
       if (bgEl.src !== cachedUrl) bgEl.src = cachedUrl;
@@ -1273,6 +1390,7 @@
 
     var sameCoverPreblurred = bgEl._ymsRawCover === rawSrc && bgEl.classList.contains('is-preblurred') && !!bgEl.src;
     bgEl._ymsRawCover = rawSrc;
+    bgEl._ymsLoadingBakeKey = cacheKey;
     if (!sameCoverPreblurred) {
       bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
       if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
@@ -1285,6 +1403,7 @@
     loader.onerror = function () {
       loader.onload = null;
       loader.onerror = null;
+      bgEl._ymsLoadingBakeKey = '';
       if (root._lastRawBackdropCover !== rawSrc || root._lastBackdropBakeKey !== cacheKey) return;
       var activeBg = root.bgBlur || document.getElementById('bg-blur');
       if (activeBg && !activeBg.classList.contains('is-preblurred')) {
@@ -1294,6 +1413,7 @@
     loader.onload = function () {
       loader.onload = null;
       loader.onerror = null;
+      bgEl._ymsLoadingBakeKey = '';
       if (root._lastRawBackdropCover !== rawSrc || root._lastBackdropBakeKey !== cacheKey) return;
       try {
         if (!_backdropDownCanvas) {

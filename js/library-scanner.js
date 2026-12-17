@@ -651,15 +651,23 @@ async function finalizeNativeIngestSession(state, silent = false) {
         }
         window.activeHqCoverBlobUrl = coverSrc;
       }
-      const playerArtImg = document.getElementById('art-img');
-      const bgBlur = document.getElementById('player-bg-blur');
-      const miniArt = document.getElementById('mini-art');
-      const lrcHeaderArt = document.getElementById('lrc-header-art');
-      if (playerArtImg) playerArtImg.src = coverSrc;
-      if (bgBlur) bgBlur.src = coverSrc;
-      if (miniArt) miniArt.src = coverSrc;
-      if (lrcHeaderArt) lrcHeaderArt.src = coverSrc;
-      if (typeof applyDynamicTheme === 'function' && playerArtImg) applyDynamicTheme(playerArtImg);
+      const pKey = typeof getSongPrimaryKey === 'function' ? getSongPrimaryKey(playingSong) : (playingSong.key || playingSong.fileName || playingSong.uri);
+      if (typeof applyActivePlayerCover === 'function') {
+        applyActivePlayerCover(coverSrc, pKey, { quality: isHq ? 2 : 1, applyTheme: true });
+      } else {
+        const playerArtImg = document.getElementById('art-img');
+        const miniArt = document.getElementById('mini-art');
+        const lrcHeaderArt = document.getElementById('lrc-header-art');
+        if (playerArtImg && playerArtImg.src !== coverSrc) playerArtImg.src = coverSrc;
+        if (typeof setBackdropCover === 'function') setBackdropCover(coverSrc);
+        else {
+          const bgBlurEl = document.getElementById('bg-blur');
+          if (bgBlurEl && bgBlurEl.src !== coverSrc) bgBlurEl.src = coverSrc;
+        }
+        if (miniArt && miniArt.src !== coverSrc) miniArt.src = coverSrc;
+        if (lrcHeaderArt && lrcHeaderArt.src !== coverSrc) lrcHeaderArt.src = coverSrc;
+        if (typeof applyDynamicTheme === 'function' && playerArtImg) applyDynamicTheme(playerArtImg);
+      }
       if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
     };
     if (typeof ensureSongCoverLoaded === 'function') {
@@ -1038,13 +1046,14 @@ async function scheduleNativeMetadataBatchHydration() {
           const hvTitleEl = document.getElementById('hv-title');
           const hvArtistEl = document.getElementById('hv-artist');
           const curvedLabelEl = document.getElementById('vinyl-curved-label');
-          if (artistEl) artistEl.innerText = artistAlbum;
-          if (miniArtistEl) miniArtistEl.innerText = curSong.artist;
-          if (hvTitleEl) hvTitleEl.innerText = curSong.title;
-          if (hvArtistEl) hvArtistEl.innerText = curSong.artist;
+          if (artistEl && artistEl.innerText !== artistAlbum) artistEl.innerText = artistAlbum;
+          if (miniArtistEl && miniArtistEl.innerText !== curSong.artist) miniArtistEl.innerText = curSong.artist;
+          if (hvTitleEl && hvTitleEl.innerText !== curSong.title) hvTitleEl.innerText = curSong.title;
+          if (hvArtistEl && hvArtistEl.innerText !== curSong.artist) hvArtistEl.innerText = curSong.artist;
           if (curvedLabelEl) {
             const phrase = `${String(curSong.artist || '').toUpperCase()} • ${String(curSong.title || '').toUpperCase()} • `;
-            curvedLabelEl.textContent = (phrase.repeat(5)).slice(0, 88);
+            const nextLabel = (phrase.repeat(5)).slice(0, 88);
+            if (curvedLabelEl.textContent !== nextLabel) curvedLabelEl.textContent = nextLabel;
           }
           if (typeof updateLyricsHeaderInfo === 'function') updateLyricsHeaderInfo(curSong.title, artistAlbum);
         }
