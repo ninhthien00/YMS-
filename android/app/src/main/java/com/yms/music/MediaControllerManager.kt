@@ -4,9 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.getcapacitor.JSObject
@@ -18,6 +20,7 @@ import com.google.common.util.concurrent.ListenableFuture
  * Routes transport commands through the official MediaController -> MediaSession pipeline
  * and observes playback/metadata state updates without owning any audio player.
  */
+@OptIn(UnstableApi::class)
 object MediaControllerManager {
 
     private const val TAG = "YMSMediaControllerMgr"

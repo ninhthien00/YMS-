@@ -237,7 +237,6 @@ class YMSMediaService : MediaSessionService() {
             val defaultProvider = DefaultMediaNotificationProvider.Builder(this)
                 .setNotificationId(NOTIFICATION_ID)
                 .setChannelId(CHANNEL_ID)
-                .setChannelName(R.string.yms_media_channel_name)
                 .build()
                 .apply {
                     setSmallIcon(R.drawable.ic_yms_media_notif)

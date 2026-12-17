@@ -1198,7 +1198,7 @@ object NativeLocalAudioEngine {
         val existingBytes = currentItem.mediaMetadata.artworkData
         if (existingBytes == null || existingBytes.isEmpty()) return
         val nextMeta = currentItem.mediaMetadata.buildUpon()
-            .setArtworkData(null, MediaMetadata.PICTURE_TYPE_NONE)
+            .setArtworkData(null, null)
             .build()
         val updated = currentItem.buildUpon()
             .setMediaMetadata(nextMeta)
@@ -1233,7 +1233,7 @@ object NativeLocalAudioEngine {
     private fun applyEqualizerSettingsSafe() {
         val eq = androidEqualizer ?: return
         try {
-            eq.enabled = nativeEqEnabled
+            eq.setEnabled(nativeEqEnabled)
             val numBands = eq.numberOfBands.toInt().coerceAtLeast(0)
             if (numBands == 0) return
             val range = eq.bandLevelRange
