@@ -1181,19 +1181,27 @@ var YouTubeEngine = (() => {
           try { event.target.seekTo(targetPos, true); } catch (e) {}
         }
       }
-      syncPlaybackUI(true);
-      startProgressPolling();
-      if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(500);
+      let discoveredDuration = false;
       try {
         const realDur = Number(event.target.getDuration() || 0);
         if (realDur > 0 && currentTrack) {
+          if (Math.abs((currentTrack.duration || 0) - realDur) > 0.5) {
+            discoveredDuration = true;
+          }
           currentTrack.duration = realDur;
           upsertVideoMeta(currentTrack);
           saveVideoMetaCache();
           lastYtSecDur = Math.floor(realDur);
-          document.getElementById('time-dur').innerText = fmtTime(realDur);
+          const durEl = document.getElementById('time-dur');
+          if (durEl) durEl.innerText = fmtTime(realDur);
         }
       } catch (e) {}
+      syncPlaybackUI(true);
+      if (discoveredDuration && typeof syncWebViewMediaSession === 'function') {
+        syncWebViewMediaSession(true, true);
+      }
+      startProgressPolling();
+      if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(500);
     } else if (event.data === YTS.PAUSED) {
       clearAutoplayStallTimer();
       state = 'PAUSED';
@@ -1204,6 +1212,9 @@ var YouTubeEngine = (() => {
       state = 'BUFFERING';
       if (!audio.paused) audio.pause();
       statusBadge.innerText = 'Đang tải...';
+      if (typeof syncWebViewMediaSession === 'function') {
+        syncWebViewMediaSession(false, false);
+      }
     } else if (event.data === YTS.CUED) {
       state = 'PAUSED';
       if (cuedAutoPlayAttemptToken !== ytLoadToken) {
@@ -1412,6 +1423,9 @@ var YouTubeEngine = (() => {
         player.seekTo(target, true);
         const dur = getDuration();
         if (dur > 0) updateWaveformProgress(target / dur);
+        if (typeof syncWebViewMediaSession === 'function') {
+          syncWebViewMediaSession(isPlaying(), true);
+        }
       } catch (e) {}
     } else if (currentTrack) {
       pendingRestoreSeek = { source: 'youtube', trackKey: currentTrack.videoId, position: target };
@@ -1438,8 +1452,22 @@ var YouTubeEngine = (() => {
     return currentTrack ? (currentTrack.duration || 0) : 0;
   }
 
+  function getPlaybackRate() {
+    if (player && playerReady && typeof player.getPlaybackRate === 'function') {
+      try {
+        const r = Number(player.getPlaybackRate());
+        if (Number.isFinite(r) && r > 0) return Math.min(3.0, Math.max(0.25, r));
+      } catch (e) {}
+    }
+    return 1.0;
+  }
+
   function isPlaying() {
     return state === 'PLAYING';
+  }
+
+  function isBuffering() {
+    return state === 'BUFFERING';
   }
 
   function getCurrentTrack() {
@@ -1510,7 +1538,9 @@ var YouTubeEngine = (() => {
     seekTo,
     getCurrentTime,
     getDuration,
+    getPlaybackRate,
     isPlaying,
+    isBuffering,
     getCurrentTrack,
     restorePausedTrack,
     getResults,

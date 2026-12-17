@@ -24,6 +24,7 @@
       --backdrop-blur: 56px;
       --backdrop-scale: 1.24;
       --art-glow-blur: 20px;
+      --poweramp-glow-blur: 34px;
       --glass-ui-blur: 16px;
       --player-cover-scale: 1;
       --waveform-height-scale: 1;
@@ -531,6 +532,73 @@
     @keyframes ambientBreathe {
       0% { transform: scale(0.96); opacity: 0.62; }
       100% { transform: scale(1.04); opacity: 0.92; }
+    }
+
+    /* Poweramp-only behind-cover Ambient Glow: wider diffused Gaussian halo with smooth falloff */
+    body.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      width: 146%;
+      height: 146%;
+      border-radius: 50%;
+      background:
+        radial-gradient(
+          circle closest-side at 50% 49%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.40 * var(--vinyl-glow-intensity, 1))) 0%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.31 * var(--vinyl-glow-intensity, 1))) 46%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.19 * var(--vinyl-glow-intensity, 1))) 62%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.105 * var(--vinyl-glow-intensity, 1))) 74%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.045 * var(--vinyl-glow-intensity, 1))) 85%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), 0.014) 93%,
+          transparent 100%
+        ),
+        radial-gradient(
+          circle closest-side at 54% 55%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), calc(0.18 * var(--vinyl-glow-intensity, 1))) 0%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), calc(0.095 * var(--vinyl-glow-intensity, 1))) 56%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), calc(0.032 * var(--vinyl-glow-intensity, 1))) 78%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), 0.008) 91%,
+          transparent 100%
+        );
+      opacity: 0.36;
+      filter: blur(var(--poweramp-glow-blur, 34px));
+      transform: translate3d(0, 0, 0) scale(0.97);
+      transition: opacity 0.48s ease, transform 0.56s var(--ease-out-expo);
+      contain: layout style;
+    }
+    body.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.66;
+      animation: powerampAmbientBreathe 4.8s infinite alternate ease-in-out;
+    }
+    body.on-player-tab.player-mode-poweramp:not(.yms-reduced-motion):not(.yms-battery-saver):not(.perf-tier-low):not(.perf-tier-medium):not(.is-android-webview) #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      will-change: transform, opacity;
+    }
+    body.theme-amoled.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      opacity: 0.30;
+    }
+    body.theme-amoled.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.56;
+      animation-name: powerampAmbientBreatheSubtle;
+    }
+    body.theme-light.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      opacity: 0.28;
+    }
+    body.theme-light.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.48;
+      animation-name: powerampAmbientBreatheSubtle;
+    }
+    body.player-mode-poweramp.is-android-webview #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      filter: none;
+      opacity: 0.34;
+    }
+    body.player-mode-poweramp.is-android-webview #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.56;
+    }
+    @keyframes powerampAmbientBreathe {
+      0% { transform: translate3d(0, 0, 0) scale(0.975); opacity: 0.56; }
+      100% { transform: translate3d(0, 0, 0) scale(1.025); opacity: 0.70; }
+    }
+    @keyframes powerampAmbientBreatheSubtle {
+      0% { transform: translate3d(0, 0, 0) scale(0.975); opacity: 0.44; }
+      100% { transform: translate3d(0, 0, 0) scale(1.02); opacity: 0.58; }
     }
     .is-vinyl .art-glow {
       border-radius: 50%;
@@ -6259,6 +6327,10 @@
       filter: none !important;
       opacity: 0.2 !important;
     }
+    body.perf-tier-medium.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      opacity: 0.34 !important;
+      transform: translate3d(0, 0, 0) scale(1) !important;
+    }
     body.perf-tier-medium .is-vinyl .art-glow,
     body.perf-tier-medium .is-vinyl .art-glow.playing {
       opacity: 0.48 !important;
@@ -6268,6 +6340,9 @@
     body.perf-tier-medium .art-glow.playing {
       animation: none !important;
       opacity: 0.24 !important;
+    }
+    body.perf-tier-medium.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.44 !important;
     }
     body.perf-tier-medium #tonearm-pivot-base,
     body.perf-tier-medium #tonearm-moving-assembly g[filter] {

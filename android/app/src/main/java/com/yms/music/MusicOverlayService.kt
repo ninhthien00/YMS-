@@ -51,12 +51,13 @@ class MusicOverlayService : Service() {
                 )
             }
             val lc = PlaybackStateStore.getLifecycleSnapshot()
-            if (!lc.webViewAlive) {
+            val hasNativeLocal = NativeLocalAudioEngine.hasLoadedQueue()
+            if (!lc.webViewAlive && !hasNativeLocal) {
                 OverlayManager.removeWindow(appCtx)
                 return OverlayManager.OverlayOpResult(
                     success = false,
                     code = "WEBVIEW_NOT_ALIVE",
-                    message = "WebView playback host is not active; floating overlay was not started.",
+                    message = "Playback host is not active; floating overlay was not started.",
                     active = false
                 )
             }

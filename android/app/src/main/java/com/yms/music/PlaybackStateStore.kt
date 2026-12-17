@@ -75,12 +75,14 @@ object PlaybackStateStore {
 
     data class UnifiedPlaybackState(
         val trackId: String = "",
+        val trackUri: String = "",
         val title: String = "YMS Music",
         val artist: String = "YMS",
         val album: String = "YMS Music",
         val artworkUrl: String = "",
         val source: String = "local",
         val isPlaying: Boolean = false,
+        val playbackState: String = "idle", // "idle" | "buffering" | "playing" | "paused"
         val positionMs: Long = 0L,
         val durationMs: Long = 0L,
         val hasTrack: Boolean = false,
@@ -88,7 +90,15 @@ object PlaybackStateStore {
         val lyricCurrent: String = "",
         val lyricNext: String = "",
         val playbackRate: Float = 1.0f,
+        val shuffleEnabled: Boolean = false,
+        val repeatMode: Int = 0,
+        val queueIndex: Int = -1,
+        val queueSize: Int = 0,
+        val playlistId: String = "",
+        val queueTitle: String = "",
+        val nativeEngineActive: Boolean = false,
         val stateVersion: Long = 0L,
+        val commandSeq: Long = 0L,
         val lastAction: String = "",
         val updatedAt: Long = System.currentTimeMillis(),
         val updatedElapsedMs: Long = SystemClock.elapsedRealtime()
@@ -98,7 +108,7 @@ object PlaybackStateStore {
 
         fun computeCurrentPositionMs(): Long {
             val base = positionMs.coerceAtLeast(0L)
-            val computed = if (isPlaying && playbackRate > 0f) {
+            val computed = if (isPlaying && playbackState != "buffering" && playbackRate > 0f) {
                 val delta = ((SystemClock.elapsedRealtime() - updatedElapsedMs).coerceAtLeast(0L) * playbackRate).toLong()
                 base + delta
             } else {
@@ -109,8 +119,15 @@ object PlaybackStateStore {
 
         fun toJSObject(): JSObject {
             val curPosMs = computeCurrentPositionMs()
+            val resolvedPlaybackState = when {
+                !hasTrack -> "idle"
+                playbackState == "buffering" && !isPlaying -> "buffering"
+                isPlaying -> "playing"
+                else -> "paused"
+            }
             return JSObject().apply {
                 put("trackId", trackId)
+                put("trackUri", trackUri)
                 put("title", title)
                 put("artist", artist)
                 put("album", album)
@@ -118,7 +135,7 @@ object PlaybackStateStore {
                 put("coverUrl", artworkUrl)
                 put("source", source)
                 put("isPlaying", isPlaying)
-                put("playbackState", if (!hasTrack) "idle" else if (isPlaying) "playing" else "paused")
+                put("playbackState", resolvedPlaybackState)
                 put("positionMs", curPosMs)
                 put("position", curPosMs / 1000.0)
                 put("durationMs", durationMs)
@@ -128,7 +145,15 @@ object PlaybackStateStore {
                 put("lyricCurrent", lyricCurrent)
                 put("lyricNext", lyricNext)
                 put("playbackRate", playbackRate.toDouble())
+                put("shuffleEnabled", shuffleEnabled)
+                put("repeatMode", repeatMode)
+                put("queueIndex", queueIndex)
+                put("queueSize", queueSize)
+                put("playlistId", playlistId)
+                put("queueTitle", queueTitle)
+                put("nativeEngineActive", nativeEngineActive)
                 put("stateVersion", stateVersion)
+                put("commandSeq", commandSeq)
                 put("lastAction", lastAction)
                 put("updatedAt", updatedAt)
             }
@@ -182,8 +207,13 @@ object PlaybackStateStore {
                 val rawSource = (trackObj?.getString("source") ?: data.getString("source")) ?: base.source
                 val source = if (rawSource.lowercase() == "youtube") "youtube" else "local"
 
+                val rawPlaybackState = data.optString("playbackState", "").lowercase().trim()
                 val isPlaying = if (data.has("isPlaying")) {
                     data.optBoolean("isPlaying", base.isPlaying)
+                } else if (rawPlaybackState == "playing") {
+                    true
+                } else if (rawPlaybackState in setOf("paused", "idle", "buffering")) {
+                    false
                 } else {
                     base.isPlaying
                 }
@@ -251,23 +281,105 @@ object PlaybackStateStore {
                 val nextVer = maxOf(base.stateVersion + 1L, incomingVer)
 
                 val lastAction = data.optString("lastAction", "").ifBlank { base.lastAction }
+                val trackUri = (trackObj?.optString("uri", "") ?: data.optString("trackUri", ""))
+                    .takeIf { it.isNotBlank() } ?: base.trackUri
+                val shuffleEnabled = if (data.has("shuffleEnabled")) {
+                    data.optBoolean("shuffleEnabled", base.shuffleEnabled)
+                } else {
+                    base.shuffleEnabled
+                }
+                val repeatMode = if (data.has("repeatMode")) {
+                    data.optInt("repeatMode", base.repeatMode).coerceIn(0, 2)
+                } else {
+                    base.repeatMode
+                }
+                val queueIndex = if (data.has("queueIndex")) {
+                    data.optInt("queueIndex", base.queueIndex)
+                } else {
+                    base.queueIndex
+                }
+                val queueSize = if (data.has("queueSize")) {
+                    data.optInt("queueSize", base.queueSize).coerceAtLeast(0)
+                } else {
+                    base.queueSize
+                }
+                val playlistId = if (data.has("playlistId")) {
+                    data.optString("playlistId", "").trim()
+                } else {
+                    base.playlistId
+                }
+                val queueTitle = if (data.has("queueTitle")) {
+                    data.optString("queueTitle", "").trim()
+                } else {
+                    base.queueTitle
+                }
+                val incomingNativeFlag = if (source == "youtube") {
+                    false
+                } else if (data.has("nativeEngineActive")) {
+                    data.optBoolean("nativeEngineActive", base.nativeEngineActive)
+                } else {
+                    base.nativeEngineActive
+                }
+
+                // When native ExoPlayer owns local playback, let native state stay authoritative
+                // for playback status/position/duration while allowing JS to update lyrics & artwork
+                // only when JS is reporting for the same track (not a stale pre-transition track).
+                val nativeLocalAuthoritative = source == "local" &&
+                    NativeLocalAudioEngine.hasLoadedQueue() &&
+                    (base.nativeEngineActive || incomingNativeFlag)
+                val jsMatchesNativeTrack = !nativeLocalAuthoritative ||
+                    rawTrackId == null ||
+                    base.trackId.isBlank() ||
+                    rawTrackId == base.trackId
+                val finalTrackId = if (nativeLocalAuthoritative) base.trackId.ifBlank { trackId } else if (hasTrack) trackId else ""
+                val finalTitle = if (nativeLocalAuthoritative && (!jsMatchesNativeTrack || base.title.isNotBlank())) base.title.ifBlank { title } else title
+                val finalArtist = if (nativeLocalAuthoritative && (!jsMatchesNativeTrack || base.artist.isNotBlank())) base.artist.ifBlank { artist } else artist
+                val finalAlbum = if (nativeLocalAuthoritative && (!jsMatchesNativeTrack || base.album.isNotBlank())) base.album.ifBlank { album } else album
+                val finalArtwork = if (!jsMatchesNativeTrack) base.artworkUrl else artworkUrl
+                val finalLyricStatus = if (!jsMatchesNativeTrack) base.lyricStatus else lyricStatus
+                val finalLyricCurrent = if (!jsMatchesNativeTrack) base.lyricCurrent else lyricCurrent
+                val finalLyricNext = if (!jsMatchesNativeTrack) base.lyricNext else lyricNext
+                val finalIsPlaying = if (nativeLocalAuthoritative) NativeLocalAudioEngine.isPlaying() else (hasTrack && isPlaying)
+                val finalDurMs = if (nativeLocalAuthoritative && base.durationMs > 0L) base.durationMs else durMs
+                val finalPosMs = if (nativeLocalAuthoritative) {
+                    base.computeCurrentPositionMs()
+                } else {
+                    if (durMs > 0L) posMs.coerceAtMost(durMs) else posMs
+                }
+                val finalPlaybackState = when {
+                    !(hasTrack || nativeLocalAuthoritative) -> "idle"
+                    nativeLocalAuthoritative -> if (finalIsPlaying) "playing" else "paused"
+                    rawPlaybackState == "buffering" && !finalIsPlaying -> "buffering"
+                    finalIsPlaying -> "playing"
+                    else -> "paused"
+                }
 
                 return base.copy(
-                    trackId = if (hasTrack) trackId else "",
-                    title = title,
-                    artist = artist,
-                    album = album,
-                    artworkUrl = artworkUrl,
+                    trackId = finalTrackId,
+                    trackUri = if (nativeLocalAuthoritative) base.trackUri.ifBlank { trackUri } else trackUri,
+                    title = finalTitle,
+                    artist = finalArtist,
+                    album = finalAlbum,
+                    artworkUrl = finalArtwork,
                     source = source,
-                    isPlaying = hasTrack && isPlaying,
-                    positionMs = if (durMs > 0L) posMs.coerceAtMost(durMs) else posMs,
-                    durationMs = durMs,
-                    hasTrack = hasTrack,
-                    lyricStatus = lyricStatus,
-                    lyricCurrent = lyricCurrent,
-                    lyricNext = lyricNext,
-                    playbackRate = rate,
+                    isPlaying = finalIsPlaying,
+                    playbackState = finalPlaybackState,
+                    positionMs = finalPosMs,
+                    durationMs = finalDurMs,
+                    hasTrack = hasTrack || nativeLocalAuthoritative,
+                    lyricStatus = finalLyricStatus,
+                    lyricCurrent = finalLyricCurrent,
+                    lyricNext = finalLyricNext,
+                    playbackRate = if (nativeLocalAuthoritative) base.playbackRate else rate,
+                    shuffleEnabled = if (nativeLocalAuthoritative) base.shuffleEnabled else shuffleEnabled,
+                    repeatMode = if (nativeLocalAuthoritative) base.repeatMode else repeatMode,
+                    queueIndex = if (nativeLocalAuthoritative) base.queueIndex else queueIndex,
+                    queueSize = if (nativeLocalAuthoritative) base.queueSize else queueSize,
+                    playlistId = playlistId.ifBlank { base.playlistId },
+                    queueTitle = queueTitle.ifBlank { base.queueTitle },
+                    nativeEngineActive = if (nativeLocalAuthoritative) true else incomingNativeFlag,
                     stateVersion = nextVer,
+                    commandSeq = maxOf(base.commandSeq, data.optLong("ackCommandSeq", 0L)),
                     lastAction = lastAction,
                     updatedAt = System.currentTimeMillis(),
                     updatedElapsedMs = SystemClock.elapsedRealtime()
@@ -275,6 +387,12 @@ object PlaybackStateStore {
             }
         }
     }
+
+    data class SyncUpdateResult(
+        val state: UnifiedPlaybackState,
+        val accepted: Boolean,
+        val rejectedReason: String = ""
+    )
 
     data class PendingMediaCommand(
         val seq: Long,
@@ -325,6 +443,8 @@ object PlaybackStateStore {
     private val pendingCommands = mutableListOf<PendingMediaCommand>()
     private var nextCommandSeq = 1L
 
+    private const val COMMAND_SETTLE_WINDOW_MS = 2500L
+
     @Volatile
     private var currentState: UnifiedPlaybackState = UnifiedPlaybackState()
 
@@ -341,7 +461,22 @@ object PlaybackStateStore {
     private var lastPersistedMetaSig: String = ""
 
     @Volatile
+    private var lastPersistedPosMs: Long = -1L
+
+    @Volatile
     private var lastPersistedElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastAcceptedWvSessionId: String = ""
+
+    @Volatile
+    private var lastAcceptedJsSyncSeq: Long = 0L
+
+    @Volatile
+    private var latestDispatchedCommandSeq: Long = 0L
+
+    @Volatile
+    private var lastCommandDispatchedElapsedMs: Long = 0L
 
     fun addObserver(observer: StateObserver) {
         observers.add(observer)
@@ -423,17 +558,90 @@ object PlaybackStateStore {
         data: JSObject?,
         reason: String = "web_authoritative_sync"
     ): UnifiedPlaybackState {
+        return updateFromJSObjectWithStatus(context, data, reason).state
+    }
+
+    fun updateFromJSObjectWithStatus(
+        context: Context,
+        data: JSObject?,
+        reason: String = "web_authoritative_sync"
+    ): SyncUpdateResult {
         val appCtx = context.applicationContext
-        val next = synchronized(lock) {
+        if (data == null) {
+            return SyncUpdateResult(getState(appCtx), accepted = false, rejectedReason = "null_payload")
+        }
+
+        val outcome = synchronized(lock) {
             hydratedFromPrefs = true
             val base = currentState
+            val trackObj = data.getJSObject("track")
+            val incomingHasTrack = if (data.has("hasTrack")) {
+                data.optBoolean("hasTrack", true)
+            } else {
+                trackObj != null || data.optString("trackId", "").isNotBlank() || data.optString("key", "").isNotBlank()
+            }
+            val incomingTrackId = trackObj?.optString("key", "")?.takeIf { it.isNotBlank() }
+                ?: trackObj?.optString("id", "")?.takeIf { it.isNotBlank() }
+                ?: data.optString("trackId", "").takeIf { it.isNotBlank() }
+                ?: data.optString("key", "").takeIf { it.isNotBlank() }
+                ?: ""
+
+            val nativeLocalRunning = base.source == "local" &&
+                NativeLocalAudioEngine.hasLoadedQueue() &&
+                (base.nativeEngineActive || base.hasTrack)
+
+            // Guard 1: Never allow an empty WebView bootstrap/init payload to overwrite active ExoPlayer state.
+            val isLifecycleSync = reason in setOf(
+                "init", "startup", "legacy_media_sync", "webview_resume", "js_unified_sync",
+                "activity_resumed", "activity_pageshow", "native_onAppResumed", "native_resume_sync"
+            )
+            if (nativeLocalRunning && (!incomingHasTrack || incomingTrackId.isBlank()) && isLifecycleSync) {
+                return@synchronized SyncUpdateResult(base, accepted = false, rejectedReason = "native_local_authoritative_protected")
+            }
+
+            // Guard 2: Reject out-of-order JS sync sequence numbers from the same WebView session.
+            val incomingWvSession = data.optString("wvSessionId", "").trim()
+            val incomingJsSeq = if (data.has("jsSyncSeq")) data.optLong("jsSyncSeq", 0L) else 0L
+            val incomingAckCmdSeq = if (data.has("ackCommandSeq")) data.optLong("ackCommandSeq", 0L) else 0L
+            if (incomingWvSession.isNotBlank() &&
+                incomingWvSession == lastAcceptedWvSessionId &&
+                incomingJsSeq > 0L &&
+                incomingJsSeq < lastAcceptedJsSyncSeq
+            ) {
+                return@synchronized SyncUpdateResult(base, accepted = false, rejectedReason = "stale_js_sync_seq")
+            }
+
+            // Guard 3: Native command settle barrier prevents delayed background ticks from overriding recent Seek/Play/Pause.
+            val isLowPriorityTick = reason in setOf("playback_tick", "tick", "js_tick", "position_sync", "update_media_state")
+            if (isLowPriorityTick &&
+                latestDispatchedCommandSeq > 0L &&
+                incomingAckCmdSeq < latestDispatchedCommandSeq &&
+                (SystemClock.elapsedRealtime() - lastCommandDispatchedElapsedMs) < COMMAND_SETTLE_WINDOW_MS
+            ) {
+                return@synchronized SyncUpdateResult(base, accepted = false, rejectedReason = "stale_tick_before_command_ack")
+            }
+
+            if (incomingWvSession.isNotBlank()) {
+                if (incomingWvSession != lastAcceptedWvSessionId) {
+                    lastAcceptedWvSessionId = incomingWvSession
+                    lastAcceptedJsSyncSeq = incomingJsSeq.coerceAtLeast(0L)
+                } else if (incomingJsSeq > 0L) {
+                    lastAcceptedJsSyncSeq = incomingJsSeq
+                }
+            }
+
+            val prev = currentState
             val merged = UnifiedPlaybackState.fromJSObject(data, base)
             currentState = merged
-            merged
+            val redundantPausedSync = isPausedStateUnchanged(prev, merged) && isLifecycleSync
+            SyncUpdateResult(merged, accepted = !redundantPausedSync, rejectedReason = if (redundantPausedSync) "redundant_paused_sync" else "")
         }
-        maybePersistState(appCtx, next, reason)
-        notifyObservers(next, reason)
-        return next
+
+        if (outcome.accepted) {
+            maybePersistState(appCtx, outcome.state, reason)
+            notifyObservers(outcome.state, reason)
+        }
+        return outcome
     }
 
     fun updateState(
@@ -442,10 +650,13 @@ object PlaybackStateStore {
         reason: String = "native_sync"
     ): UnifiedPlaybackState {
         val appCtx = context.applicationContext
+        var prevState = currentState
         val next = synchronized(lock) {
             hydratedFromPrefs = true
+            prevState = currentState
             val stamped = state.copy(
                 stateVersion = maxOf(currentState.stateVersion + 1L, state.stateVersion),
+                commandSeq = maxOf(currentState.commandSeq, state.commandSeq, latestDispatchedCommandSeq),
                 updatedAt = System.currentTimeMillis(),
                 updatedElapsedMs = SystemClock.elapsedRealtime()
             )
@@ -453,13 +664,35 @@ object PlaybackStateStore {
             stamped
         }
         maybePersistState(appCtx, next, reason)
-        notifyObservers(next, reason)
+        if (!isPausedStateUnchanged(prevState, next) || reason.contains("seek", ignoreCase = true) || reason.contains("stop", ignoreCase = true)) {
+            notifyObservers(next, reason)
+        }
         return next
+    }
+
+    private fun isPausedStateUnchanged(a: UnifiedPlaybackState, b: UnifiedPlaybackState): Boolean {
+        return !a.isPlaying && !b.isPlaying &&
+            a.hasTrack == b.hasTrack &&
+            a.trackId == b.trackId &&
+            a.title == b.title &&
+            a.artist == b.artist &&
+            a.album == b.album &&
+            a.artworkUrl == b.artworkUrl &&
+            a.source == b.source &&
+            a.playbackState == b.playbackState &&
+            a.durationMs == b.durationMs &&
+            kotlin.math.abs(a.positionMs - b.positionMs) < 500L &&
+            a.shuffleEnabled == b.shuffleEnabled &&
+            a.repeatMode == b.repeatMode &&
+            a.queueIndex == b.queueIndex &&
+            a.queueSize == b.queueSize &&
+            a.playlistId == b.playlistId &&
+            a.lyricStatus == b.lyricStatus &&
+            a.lyricCurrent == b.lyricCurrent
     }
 
     fun handleWebViewDestroyed(context: Context, reason: String = "webview_destroyed"): UnifiedPlaybackState {
         val appCtx = context.applicationContext
-        clearPendingCommands()
         val isRenderGone = reason.contains("crash", ignoreCase = true) ||
             reason.contains("render", ignoreCase = true) ||
             reason.contains("reclaim", ignoreCase = true)
@@ -467,6 +700,28 @@ object PlaybackStateStore {
             if (isRenderGone) WebViewLifecyclePhase.RENDER_GONE else WebViewLifecyclePhase.DESTROYED,
             reason
         )
+        val current = getState(appCtx)
+        val preserveNativeLocal = current.source == "local" &&
+            NativeLocalAudioEngine.hasLoadedQueue() &&
+            NativeLocalAudioEngine.isPlaying()
+        if (preserveNativeLocal) {
+            clearPendingCommands()
+            val liveNative = current.copy(
+                isPlaying = true,
+                nativeEngineActive = true,
+                stateVersion = current.stateVersion + 1L,
+                lastAction = reason,
+                updatedAt = System.currentTimeMillis(),
+                updatedElapsedMs = SystemClock.elapsedRealtime()
+            ).also {
+                synchronized(lock) { currentState = it }
+            }
+            savePersistedState(appCtx, liveNative)
+            notifyObservers(liveNative, reason)
+            return liveNative
+        }
+
+        clearPendingCommands()
         val pausedSnapshot = synchronized(lock) {
             val base = getState(appCtx)
             val frozenPos = base.computeCurrentPositionMs()
@@ -512,16 +767,45 @@ object PlaybackStateStore {
     ): Boolean {
         val appCtx = context.applicationContext
         val normalized = normalizeCommand(rawCommand)
-        if (normalized !in setOf("play", "pause", "toggle", "next", "prev", "seek", "stop")) {
+        if (normalized !in setOf("play", "pause", "toggle", "next", "prev", "seek", "stop", "shuffle", "repeat")) {
             return false
         }
+
+        val curSnapshot = getState(appCtx)
+        val useNativeLocalEngine = curSnapshot.source == "local" && NativeLocalAudioEngine.hasLoadedQueue()
+        if (useNativeLocalEngine) {
+            when (normalized) {
+                "play" -> NativeLocalAudioEngine.play(appCtx)
+                "pause" -> NativeLocalAudioEngine.pause(appCtx, "command_pause:$source")
+                "toggle" -> NativeLocalAudioEngine.togglePlayPause(appCtx)
+                "next" -> NativeLocalAudioEngine.skipToNext(appCtx)
+                "prev" -> NativeLocalAudioEngine.skipToPrevious(appCtx)
+                "seek" -> NativeLocalAudioEngine.seekToMs(appCtx, ((positionSec ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L))
+                "stop" -> NativeLocalAudioEngine.stopPlayback(appCtx, "command_stop:$source")
+                "shuffle" -> {
+                    val snap = NativeLocalAudioEngine.getSnapshotJSObject(appCtx)
+                    NativeLocalAudioEngine.setPlaybackModes(appCtx, !snap.optBoolean("shuffleEnabled", false), snap.optInt("repeatMode", 0))
+                }
+                "repeat" -> {
+                    val snap = NativeLocalAudioEngine.getSnapshotJSObject(appCtx)
+                    NativeLocalAudioEngine.setPlaybackModes(appCtx, snap.optBoolean("shuffleEnabled", false), (snap.optInt("repeatMode", 0) + 1) % 3)
+                }
+            }
+            return true
+        }
+
+        val cmdSeq = synchronized(pendingCommandLock) {
+            nextCommandSeq++
+        }
+        latestDispatchedCommandSeq = cmdSeq
+        lastCommandDispatchedElapsedMs = SystemClock.elapsedRealtime()
 
         if (normalized == "stop") {
             val stoppedState = handleUserStop(appCtx, "stop_command")
             val dispatcher = commandDispatcher
             if (dispatcher != null && isWebViewAlive()) {
                 try {
-                    dispatcher.onDispatchTransportCommand(source, "stop", null, stoppedState)
+                    dispatcher.onDispatchTransportCommand(source, "stop", null, stoppedState.copy(commandSeq = cmdSeq))
                 } catch (t: Throwable) {
                     Logger.warn(TAG, "Stop dispatch warning: ${t.message}")
                 }
@@ -537,17 +821,35 @@ object PlaybackStateStore {
             }
         }
 
-        val snapshot = synchronized(lock) {
+        val optimisticSnapshot = synchronized(lock) {
             val cur = getState(appCtx)
-            cur.copy(lastAction = normalized).also {
-                currentState = it
+            if (normalized == "seek" && positionSec != null) {
+                val targetMs = (positionSec * 1000.0).toLong().coerceAtLeast(0L)
+                val clampedMs = if (cur.durationMs > 0L) targetMs.coerceIn(0L, cur.durationMs) else targetMs
+                cur.copy(
+                    positionMs = clampedMs,
+                    stateVersion = cur.stateVersion + 1L,
+                    commandSeq = cmdSeq,
+                    lastAction = "seek",
+                    updatedAt = System.currentTimeMillis(),
+                    updatedElapsedMs = SystemClock.elapsedRealtime()
+                ).also { currentState = it }
+            } else {
+                cur.copy(
+                    commandSeq = cmdSeq,
+                    lastAction = normalized
+                ).also { currentState = it }
             }
+        }
+
+        if (normalized == "seek") {
+            notifyObservers(optimisticSnapshot, "native_bridge_seek:$source")
         }
 
         val dispatcher = commandDispatcher
         val delivered = if (dispatcher != null) {
             try {
-                dispatcher.onDispatchTransportCommand(source, normalized, positionSec, snapshot)
+                dispatcher.onDispatchTransportCommand(source, normalized, positionSec, optimisticSnapshot)
             } catch (t: Throwable) {
                 Logger.warn(TAG, "CommandDispatcher failed for '$normalized': ${t.message}")
                 false
@@ -556,21 +858,28 @@ object PlaybackStateStore {
             false
         }
 
-        if (!delivered && isWebViewAlive()) {
+        if (!delivered && isWebViewAliveOrInitializing()) {
             val queuedCmd = if (normalized == "seek" && positionSec != null) "seek:$positionSec" else normalized
-            enqueuePendingCommand(queuedCmd, source = source, positionSec = positionSec)
+            enqueuePendingCommand(queuedCmd, source = source, positionSec = positionSec, explicitSeq = cmdSeq)
         }
         return delivered
+    }
+
+    private fun isWebViewAliveOrInitializing(): Boolean = synchronized(lifecycleLock) {
+        lifecycleSnapshot.webViewAlive ||
+            (lifecycleSnapshot.webViewPhase == WebViewLifecyclePhase.INITIALIZING &&
+                lifecycleSnapshot.activityPhase != ActivityLifecyclePhase.DESTROYED)
     }
 
     fun enqueuePendingCommand(
         action: String,
         source: String = "native",
         positionSec: Double? = null,
-        maxQueueSize: Int = 8
+        maxQueueSize: Int = 8,
+        explicitSeq: Long? = null
     ): PendingMediaCommand? {
         val normalized = action.lowercase().trim()
-        if (!isWebViewAlive() && normalized in setOf("play", "toggle", "next", "prev")) {
+        if (!isWebViewAliveOrInitializing() && normalized in setOf("play", "toggle", "next", "prev", "shuffle", "repeat")) {
             return null
         }
         val now = System.currentTimeMillis()
@@ -584,7 +893,7 @@ object PlaybackStateStore {
                 pendingCommands.removeAt(0)
             }
             val cmd = PendingMediaCommand(
-                seq = nextCommandSeq++,
+                seq = explicitSeq ?: nextCommandSeq++,
                 action = normalized,
                 source = source,
                 positionSec = positionSec,
@@ -649,24 +958,34 @@ object PlaybackStateStore {
         return try {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val raw = prefs.getString(PREF_STATE_JSON, null) ?: return UnifiedPlaybackState()
-            UnifiedPlaybackState.fromJSObject(JSObject(raw), null).copy(isPlaying = false)
+            val parsed = UnifiedPlaybackState.fromJSObject(JSObject(raw), null)
+            val hasLoadedTrack = parsed.hasTrack || parsed.trackId.isNotBlank()
+            parsed.copy(
+                isPlaying = false,
+                playbackState = if (hasLoadedTrack) "paused" else "idle",
+                nativeEngineActive = false
+            )
         } catch (_: Throwable) {
             UnifiedPlaybackState()
         }
     }
 
     private fun maybePersistState(context: Context, state: UnifiedPlaybackState, reason: String) {
-        val metaSig = "${state.trackId}|${state.title}|${state.artist}|${state.durationMs}|${state.isPlaying}|${state.hasTrack}|${state.source}"
+        val metaSig = "${state.trackId}|${state.title}|${state.artist}|${state.durationMs}|${state.isPlaying}|${state.hasTrack}|${state.source}|${state.playlistId}|${state.queueIndex}|${state.shuffleEnabled}|${state.repeatMode}"
         val nowElapsed = SystemClock.elapsedRealtime()
-        val isCritical = metaSig != lastPersistedMetaSig ||
-            !state.isPlaying ||
-            reason.contains("seek", ignoreCase = true) ||
+        val posChanged = kotlin.math.abs(state.positionMs - lastPersistedPosMs) >= 500L
+        val isPausedTransition = !state.isPlaying && (metaSig != lastPersistedMetaSig || posChanged)
+        val isExplicitAction = reason.contains("seek", ignoreCase = true) ||
             reason.contains("stop", ignoreCase = true) ||
             reason.contains("switch", ignoreCase = true) ||
-            reason.contains("destroy", ignoreCase = true) ||
-            (nowElapsed - lastPersistedElapsedMs) >= PERSIST_THROTTLE_MS
+            reason.contains("destroy", ignoreCase = true)
+        val isCritical = metaSig != lastPersistedMetaSig ||
+            isPausedTransition ||
+            (isExplicitAction && posChanged) ||
+            (state.isPlaying && (nowElapsed - lastPersistedElapsedMs) >= PERSIST_THROTTLE_MS)
         if (!isCritical) return
         lastPersistedMetaSig = metaSig
+        lastPersistedPosMs = state.positionMs
         lastPersistedElapsedMs = nowElapsed
         savePersistedState(context, state)
     }

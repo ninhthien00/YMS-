@@ -541,6 +541,49 @@
       return invokeNative('getNativeStatus', {}, options);
     },
 
+    /* Native Local Audio Engine (Media3 ExoPlayer) */
+    nativeLoadQueueAndPlay: function (payload, options) {
+      return invokeNative('nativeLoadQueueAndPlay', normalizePayload(payload), Object.assign({ timeoutMs: 12000 }, options || {}));
+    },
+    nativePlayIndex: function (payload, options) {
+      return invokeNative('nativePlayIndex', normalizePayload(payload), options);
+    },
+    nativeUpdateQueue: function (payload, options) {
+      return invokeNative('nativeUpdateQueue', normalizePayload(payload), Object.assign({ timeoutMs: 12000 }, options || {}));
+    },
+    nativeSetPlaybackModes: function (payload, options) {
+      return invokeNative('nativeSetPlaybackModes', normalizePayload(payload), options);
+    },
+    nativeSyncEqualizer: function (payload, options) {
+      return invokeNative('nativeSyncEqualizer', normalizePayload(payload), options);
+    },
+    nativeSetSleepTimer: function (payload, options) {
+      var raw = (typeof payload === 'string') ? { mode: payload } : normalizePayload(payload);
+      return invokeNative('nativeSetSleepTimer', raw, options);
+    },
+    nativeSwitchToExternalSource: function (payload, options) {
+      var raw = (typeof payload === 'string') ? { source: payload } : normalizePayload(payload);
+      return invokeNative('nativeSwitchToExternalSource', raw, options);
+    },
+    nativeGetPlaybackSnapshot: function (options) {
+      return invokeNative('nativeGetPlaybackSnapshot', {}, options);
+    },
+    nativePlay: function (options) {
+      return api.sendMediaCommand('play', options);
+    },
+    nativePause: function (options) {
+      return api.sendMediaCommand('pause', options);
+    },
+    nativeStop: function (options) {
+      return api.sendMediaCommand('stop', options);
+    },
+    onNativePlaybackStateChanged: function (cb) {
+      return api.addListener('nativePlaybackStateChanged', cb);
+    },
+    onNativePlaybackError: function (cb) {
+      return api.addListener('nativePlaybackError', cb);
+    },
+
     /* MediaStore, SAF Storage, Lazy Hydration & URI Playback */
     convertFileSrc: convertFileSrc,
     hasPersistedMusicAccess: function (options) {

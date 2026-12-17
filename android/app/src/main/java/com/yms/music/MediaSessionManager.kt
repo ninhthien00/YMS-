@@ -1,11 +1,13 @@
 package com.yms.music
 
 import android.app.PendingIntent
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -17,9 +19,13 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Logger
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.ByteArrayOutputStream
@@ -47,6 +53,11 @@ object MediaSessionManager {
     private const val TAG = "YMSMediaSessionMgr"
     private const val SESSION_ID = "yms_media_session"
     private const val ARTWORK_MAX_DIM = 384
+    const val CUSTOM_ACTION_TOGGLE_SHUFFLE = "com.yms.music.session.TOGGLE_SHUFFLE"
+    const val CUSTOM_ACTION_CYCLE_REPEAT = "com.yms.music.session.CYCLE_REPEAT"
+
+    private val SHUFFLE_COMMAND = SessionCommand(CUSTOM_ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY)
+    private val REPEAT_COMMAND = SessionCommand(CUSTOM_ACTION_CYCLE_REPEAT, Bundle.EMPTY)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val artworkExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -89,13 +100,61 @@ object MediaSessionManager {
     @Volatile
     private var lastInvalidatedRate: Float = 1.0f
 
+    @Volatile
+    private var activeSessionMode: String = "bridge" // "exo" | "bridge"
+
+    @Volatile
+    private var lastCustomLayoutSig: String = ""
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val base = super.onConnect(session, controller)
+            val cmds = base.availableSessionCommands.buildUpon()
+                .add(SHUFFLE_COMMAND)
+                .add(REPEAT_COMMAND)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(cmds)
+                .setAvailablePlayerCommands(base.availablePlayerCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            val ctx = appContextRef ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_UNKNOWN))
+            when (customCommand.customAction) {
+                CUSTOM_ACTION_TOGGLE_SHUFFLE -> {
+                    PlaybackStateStore.dispatchCommand(ctx, "media_notification", "shuffle")
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                CUSTOM_ACTION_CYCLE_REPEAT -> {
+                    PlaybackStateStore.dispatchCommand(ctx, "media_notification", "repeat")
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+    }
+
     private val unifiedObserver = object : PlaybackStateStore.StateObserver {
         override fun onUnifiedStateChanged(state: PlaybackStateStore.UnifiedPlaybackState, reason: String) {
-            maybeLoadArtworkAsync(state.artworkUrl)
-            val metaSig = "${state.hasTrack}|${state.trackId}|${state.title}|${state.artist}|${state.album}|${state.artworkUrl}|${state.isPlaying}|${state.durationMs}|${state.playbackRate}"
+            if (activeSessionMode == "exo") {
+                return
+            }
+            if (state.hasTrack) {
+                maybeLoadArtworkAsync(state.artworkUrl)
+            }
+            val metaSig = "${state.hasTrack}|${state.trackId}|${state.title}|${state.artist}|${state.album}|${state.artworkUrl}|${state.isPlaying}|${state.playbackState}|${state.durationMs}|${state.playbackRate}"
             val nowElapsed = android.os.SystemClock.elapsedRealtime()
             val curPos = state.positionMs
-            val expectedPos = if (lastInvalidatedPlaying && lastInvalidatedElapsedMs > 0L) {
+            val expectedPos = if (lastInvalidatedPlaying && state.playbackState != "buffering" && lastInvalidatedElapsedMs > 0L) {
                 lastInvalidatedPosMs + ((nowElapsed - lastInvalidatedElapsedMs).coerceAtLeast(0L) * lastInvalidatedRate).toLong()
             } else {
                 lastInvalidatedPosMs
@@ -118,7 +177,7 @@ object MediaSessionManager {
     }
 
     fun isSessionActive(): Boolean {
-        return mediaSession != null && bridgePlayer != null
+        return mediaSession != null && (bridgePlayer != null || NativeLocalAudioEngine.isPlayerCreated())
     }
 
     fun getStateSnapshot(context: Context? = null): PlaybackStateStore.UnifiedPlaybackState {
@@ -130,7 +189,17 @@ object MediaSessionManager {
     fun getOrCreateSession(context: Context): MediaSession {
         val appCtx = context.applicationContext
         appContextRef = appCtx
-        mediaSession?.let { return it }
+        mediaSession?.let { existing ->
+            val targetMode = if (PlaybackStateStore.getState(appCtx).source == "local" && NativeLocalAudioEngine.hasLoadedQueue()) {
+                "exo"
+            } else {
+                "bridge"
+            }
+            if (targetMode != activeSessionMode) {
+                syncPlayerForSource(appCtx, if (targetMode == "exo") "local" else "youtube")
+            }
+            return existing
+        }
 
         return runOnMainBlocking {
             mediaSession?.let { return@runOnMainBlocking it }
@@ -140,8 +209,15 @@ object MediaSessionManager {
             }
 
             val loaded = PlaybackStateStore.getState(appCtx)
-            val player = bridgePlayer ?: YmsBridgePlayer().also { bridgePlayer = it }
-            maybeLoadArtworkAsync(loaded.artworkUrl)
+            val useExo = loaded.source == "local" && NativeLocalAudioEngine.hasLoadedQueue()
+            val initialPlayer: Player = if (useExo) {
+                activeSessionMode = "exo"
+                NativeLocalAudioEngine.getOrCreateSessionPlayer(appCtx)
+            } else {
+                activeSessionMode = "bridge"
+                maybeLoadArtworkAsync(loaded.artworkUrl)
+                bridgePlayer ?: YmsBridgePlayer().also { bridgePlayer = it }
+            }
 
             val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -155,15 +231,122 @@ object MediaSessionManager {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val created = MediaSession.Builder(appCtx, player)
+            val created = MediaSession.Builder(appCtx, initialPlayer)
                 .setId(SESSION_ID)
                 .setSessionActivity(sessionActivity)
+                .setCallback(sessionCallback)
                 .build()
 
             mediaSession = created
-            player.notifyStateChanged()
+            lastCustomLayoutSig = ""
+            refreshCustomLayout(appCtx)
+            if (activeSessionMode == "bridge") {
+                bridgePlayer?.notifyStateChanged()
+            }
             created
         } ?: throw IllegalStateException("Failed to initialize MediaSession on main thread")
+    }
+
+    fun syncPlayerForSource(context: Context, source: String) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val wantExo = source.equals("local", ignoreCase = true) && NativeLocalAudioEngine.hasLoadedQueue()
+        val nextMode = if (wantExo) "exo" else "bridge"
+        val session = mediaSession ?: run {
+            activeSessionMode = nextMode
+            return
+        }
+        if (activeSessionMode == nextMode) {
+            if (!wantExo) postPlayerInvalidate()
+            refreshCustomLayout(appCtx)
+            return
+        }
+        val switchTask = Runnable {
+            val activeSession = mediaSession ?: return@Runnable
+            if (wantExo) {
+                val exoSessionPlayer = NativeLocalAudioEngine.getOrCreateSessionPlayer(appCtx)
+                activeSessionMode = "exo"
+                activeSession.setPlayer(exoSessionPlayer)
+            } else {
+                val bridge = bridgePlayer ?: YmsBridgePlayer().also { bridgePlayer = it }
+                activeSessionMode = "bridge"
+                activeSession.setPlayer(bridge)
+                maybeLoadArtworkAsync(PlaybackStateStore.getState(appCtx).artworkUrl)
+                bridge.notifyStateChanged()
+            }
+            refreshCustomLayout(appCtx)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            switchTask.run()
+        } else {
+            mainHandler.post(switchTask)
+        }
+    }
+
+    fun refreshCustomLayout(context: Context) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val task = Runnable {
+            val session = mediaSession ?: return@Runnable
+            val state = PlaybackStateStore.getState(appCtx)
+            val showQueueActions = state.source == "local" && NativeLocalAudioEngine.hasLoadedQueue() && state.hasTrack
+            val layoutSig = if (showQueueActions) {
+                "local|${state.shuffleEnabled}|${state.repeatMode}|${state.queueSize > 1}"
+            } else {
+                "none"
+            }
+            if (layoutSig == lastCustomLayoutSig) return@Runnable
+            lastCustomLayoutSig = layoutSig
+
+            if (!showQueueActions) {
+                try {
+                    session.setCustomLayout(ImmutableList.of())
+                } catch (t: Throwable) {
+                    Logger.warn(TAG, "setCustomLayout clear warning: ${t.message}")
+                }
+                return@Runnable
+            }
+
+            val buttons = ImmutableList.builder<CommandButton>()
+            if (state.queueSize > 1) {
+                buttons.add(
+                    CommandButton.Builder()
+                        .setDisplayName(if (state.shuffleEnabled) "Tắt xáo trộn" else "Bật xáo trộn")
+                        .setSessionCommand(SHUFFLE_COMMAND)
+                        .setIconResId(if (state.shuffleEnabled) R.drawable.ic_notif_shuffle_on else R.drawable.ic_notif_shuffle_off)
+                        .setEnabled(true)
+                        .build()
+                )
+            }
+            val repeatIcon = when (state.repeatMode) {
+                1 -> R.drawable.ic_notif_repeat_all
+                2 -> R.drawable.ic_notif_repeat_one
+                else -> R.drawable.ic_notif_repeat_off
+            }
+            val repeatLabel = when (state.repeatMode) {
+                1 -> "Lặp tất cả"
+                2 -> "Lặp 1 bài"
+                else -> "Tắt lặp lại"
+            }
+            buttons.add(
+                CommandButton.Builder()
+                    .setDisplayName(repeatLabel)
+                    .setSessionCommand(REPEAT_COMMAND)
+                    .setIconResId(repeatIcon)
+                    .setEnabled(true)
+                    .build()
+            )
+            try {
+                session.setCustomLayout(buttons.build())
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "setCustomLayout update warning: ${t.message}")
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run()
+        } else {
+            mainHandler.post(task)
+        }
     }
 
     fun updateState(context: Context, state: PlaybackStateStore.UnifiedPlaybackState): PlaybackStateStore.UnifiedPlaybackState {
@@ -184,6 +367,16 @@ object MediaSessionManager {
         return PlaybackStateStore.dispatchCommand(appCtx, "media_session", command, positionSec)
     }
 
+    fun trimMemoryCaches(level: Int) {
+        val critical = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (critical && !PlaybackStateStore.getState(appContextRef).isPlaying) {
+            cachedArtworkBytes = null
+            lastLoadedArtworkKey = ""
+            loadingArtworkKey = ""
+        }
+    }
+
     fun releaseSession() {
         runOnMainBlocking {
             if (observerRegistered) {
@@ -193,6 +386,8 @@ object MediaSessionManager {
             cachedArtworkBytes = null
             lastLoadedArtworkKey = ""
             loadingArtworkKey = ""
+            lastCustomLayoutSig = ""
+            activeSessionMode = "bridge"
             try {
                 mediaSession?.release()
             } catch (t: Throwable) {
@@ -235,7 +430,13 @@ object MediaSessionManager {
         if (clean == lastLoadedArtworkKey || clean == loadingArtworkKey) {
             return
         }
+        val hadPrevBytes = cachedArtworkBytes != null
+        cachedArtworkBytes = null
+        lastLoadedArtworkKey = ""
         loadingArtworkKey = clean
+        if (hadPrevBytes) {
+            postPlayerInvalidate()
+        }
         artworkExecutor.execute {
             val bytes = decodeOrFetchArtworkBytes(clean)
             val currentArt = PlaybackStateStore.getState(appContextRef).artworkUrl.trim()
@@ -243,9 +444,7 @@ object MediaSessionManager {
                 lastLoadedArtworkKey = clean
                 loadingArtworkKey = ""
                 cachedArtworkBytes = bytes
-                if (bytes != null) {
-                    postPlayerInvalidate()
-                }
+                postPlayerInvalidate()
             }
         }
     }
@@ -459,11 +658,17 @@ object MediaSessionManager {
                 .setMediaItem(MediaItem.Builder().setMediaId("yms_virtual_next").build())
                 .build()
 
+            val resolvedPlayerState = if (snap.playbackState == "buffering" && !snap.isPlaying) {
+                Player.STATE_BUFFERING
+            } else {
+                Player.STATE_READY
+            }
+
             return State.Builder()
                 .setAvailableCommands(commandsBuilder.build())
                 .setPlayWhenReady(snap.isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-                .setPlaybackState(Player.STATE_READY)
-                .setPlaybackParameters(PlaybackParameters(snap.playbackRate))
+                .setPlaybackState(resolvedPlayerState)
+                .setPlaybackParameters(PlaybackParameters(snap.playbackRate.coerceIn(0.25f, 3.0f)))
                 .setPlaylist(listOf(prevSlot, currentSlot, nextSlot))
                 .setCurrentMediaItemIndex(1)
                 .setContentPositionMs(

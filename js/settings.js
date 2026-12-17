@@ -10,9 +10,15 @@ function setSleepTimer(val) {
   if (typeof sleepTimerId !== 'undefined' && sleepTimerId) clearTimeout(sleepTimerId);
   window.sleepTimerType = val;
   if (typeof setSegmentedActive === 'function') setSegmentedActive('seg-sleep-timer', val);
+  if (window.YMSNativeBridge && typeof window.YMSNativeBridge.nativeSetSleepTimer === 'function') {
+    window.YMSNativeBridge.nativeSetSleepTimer({ mode: String(val || 'off') }).catch(() => {});
+  }
   if (val !== 'off' && val !== 'eot') {
     window.sleepTimerId = setTimeout(() => {
       if (typeof audio !== 'undefined' && audio) audio.pause();
+      if (window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.YMSNativeBridge && typeof window.YMSNativeBridge.sendMediaCommand === 'function') {
+        window.YMSNativeBridge.sendMediaCommand('pause').catch(() => {});
+      }
       if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
       if (typeof syncPlaybackUI === 'function') syncPlaybackUI(false);
       if (typeof showToast === 'function') showToast('Đã tắt nhạc theo hẹn giờ');

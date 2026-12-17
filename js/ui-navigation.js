@@ -1334,8 +1334,13 @@ let lastMediaSessionTrackKey = '';
 let lastMediaSessionPosUpdate = 0;
 
 function isAppPlayingNow() {
+  const activeSrc = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getActiveSource === 'function')
+    ? UnifiedPlaybackController.getActiveSource()
+    : 'local';
   const ytPlaying = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.isYouTubePlaying());
-  return (typeof audio !== 'undefined' && audio ? !audio.paused : false) || ytPlaying;
+  const nativeLocalPlaying = activeSrc !== 'youtube' &&
+    !!(window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.isPlaying);
+  return nativeLocalPlaying || (typeof audio !== 'undefined' && audio ? !audio.paused : false) || ytPlaying;
 }
 
 function getCurrentUnifiedTrackSnapshot() {
@@ -1365,8 +1370,12 @@ function getCurrentUnifiedTrackSnapshot() {
     const nativeArt = (typeof getCachedNativeArtworkForSong === 'function') ? getCachedNativeArtworkForSong(s) : '';
     const nonSvgDomArt = (!String(domArt).startsWith('blob:') && !String(domArt).startsWith('data:image/svg')) ? domArt : '';
     const fallbackNativeArt = nativeArt || nonSvgDomArt || (s.uri && String(s.uri).startsWith('content://') ? String(s.uri) : '');
-    const dur = (typeof audio !== 'undefined' && audio && isFinite(audio.duration)) ? audio.duration : (s.duration || 0);
-    const pos = (typeof audio !== 'undefined' && audio && isFinite(audio.currentTime)) ? audio.currentTime : 0;
+    const dur = (typeof getActivePlaybackDuration === 'function')
+      ? Number(getActivePlaybackDuration() || 0)
+      : ((typeof audio !== 'undefined' && audio && isFinite(audio.duration)) ? audio.duration : (s.duration || 0));
+    const pos = (typeof getActivePlaybackCurrentTime === 'function')
+      ? Number(getActivePlaybackCurrentTime() || 0)
+      : ((typeof audio !== 'undefined' && audio && isFinite(audio.currentTime)) ? audio.currentTime : 0);
     return {
       key: s.key || s.fileName,
       source: 'local',
@@ -1496,9 +1505,14 @@ function syncWebViewMediaSession(isPlaying, forceMetadata = false) {
 
   if ('setPositionState' in navigator.mediaSession && snap.duration > 0) {
     try {
+      const rate = (snap.source === 'youtube' && typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getPlaybackRate === 'function')
+        ? Number(YouTubeEngine.getPlaybackRate() || 1.0)
+        : ((typeof audio !== 'undefined' && audio && Number.isFinite(audio.playbackRate) && audio.playbackRate > 0)
+          ? Number(audio.playbackRate)
+          : 1.0);
       navigator.mediaSession.setPositionState({
         duration: snap.duration,
-        playbackRate: 1.0,
+        playbackRate: Math.min(3.0, Math.max(0.25, rate)),
         position: Math.max(0, Math.min(snap.duration, snap.position))
       });
     } catch (e) {}
@@ -1554,6 +1568,7 @@ function registerMediaSessionHandlers() {
 
 let playbackUIHooksInstalled = false;
 let _mediaSessionTimer = null;
+let _lastSyncedSessionDuration = -1;
 function registerPlaybackUIHooks() {
   if (playbackUIHooksInstalled) return;
   playbackUIHooksInstalled = true;
@@ -1574,8 +1589,24 @@ function registerPlaybackUIHooks() {
     const inNativeAndroid = isCapacitorAndroidMediaActive();
     const inPip = document.body.classList.contains('yms-in-pip');
     if (document.hidden && !inNativeAndroid && !inPip) return;
+    const snap = getCurrentUnifiedTrackSnapshot();
+    const durChanged = !!(snap && snap.duration > 0 && Math.abs(snap.duration - _lastSyncedSessionDuration) > 0.5);
+    if (durChanged) {
+      _lastSyncedSessionDuration = snap.duration;
+      lastMediaSessionPosUpdate = Date.now();
+      syncWebViewMediaSession(true, true);
+      return;
+    }
+    const usingNativeExo = inNativeAndroid &&
+      snap &&
+      snap.source === 'local' &&
+      typeof window !== 'undefined' &&
+      window.NativeAudioBridgeState &&
+      window.NativeAudioBridgeState.usingNative;
     const now = Date.now();
-    const minIntervalMs = (inNativeAndroid && !document.hidden && !inPip) ? 8000 : 950;
+    const minIntervalMs = usingNativeExo
+      ? 10000
+      : (inNativeAndroid && !document.hidden && !inPip ? 2500 : 950);
     if (now - lastMediaSessionPosUpdate >= minIntervalMs) {
       lastMediaSessionPosUpdate = now;
       syncWebViewMediaSession(true, false);
@@ -1623,7 +1654,14 @@ function setWebViewWakeLockEnabled(enabled) {
 
 window.onHeadsetDisconnected = window.onAudioBecomingNoisy = function() {
   if (!wvHeadsetPauseEnabled) return;
-  if (isAppPlayingNow()) {
+  const nativeWasPlaying = !!(window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.isPlaying);
+  if (isAppPlayingNow() || nativeWasPlaying) {
+    if (nativeWasPlaying && window.NativeAudioBridgeState) {
+      window.NativeAudioBridgeState.isPlaying = false;
+      if (window.YMSNativeBridge && typeof window.YMSNativeBridge.sendMediaCommand === 'function') {
+        window.YMSNativeBridge.sendMediaCommand('pause').catch(() => {});
+      }
+    }
     if (typeof audio !== 'undefined' && audio && !audio.paused) audio.pause();
     if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
     if (typeof syncPlaybackUI === 'function') syncPlaybackUI(false);
@@ -1723,6 +1761,14 @@ function initWebViewAudioDevicesAndUnlock() {
 }
 
 window.onNativeMediaCommand = function(cmd) {
+  if (cmd && typeof cmd === 'object') {
+    const act = String(cmd.action || cmd.command || '').trim().toLowerCase();
+    if ((act === 'seek' || act === 'seekto') && Number.isFinite(Number(cmd.position))) {
+      if (typeof seekActivePlayback === 'function') seekActivePlayback(Number(cmd.position));
+      return;
+    }
+    cmd = act;
+  }
   const c = String(cmd || '').trim().toLowerCase();
   if (!c) return;
   if (c === 'play') { if (!isAppPlayingNow() && typeof togglePlay === 'function') togglePlay(); }
@@ -1730,8 +1776,16 @@ window.onNativeMediaCommand = function(cmd) {
   else if (c === 'toggle' || c === 'playpause') { if (typeof togglePlay === 'function') togglePlay(); }
   else if (c === 'next') { if (typeof playNext === 'function') playNext(); }
   else if (c === 'prev' || c === 'previous') { if (typeof playPrev === 'function') playPrev(); }
+  else if (c === 'shuffle') { if (typeof toggleShuffle === 'function') toggleShuffle(); }
+  else if (c === 'repeat') { if (typeof toggleRepeat === 'function') toggleRepeat(); }
   else if (c === 'fav' || c === 'favorite') { if (typeof toggleFavorite === 'function') toggleFavorite(); }
   else if (c === 'stop') {
+    if (window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative) {
+      window.NativeAudioBridgeState.isPlaying = false;
+      if (window.YMSNativeBridge && typeof window.YMSNativeBridge.sendMediaCommand === 'function') {
+        window.YMSNativeBridge.sendMediaCommand('stop').catch(() => {});
+      }
+    }
     if (typeof audio !== 'undefined' && audio && !audio.paused) audio.pause();
     if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
     if (typeof syncPlaybackUI === 'function') syncPlaybackUI(false);
@@ -1752,6 +1806,9 @@ window.onWebViewResume = function() {
   if (document.body) document.body.classList.remove('app-hidden');
   updateNetworkBadge();
   if (typeof updateYouTubeOfflineBanner === 'function') updateYouTubeOfflineBanner();
+  if (typeof window.reconcileWithNativePlaybackState === 'function') {
+    window.reconcileWithNativePlaybackState('webview_resume');
+  }
   if (typeof shouldRunVisualizer === 'function' && shouldRunVisualizer() && typeof startVisualizerLoop === 'function') {
     startVisualizerLoop();
   }
@@ -1776,8 +1833,18 @@ window.onWebViewLowMemory = function() {
       }
     }
   }
+  if (document.hidden && typeof isAppPlayingNow === 'function' && !isAppPlayingNow() &&
+      typeof activeHqCoverBlobUrl !== 'undefined' && activeHqCoverBlobUrl && String(activeHqCoverBlobUrl).startsWith('blob:')) {
+    try { URL.revokeObjectURL(activeHqCoverBlobUrl); } catch (e) {}
+    activeHqCoverBlobUrl = null;
+    window.activeHqCoverBlobUrl = null;
+  }
   if (typeof coverThumbCache !== 'undefined' && coverThumbCache) coverThumbCache.clear();
   if (typeof pendingCoverQueue !== 'undefined' && pendingCoverQueue) pendingCoverQueue.clear();
+  _allSongsLookupCache = new Map();
+  _allSongsLookupLen = -1;
+  _allSongsLookupFirstKey = '';
+  _allSongsLookupLastKey = '';
   if (Array.isArray(allSongs)) {
     for (let i = 0; i < allSongs.length; i++) {
       const s = allSongs[i];

@@ -2,6 +2,7 @@ package com.yms.music
 
 import android.app.PictureInPictureUiState
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -82,6 +83,7 @@ class MainActivity : BridgeActivity() {
     private val audioBecomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            if (YMSMediaService.isRunning) return
             val isPlayingNow = PlaybackStateStore.getState(applicationContext).isPlaying
             if (isPlayingNow) {
                 PlaybackStateStore.dispatchCommand(applicationContext, "becoming_noisy", "pause")
@@ -218,12 +220,23 @@ class MainActivity : BridgeActivity() {
             false
         }
         val reason = if (crashed) "webview_render_crashed" else "webview_render_reclaimed"
-        Logger.warn(TAG, "WebView render process gone ($reason); tearing down media services safely.")
+        val cur = PlaybackStateStore.getState(applicationContext)
+        val pausedLocalReclaimed = !crashed &&
+            cur.source == "local" &&
+            NativeLocalAudioEngine.hasLoadedQueue() &&
+            YMSMediaService.isRunning
+        val keepNativeLocalAlive = (cur.source == "local" &&
+            NativeLocalAudioEngine.hasLoadedQueue() &&
+            NativeLocalAudioEngine.isPlaying()) || pausedLocalReclaimed
+
+        Logger.warn(TAG, "WebView render process gone ($reason); preserveNativeLocal=$keepNativeLocalAlive")
 
         cancelIdleSuspend()
         PlaybackStateStore.handleWebViewDestroyed(applicationContext, reason)
         MediaControllerManager.disconnect()
-        YMSMediaService.stop(applicationContext)
+        if (!keepNativeLocalAlive) {
+            YMSMediaService.stop(applicationContext)
+        }
         MusicOverlayService.stop(applicationContext)
 
         try {
@@ -300,9 +313,21 @@ class MainActivity : BridgeActivity() {
 
     private fun isBackgroundAudioOrPipActive(): Boolean {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
-        val isPlaying = PlaybackStateStore.getState(applicationContext).isPlaying
+        val cur = PlaybackStateStore.getState(applicationContext)
+        val nativeLocalPlaying = cur.source == "local" && NativeLocalAudioEngine.hasLoadedQueue() && NativeLocalAudioEngine.isPlaying()
+        val isPlaying = cur.isPlaying || nativeLocalPlaying
         val withinWakeWindow = SystemClock.elapsedRealtime() < pendingMediaWakeUntilMs
-        return ((isPlaying || withinWakeWindow) && PlaybackStateStore.isWebViewAlive()) || inPip
+        return ((isPlaying || withinWakeWindow) && (PlaybackStateStore.isWebViewAlive() || nativeLocalPlaying)) || inPip
+    }
+
+    private fun shouldKeepWebViewTimersAliveInBackground(): Boolean {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (inPip) return true
+        if (!PlaybackStateStore.isWebViewAlive()) return false
+        val cur = PlaybackStateStore.getState(applicationContext)
+        val withinWakeWindow = SystemClock.elapsedRealtime() < pendingMediaWakeUntilMs
+        // Native ExoPlayer handles local playback independently; only YouTube IFrame needs active WebView timers in background.
+        return (cur.source == "youtube" && cur.isPlaying) || withinWakeWindow
     }
 
     private fun cancelIdleSuspend() {
@@ -331,7 +356,7 @@ class MainActivity : BridgeActivity() {
             return
         }
 
-        if (isBackgroundAudioOrPipActive()) {
+        if (shouldKeepWebViewTimersAliveInBackground()) {
             cancelIdleSuspend()
             keepWebViewAlive("background_media_active", force = false)
             if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE) {
@@ -350,7 +375,7 @@ class MainActivity : BridgeActivity() {
                 val curPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
                 val stillBackground = curPhase == PlaybackStateStore.ActivityLifecyclePhase.PAUSED ||
                     curPhase == PlaybackStateStore.ActivityLifecyclePhase.STOPPED
-                if (stillBackground && PlaybackStateStore.isWebViewAlive() && !isBackgroundAudioOrPipActive()) {
+                if (stillBackground && PlaybackStateStore.isWebViewAlive() && !shouldKeepWebViewTimersAliveInBackground()) {
                     suspendWebViewTimersIfIdle()
                 }
             }
@@ -546,9 +571,8 @@ class MainActivity : BridgeActivity() {
             PlaybackStateStore.ActivityLifecyclePhase.PAUSED,
             "activity_paused"
         )
-        // Capacitor's BridgeActivity pauses WebView timers in onPause().
-        // Keep WebView alive ONLY while active media playback or System PiP requires it.
-        if (isBackgroundAudioOrPipActive()) {
+        // Keep WebView alive ONLY while YouTube background playback or System PiP requires it.
+        if (shouldKeepWebViewTimersAliveInBackground()) {
             keepWebViewAlive("activity_paused_playing", force = true)
             PlaybackStateStore.updateWebViewLifecycle(
                 PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
@@ -565,7 +589,7 @@ class MainActivity : BridgeActivity() {
             PlaybackStateStore.ActivityLifecyclePhase.STOPPED,
             "activity_stopped"
         )
-        if (isBackgroundAudioOrPipActive()) {
+        if (shouldKeepWebViewTimersAliveInBackground()) {
             keepWebViewAlive("activity_stopped_playing", force = true)
             PlaybackStateStore.updateWebViewLifecycle(
                 PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
@@ -576,6 +600,25 @@ class MainActivity : BridgeActivity() {
         }
         PipManager.onActivityStopped(applicationContext)
         YMSNativePlugin.dispatchAppStateToJs(false)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        NativeLocalAudioEngine.trimMemoryCaches(level)
+        MediaSessionManager.trimMemoryCaches(level)
+        val isGenuinePressure = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (isGenuinePressure) {
+            YMSNativePlugin.dispatchLowMemoryToJs()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        NativeLocalAudioEngine.trimMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        MediaSessionManager.trimMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        YMSNativePlugin.dispatchLowMemoryToJs()
     }
 
     override fun onDestroy() {
@@ -594,14 +637,24 @@ class MainActivity : BridgeActivity() {
         PipManager.attachActivity(null)
 
         if (!isChangingConfigurations) {
-            // Activity + WebView are closing for real: tear down WebView-backed services & prevent zombie playback.
+            val cur = PlaybackStateStore.getState(applicationContext)
+            val pausedLocalReclaimed = !isFinishing &&
+                cur.source == "local" &&
+                NativeLocalAudioEngine.hasLoadedQueue() &&
+                YMSMediaService.isRunning
+            val keepNativeLocalAlive = (cur.source == "local" &&
+                NativeLocalAudioEngine.hasLoadedQueue() &&
+                NativeLocalAudioEngine.isPlaying()) || pausedLocalReclaimed
+
             PlaybackStateStore.updateActivityLifecycle(
                 PlaybackStateStore.ActivityLifecyclePhase.DESTROYED,
                 "activity_destroyed"
             )
             PlaybackStateStore.handleWebViewDestroyed(applicationContext, "activity_destroyed")
             MediaControllerManager.disconnect()
-            YMSMediaService.stop(applicationContext)
+            if (!keepNativeLocalAlive) {
+                YMSMediaService.stop(applicationContext)
+            }
             MusicOverlayService.stop(applicationContext)
             OverlayManager.releaseLifecycleResources(applicationContext)
         }

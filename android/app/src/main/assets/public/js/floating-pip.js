@@ -49,6 +49,10 @@
       let lastUnifiedSig = '';
       let lastUnifiedSyncAt = 0;
       let unifiedSyncVersion = 0;
+      let jsSyncSeq = 0;
+      let lastAckCommandSeq = 0;
+      const WV_SESSION_ID = 'wv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      let notifPermissionPromptedThisSession = false;
       let mediaServiceStarted = false;
       let resumeRecheckTimer = null;
       let manualFallbackNotice = {}; // keyed by perm id
@@ -1851,6 +1855,29 @@
         const posMs = Math.max(0, Math.round(curr * 1000));
         const durMs = Math.max(0, Math.round(dur * 1000));
 
+        const rawPlaybackRate = isYt
+          ? ((typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getPlaybackRate === 'function')
+            ? Number(YouTubeEngine.getPlaybackRate() || 1.0)
+            : 1.0)
+          : ((typeof audio !== 'undefined' && audio && Number.isFinite(audio.playbackRate) && audio.playbackRate > 0)
+            ? Number(audio.playbackRate)
+            : 1.0);
+        const playbackRate = Math.min(3.0, Math.max(0.25, rawPlaybackRate));
+        const isYtBuffering = isYt &&
+          typeof YouTubeEngine !== 'undefined' &&
+          typeof YouTubeEngine.isBuffering === 'function' &&
+          YouTubeEngine.isBuffering() &&
+          !playing;
+        const playbackState = !hasTrack
+          ? 'idle'
+          : (playing ? 'playing' : (isYtBuffering ? 'buffering' : 'paused'));
+
+        const qState = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getQueueState === 'function')
+          ? UnifiedPlaybackController.getQueueState()
+          : { items: [], index: -1, playlistId: null, playlistTitle: '' };
+        const qIndex = typeof qState.index === 'number' ? qState.index : -1;
+        const qSize = Array.isArray(qState.items) ? qState.items.length : 0;
+
         return {
           trackId: hasTrack ? (snap.key || '') : '',
           title: snap.title || 'YMS Music',
@@ -1861,13 +1888,24 @@
           artworkSig: snap.artworkSig || (artUrl.length > 96 ? `${artUrl.length}:${artUrl.slice(0, 24)}` : artUrl),
           source: isYt ? 'youtube' : 'local',
           isPlaying: hasTrack && playing,
+          playbackState,
           position: Math.max(0, Math.round(curr * 10) / 10),
           positionMs: posMs,
           duration: Math.max(0, Math.round(dur * 10) / 10),
           durationMs: durMs,
           hasTrack,
-          playbackRate: 1.0,
+          playbackRate,
+          shuffleEnabled: !!(typeof window !== 'undefined' && window.isShuffle),
+          repeatMode: (typeof window !== 'undefined' && Number.isFinite(Number(window.repeatMode))) ? Number(window.repeatMode) : 0,
+          queueIndex: qIndex,
+          queueSize: qSize,
+          playlistId: qState.playlistId ? String(qState.playlistId) : '',
+          queueTitle: qState.playlistTitle ? String(qState.playlistTitle) : '',
+          nativeEngineActive: !isYt && !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative),
           stateVersion: unifiedSyncVersion,
+          wvSessionId: WV_SESSION_ID,
+          jsSyncSeq: jsSyncSeq,
+          ackCommandSeq: lastAckCommandSeq,
           lastAction: opts.reason || '',
           state: isExpanded ? 'expanded' : 'bubble',
           lyricCue: lyricWin,
@@ -1900,6 +1938,34 @@
         return buildUnifiedPlaybackPayload();
       }
 
+      function ensureNotificationPermissionOncePerSession() {
+        if (notifPermissionPromptedThisSession) return;
+        const capPlugin = getCapacitorNativePlugin();
+        if (!capPlugin || !capPlugin.isAvailable() || typeof capPlugin.requestNotificationPermission !== 'function') {
+          return;
+        }
+        try {
+          if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('yms_notif_prompted_v1') === '1') {
+            notifPermissionPromptedThisSession = true;
+            return;
+          }
+          const vInfo = typeof capPlugin.getAndroidVersionInfo === 'function' ? capPlugin.getAndroidVersionInfo() : null;
+          if (vInfo && Number.isFinite(vInfo.androidSdk) && vInfo.androidSdk < 33) {
+            notifPermissionPromptedThisSession = true;
+            return;
+          }
+          notifPermissionPromptedThisSession = true;
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem('yms_notif_prompted_v1', '1');
+          }
+          Promise.resolve(capPlugin.checkPermissions ? capPlugin.checkPermissions() : null).then((res) => {
+            const notif = res && res.permissions && res.permissions.notifications;
+            if (notif && notif.granted) return null;
+            return capPlugin.requestNotificationPermission();
+          }).catch(() => {});
+        } catch (e) {}
+      }
+
       function syncAllPlaybackSurfaces(force = false, opts = {}) {
         const capPlugin = getCapacitorNativePlugin();
         if (!capPlugin || !capPlugin.isAvailable()) {
@@ -1912,17 +1978,22 @@
         if (typeof capPlugin.syncUnifiedPlaybackState === 'function') {
           const liveLyricsSync = needsLiveLyricNativeSync();
           const payload = buildUnifiedPlaybackPayload(opts);
+          if (payload.startIfNeeded) {
+            ensureNotificationPermissionOncePerSession();
+          }
           const lyricKey = (liveLyricsSync && payload.lyricCue)
             ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}:${payload.lyricCue.nextLine || ''}`
             : '';
-          const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.artworkSig || payload.artworkUrl}|${payload.source}|${payload.isPlaying}|${payload.hasTrack}|${Math.round(payload.duration)}|${lyricKey}|${payload.autoEnter}|${payload.state}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
+          const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.artworkSig || payload.artworkUrl}|${payload.source}|${payload.isPlaying}|${payload.playbackState}|${payload.playbackRate}|${payload.hasTrack}|${Math.round(payload.duration)}|${payload.playlistId}|${payload.queueIndex}|${lyricKey}|${payload.autoEnter}|${payload.state}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
           const now = Date.now();
           const dedupMs = liveLyricsSync ? 2500 : 10000;
-          if (!force && sig === lastUnifiedSig && (now - lastUnifiedSyncAt) < dedupMs) {
+          if (!force && sig === lastUnifiedSig && (!payload.isPlaying || (now - lastUnifiedSyncAt) < dedupMs)) {
             return Promise.resolve(true);
           }
           unifiedSyncVersion += 1;
+          jsSyncSeq += 1;
           payload.stateVersion = unifiedSyncVersion;
+          payload.jsSyncSeq = jsSyncSeq;
           lastUnifiedSig = sig;
           lastUnifiedSyncAt = now;
           try {
@@ -2406,6 +2477,8 @@
             stopSyncLoop();
             return;
           }
+          const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+          if (!playingNow) return;
           if (activeBackend === 'native-overlay') {
             pushNativeIncrementalUpdate(false);
           } else if (activeBackend === 'document-pip' && docPipApi) {
@@ -3156,14 +3229,23 @@
           : (document.body.classList.contains('source-youtube') ? 'youtube' : 'local');
         const hasAudioEl = (typeof audio !== 'undefined' && !!audio);
         const hasYtEngine = (typeof YouTubeEngine !== 'undefined');
+        const nativeLocalActive = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative);
 
         if (activeSrc === 'youtube') {
           if (hasAudioEl && !audio.paused) {
             try { audio.pause(); } catch (e) {}
           }
+          if (nativeLocalActive && window.YMSNativeBridge && typeof window.YMSNativeBridge.nativeSwitchToExternalSource === 'function') {
+            window.NativeAudioBridgeState.usingNative = false;
+            window.NativeAudioBridgeState.isPlaying = false;
+            window.YMSNativeBridge.nativeSwitchToExternalSource({ source: 'youtube' }).catch(() => {});
+          }
         } else if (activeSrc === 'local') {
           if (hasYtEngine && typeof YouTubeEngine.isPlaying === 'function' && YouTubeEngine.isPlaying()) {
             try { YouTubeEngine.pause(); } catch (e) {}
+          }
+          if (nativeLocalActive && hasAudioEl && !audio.paused) {
+            try { audio.pause(); } catch (e) {}
           }
         } else {
           const audioPlaying = hasAudioEl && !audio.paused;
@@ -3290,14 +3372,38 @@
         } else if (payloadJson && typeof payloadJson === 'object') {
           data = payloadJson;
         }
+        const incomingSeq = Number((data && (data.seq || data.commandSeq || (data.state && data.state.commandSeq))) || 0);
+        if (Number.isFinite(incomingSeq) && incomingSeq > lastAckCommandSeq) {
+          lastAckCommandSeq = incomingSeq;
+        }
         if (act === 'play' || act === 'pause' || act === 'toggle' || act === 'next' || act === 'prev') {
           mediaCommandChain = mediaCommandChain
             .then(() => executeMediaCommandSequentially(act, data))
             .catch(() => {});
           return mediaCommandChain;
         }
+        if (act === 'shuffle') {
+          if (typeof toggleShuffle === 'function') {
+            try { toggleShuffle(); } catch (e) {}
+          }
+          syncPlaybackAndPersistSnapshot({ reason: 'native_shuffle' });
+          return Promise.resolve();
+        }
+        if (act === 'repeat') {
+          if (typeof toggleRepeat === 'function') {
+            try { toggleRepeat(); } catch (e) {}
+          }
+          syncPlaybackAndPersistSnapshot({ reason: 'native_repeat' });
+          return Promise.resolve();
+        }
         if (act === 'stop') {
           enforceSingleAudioEngineInvariant();
+          if (typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative) {
+            window.NativeAudioBridgeState.isPlaying = false;
+            if (window.YMSNativeBridge && typeof window.YMSNativeBridge.sendMediaCommand === 'function') {
+              window.YMSNativeBridge.sendMediaCommand('stop').catch(() => {});
+            }
+          }
           if (typeof audio !== 'undefined' && audio && !audio.paused) {
             try { audio.pause(); } catch (e) {}
           }
@@ -3313,14 +3419,14 @@
           if (isFinite(sec)) {
             if (typeof seekActivePlayback === 'function') seekActivePlayback(sec);
             pushNativeIncrementalUpdate(true);
-            syncNativeMediaService(true, false);
+            syncAllPlaybackSurfaces(true, { reason: 'seek' });
           }
           return Promise.resolve();
         }
         if (act === 'seek' && isFinite(Number(data.position))) {
           if (typeof seekActivePlayback === 'function') seekActivePlayback(Number(data.position));
           pushNativeIncrementalUpdate(true);
-          syncNativeMediaService(true, false);
+          syncAllPlaybackSurfaces(true, { reason: 'seek' });
         } else if (act === 'expand' || act === 'collapse') {
           isExpanded = (act === 'expand');
           if (!data._fromCapacitorNative) {
@@ -3344,6 +3450,9 @@
           } else {
             if (isActive) closeExternalPip('foreground-visible');
             if (hasCapacitorNativeAvailable()) {
+              if (typeof window.reconcileWithNativePlaybackState === 'function') {
+                window.reconcileWithNativePlaybackState('visibility_visible');
+              }
               flushPendingNativeMediaCommands('visibility-visible').finally(() => {
                 const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
                 syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'activity_resumed' });
@@ -3361,6 +3470,9 @@
           if (!document.hidden) {
             if (isActive) closeExternalPip('pageshow');
             if (hasCapacitorNativeAvailable()) {
+              if (typeof window.reconcileWithNativePlaybackState === 'function') {
+                window.reconcileWithNativePlaybackState('pageshow');
+              }
               flushPendingNativeMediaCommands('pageshow').finally(() => {
                 const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
                 syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'activity_pageshow' });
@@ -3379,6 +3491,9 @@
         // Native WebView / Capacitor Host Lifecycle Hooks
         window.onAppResumed = () => {
           if (hasCapacitorNativeAvailable()) {
+            if (typeof window.reconcileWithNativePlaybackState === 'function') {
+              window.reconcileWithNativePlaybackState('native_onAppResumed');
+            }
             flushPendingNativeMediaCommands('native-onAppResumed').finally(() => {
               const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
               syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'native_onAppResumed' });
@@ -3520,7 +3635,19 @@
         installLifecycle();
         if (hasCapacitorNativeAvailable()) {
           refreshNativePermissionsAsync({ interactive: false, source: 'init' });
-          syncAllPlaybackSurfaces(true, { startIfNeeded: false, reason: 'init' });
+          const reconcilePromise = (typeof window.reconcileWithNativePlaybackState === 'function')
+            ? Promise.resolve(window.reconcileWithNativePlaybackState('pip_init'))
+            : Promise.resolve(null);
+          reconcilePromise.then((snap) => {
+            if (snap && snap.nativeEngineActive && snap.hasTrack) {
+              return;
+            }
+            const hasLoaded = (typeof hasAnyTrackLoaded === 'function') ? !!hasAnyTrackLoaded() : false;
+            if (hasLoaded) {
+              const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+              syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'init' });
+            }
+          }).catch(() => {});
         }
       }
 

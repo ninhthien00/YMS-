@@ -611,6 +611,9 @@
       var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
       var isWebView = typeof document !== 'undefined' && document.body && document.body.classList.contains('is-android-webview');
       var glowBlur = (!isWebView && !batterySaver && tierName === 'high') ? Math.min(12, Math.round(effectiveBlur * 0.25)) : 0;
+      var powerampGlowBlur = (!isWebView && !batterySaver && tierName === 'high')
+        ? (effectiveBlur === 0 ? 0 : Math.max(26, Math.min(46, Math.round(22 + effectiveBlur * 0.42))))
+        : 0;
       var uiGlassBlur = uiBlurDisabled ? 0 : 16;
       // Feathered multi-stop radial orbs don't need an expensive fullscreen Gaussian pass on mid/low Android GPUs
       var dynOrbBlur = (effectiveBlur === 0 || batterySaver || isWebView || tierName !== 'high')
@@ -621,6 +624,7 @@
       docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
       docRoot.style.setProperty('--backdrop-scale', scale);
       docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
+      docRoot.style.setProperty('--poweramp-glow-blur', powerampGlowBlur + 'px');
       docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
       docRoot.style.setProperty('--dyn-bg-blur', dynOrbBlur + 'px');
 

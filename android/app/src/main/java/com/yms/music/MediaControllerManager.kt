@@ -88,6 +88,10 @@ object MediaControllerManager {
                 future.addListener({
                     try {
                         val ctrl = future.get()
+                        if (controllerFuture !== future) {
+                            try { ctrl.release() } catch (_: Throwable) {}
+                            return@addListener
+                        }
                         mediaController = ctrl
                         ctrl.addListener(playerListener)
                         lastError = ""
@@ -95,7 +99,9 @@ object MediaControllerManager {
                     } catch (t: Throwable) {
                         lastError = t.message ?: "MediaController connection failed"
                         Logger.warn(TAG, "MediaController connect failed: $lastError")
-                        controllerFuture = null
+                        if (controllerFuture === future) {
+                            controllerFuture = null
+                        }
                         mediaController = null
                     }
                 }, ContextCompat.getMainExecutor(appCtx))

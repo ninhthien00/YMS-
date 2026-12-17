@@ -2530,7 +2530,8 @@ function shouldRunPlaybackSyncLoop() {
   const inSystemPip = document.body.classList.contains('yms-in-pip');
   if (document.hidden && !inSystemPip) return false;
   const isYtActivePlaying = typeof isYouTubePlaybackActiveSafe === 'function' ? isYouTubePlaybackActiveSafe() : false;
-  const isPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused) || isYtActivePlaying;
+  const isNativeLocalPlaying = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.isPlaying);
+  const isPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused) || isNativeLocalPlaying || isYtActivePlaying;
   const onPlayer = document.body.classList.contains('on-player-tab');
   cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
   const onLyrics = !!cachedLyricsTabEl?.classList.contains('active');
@@ -2572,7 +2573,8 @@ function update120fpsLoop(now) {
   }
 
   const isYtActivePlaying = typeof isYouTubePlaybackActiveSafe === 'function' ? isYouTubePlaybackActiveSafe() : false;
-  const isPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused) || isYtActivePlaying;
+  const isNativeLocalPlaying = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.isPlaying);
+  const isPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused) || isNativeLocalPlaying || isYtActivePlaying;
   const onPlayer = document.body.classList.contains('on-player-tab');
   cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
   cachedPlayerTabEl = getLyricsDomEl(cachedPlayerTabEl, 'tab-player');

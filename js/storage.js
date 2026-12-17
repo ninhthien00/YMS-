@@ -111,6 +111,9 @@
         if (typeof root.tryRestorePersistedPlaybackState === 'function') {
           root.tryRestorePersistedPlaybackState();
         }
+        if (typeof root.reconcileWithNativePlaybackState === 'function') {
+          root.reconcileWithNativePlaybackState('startup_idb_hydrated');
+        }
         if (typeof root.hasCapacitorLocalMusicBridge === 'function' && root.hasCapacitorLocalMusicBridge()) {
           try {
             var pRes = await root.YMSNativeBridge.hasPersistedMusicAccess();
@@ -683,6 +686,8 @@
       queueTitle: q.playlistTitle || '',
       queueIndex: mappedQueueIdx,
       queue: cappedQueue.map(serializeQueueItemForStorage).filter(Boolean),
+      shuffleEnabled: !!root.isShuffle,
+      repeatMode: Number(root.repeatMode || 0),
       ts: Date.now()
     };
     root.safeSetStorage(PLAYBACK_STATE_STORAGE_KEY, JSON.stringify(payload));
@@ -699,11 +704,26 @@
 
   root.tryRestorePersistedPlaybackState = function () {
     if (playbackStateRestored) return false;
+    if (root.NativeAudioBridgeState && root.NativeAudioBridgeState.usingNative && root.NativeAudioBridgeState.trackKey) return false;
     if (root.playbackToken > 0 || root.curIndex !== -1) return false;
     if (typeof root.UnifiedPlaybackController !== 'undefined' && root.UnifiedPlaybackController.hasActiveTrack()) return false;
 
     var saved = root.safeParseJson(root.safeGetStorage(PLAYBACK_STATE_STORAGE_KEY, 'null'), null);
     if (!saved || !saved.source) return false;
+
+    if (typeof saved.shuffleEnabled === 'boolean') {
+      root.isShuffle = !!saved.shuffleEnabled;
+      root.safeSetStorage('yms_shuffle', String(root.isShuffle));
+      var shufBtn = document.getElementById('btn-shuffle');
+      if (shufBtn) shufBtn.classList.toggle('active', root.isShuffle);
+    }
+    if (typeof saved.repeatMode === 'number' && isFinite(saved.repeatMode)) {
+      root.repeatMode = Math.max(0, Math.min(2, Math.floor(saved.repeatMode)));
+      root.safeSetStorage('yms_repeat', String(root.repeatMode));
+      var repBtn = document.getElementById('btn-repeat');
+      if (repBtn) repBtn.classList.toggle('active', root.repeatMode > 0);
+    }
+    if (typeof root.syncPlayerMoreMenuState === 'function') root.syncPlayerMoreMenuState();
 
     if (saved.source === 'local') {
       if (!Array.isArray(root.allSongs) || !root.allSongs.length || !saved.curSongKey) return false;

@@ -71,6 +71,8 @@ class YMSNativePlugin : Plugin() {
         private const val EVENT_BACK_BUTTON = "backButtonPressed"
         private const val EVENT_NETWORK_STATUS = "networkStatusChanged"
         private const val EVENT_AUDIO_BECOMING_NOISY = "audioBecomingNoisy"
+        private const val EVENT_NATIVE_PLAYBACK_STATE = "nativePlaybackStateChanged"
+        private const val EVENT_NATIVE_PLAYBACK_ERROR = "nativePlaybackError"
 
         private const val OAUTH_CALLBACK_SCHEME = "com.yms.music"
         private const val OAUTH_REVERSE_CLIENT_SCHEME_PREFIX = "com.googleusercontent.apps."
@@ -132,10 +134,23 @@ class YMSNativePlugin : Plugin() {
             } catch (_: Throwable) {}
         }
 
+        @Volatile
+        private var lastBecomingNoisyElapsedMs: Long = 0L
+
         @JvmStatic
         fun dispatchBecomingNoisyToJs() {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if ((now - lastBecomingNoisyElapsedMs) < 500L) return
+            lastBecomingNoisyElapsedMs = now
             try {
                 activePluginRef?.get()?.emitAudioBecomingNoisy()
+            } catch (_: Throwable) {}
+        }
+
+        @JvmStatic
+        fun dispatchLowMemoryToJs() {
+            try {
+                activePluginRef?.get()?.emitLowMemoryToWebView()
             } catch (_: Throwable) {}
         }
     }
@@ -229,6 +244,9 @@ class YMSNativePlugin : Plugin() {
 
     private var unifiedCommandDispatcher: PlaybackStateStore.CommandDispatcher? = null
 
+    @Volatile
+    private var nativeEngineEventListener: NativeLocalAudioEngine.EngineEventListener? = null
+
     override fun load() {
         super.load()
         activePluginRef = WeakReference(this)
@@ -304,6 +322,10 @@ class YMSNativePlugin : Plugin() {
                     val payload = JSObject().apply {
                         put("action", command)
                         put("source", source)
+                        if (state.commandSeq > 0L) {
+                            put("seq", state.commandSeq)
+                            put("commandSeq", state.commandSeq)
+                        }
                         if (positionSec != null) put("position", positionSec)
                         put("state", state.toJSObject())
                         put("timestamp", System.currentTimeMillis())
@@ -319,6 +341,38 @@ class YMSNativePlugin : Plugin() {
         unifiedCommandDispatcher = dispatcher
         PlaybackStateStore.setCommandDispatcher(dispatcher)
 
+        val engineListener = object : NativeLocalAudioEngine.EngineEventListener {
+            override fun onNativePlaybackUpdated(snapshot: JSObject, reason: String) {
+                try {
+                    if (!PlaybackStateStore.isWebViewAlive() || !hasListeners(EVENT_NATIVE_PLAYBACK_STATE)) {
+                        return
+                    }
+                    snapshot.put("reason", reason)
+                    notifyListeners(EVENT_NATIVE_PLAYBACK_STATE, snapshot, false)
+                } catch (err: Throwable) {
+                    Logger.warn(TAG, "Failed to emit nativePlaybackStateChanged: ${err.message}")
+                }
+            }
+
+            override fun onNativePlaybackError(errorPayload: JSObject) {
+                try {
+                    if (!PlaybackStateStore.isWebViewAlive() || !hasListeners(EVENT_NATIVE_PLAYBACK_ERROR)) {
+                        return
+                    }
+                    notifyListeners(EVENT_NATIVE_PLAYBACK_ERROR, errorPayload, false)
+                } catch (err: Throwable) {
+                    Logger.warn(TAG, "Failed to emit nativePlaybackError: ${err.message}")
+                }
+            }
+        }
+        nativeEngineEventListener = engineListener
+        NativeLocalAudioEngine.addEventListener(engineListener)
+
+        val appCtx = context.applicationContext
+        if (YMSMediaService.isRunning || MediaSessionManager.isSessionActive() || NativeLocalAudioEngine.hasLoadedQueue()) {
+            MediaControllerManager.connect(appCtx)
+        }
+
         registerNetworkObserver()
     }
 
@@ -330,6 +384,9 @@ class YMSNativePlugin : Plugin() {
 
         try {
             val ctx = context.applicationContext
+            if (YMSMediaService.isRunning || MediaSessionManager.isSessionActive() || NativeLocalAudioEngine.hasLoadedQueue()) {
+                MediaControllerManager.connect(ctx)
+            }
             val statusPayload = buildPermissionsPayload(ctx).apply {
                 put("overlayShowing", OverlayManager.isOverlayShowing())
                 put("overlayStateSnapshot", OverlayManager.getCurrentStateSnapshot(ctx).toJSObject())
@@ -344,6 +401,10 @@ class YMSNativePlugin : Plugin() {
 
     override fun handleOnDestroy() {
         unregisterNetworkObserver()
+        nativeEngineEventListener?.let {
+            NativeLocalAudioEngine.removeEventListener(it)
+        }
+        nativeEngineEventListener = null
         if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase == PlaybackStateStore.WebViewLifecyclePhase.DESTROYED) {
             PlaybackStateStore.setCommandDispatcher(null)
         }
@@ -405,6 +466,15 @@ class YMSNativePlugin : Plugin() {
             put("timestamp", System.currentTimeMillis())
         }
         notifyListeners(EVENT_AUDIO_BECOMING_NOISY, payload, false)
+    }
+
+    private fun emitLowMemoryToWebView() {
+        val wv = bridge?.webView ?: return
+        wv.post {
+            try {
+                wv.evaluateJavascript("(function(){try{if(typeof window.onWebViewLowMemory==='function')window.onWebViewLowMemory();}catch(e){}})();", null)
+            } catch (_: Throwable) {}
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -529,14 +599,23 @@ class YMSNativePlugin : Plugin() {
             put("brand", Build.BRAND ?: "")
             put("isColorOs", perms.optBoolean("isColorOs", false))
             put("colorOsVersion", perms.optString("colorOsVersion", ""))
+            put("oemFamily", perms.optString("oemFamily", "aosp"))
+            put("hyperOsVersion", perms.optString("hyperOsVersion", ""))
             put("hasAudioPermission", hasAudioReadPermission(ctx))
             put("hasNotificationPermission", hasNotificationPermission(ctx))
+            put("notificationChannelEnabled", YMSMediaService.isChannelNotificationEnabled(ctx))
+            put("lockscreenVisibilityPublic", YMSMediaService.isLockscreenVisibilityPublic(ctx))
             put("hasOverlayPermission", OverlayManager.hasOverlayPermission(ctx))
             put("canEnterPip", PipManager.canEnterPip(ctx))
             put("overlayShowing", OverlayManager.isOverlayShowing())
             put("pipActive", PipManager.isInPipMode())
             put("mediaServiceRunning", YMSMediaService.isRunning)
             put("mediaSessionActive", MediaSessionManager.isSessionActive())
+            put("dynamicIslandStrategy", "standard_media_session_mediastyle")
+            put("nativeAudioAvailable", true)
+            put("nativeEngineActive", NativeLocalAudioEngine.hasLoadedQueue() && PlaybackStateStore.getState(ctx).source == "local")
+            put("nativeIsPlaying", NativeLocalAudioEngine.isPlaying())
+            put("eqHardwareSupported", NativeLocalAudioEngine.isEqHardwareSupported())
             put("persistedTreeCount", treeCount)
             put("webViewAlive", PlaybackStateStore.isWebViewAlive())
             put("lifecycle", PlaybackStateStore.getLifecycleSnapshot().toJSObject())
@@ -717,7 +796,10 @@ class YMSNativePlugin : Plugin() {
     fun openBackgroundSettings(call: PluginCall) {
         val ctx = context.applicationContext
         val candidates = mutableListOf<Intent>()
-        // ColorOS / OPPO / OnePlus background & autostart activity candidates
+        // ColorOS / OPPO / OnePlus OxygenOS background & battery settings
+        candidates.add(Intent().apply {
+            setClassName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerControlActivity")
+        })
         candidates.add(Intent().apply {
             setClassName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")
         })
@@ -725,11 +807,17 @@ class YMSNativePlugin : Plugin() {
             setClassName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity")
         })
         candidates.add(Intent().apply {
-            setClassName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerControlActivity")
-        })
-        candidates.add(Intent().apply {
             setClassName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")
         })
+        // Xiaomi / Redmi / POCO HyperOS / MIUI autostart settings
+        candidates.add(Intent().apply {
+            setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        })
+        // vivo / iQOO background power settings
+        candidates.add(Intent().apply {
+            setClassName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")
+        })
+        // Standard Android App Details (works on Pixel AOSP, Samsung One UI, Motorola)
         candidates.add(buildAppDetailsIntent(ctx))
 
         val opened = launchFirstResolvableActivity(candidates)
@@ -876,13 +964,23 @@ class YMSNativePlugin : Plugin() {
     fun syncUnifiedPlaybackState(call: PluginCall) {
         val ctx = context.applicationContext
         val reason = call.getString("reason") ?: "js_unified_sync"
-        val next = PlaybackStateStore.updateFromJSObject(ctx, call.data, reason)
+        val outcome = PlaybackStateStore.updateFromJSObjectWithStatus(ctx, call.data, reason)
+        val next = outcome.state
         if (YMSMediaService.isRunning || MediaSessionManager.isSessionActive()) {
             MediaControllerManager.connect(ctx)
         }
-        call.resolve(next.toJSObject().apply {
+        val payload = if (NativeLocalAudioEngine.hasLoadedQueue() && next.source == "local") {
+            NativeLocalAudioEngine.getSnapshotJSObject(ctx)
+        } else {
+            next.toJSObject()
+        }
+        call.resolve(payload.apply {
             put("available", true)
             put("success", true)
+            put("accepted", outcome.accepted)
+            if (outcome.rejectedReason.isNotBlank()) put("rejectedReason", outcome.rejectedReason)
+            put("mediaServiceRunning", YMSMediaService.isRunning)
+            put("mediaSessionActive", MediaSessionManager.isSessionActive())
         })
     }
 
@@ -890,7 +988,15 @@ class YMSNativePlugin : Plugin() {
     fun getUnifiedPlaybackState(call: PluginCall) {
         val ctx = context.applicationContext
         val state = PlaybackStateStore.getState(ctx)
-        call.resolve(state.toJSObject().apply {
+        if (YMSMediaService.isRunning || MediaSessionManager.isSessionActive() || NativeLocalAudioEngine.hasLoadedQueue()) {
+            MediaControllerManager.connect(ctx)
+        }
+        val basePayload = if (NativeLocalAudioEngine.hasLoadedQueue() && state.source == "local") {
+            NativeLocalAudioEngine.getSnapshotJSObject(ctx)
+        } else {
+            state.toJSObject()
+        }
+        call.resolve(basePayload.apply {
             put("available", true)
             put("success", true)
             put("mediaServiceRunning", YMSMediaService.isRunning)
@@ -1021,6 +1127,185 @@ class YMSNativePlugin : Plugin() {
             put("command", rawCmd)
             put("dispatched", dispatched)
         })
+    }
+
+    @PluginMethod
+    fun nativeLoadQueueAndPlay(call: PluginCall) {
+        val ctx = context.applicationContext
+        val items = parseNativeTrackItems(call.data.optJSONArray("items"))
+        if (items.isEmpty()) {
+            call.resolve(JSObject().apply {
+                put("available", true)
+                put("success", false)
+                put("code", "EMPTY_QUEUE")
+                put("message", "No valid native audio URIs in queue.")
+            })
+            return
+        }
+        val currentIndex = (call.getInt("currentIndex") ?: 0).coerceIn(0, items.lastIndex)
+        val startPositionMs = when {
+            call.data.has("startPositionMs") -> call.data.optLong("startPositionMs", 0L).coerceAtLeast(0L)
+            call.data.has("startPosition") -> (call.data.optDouble("startPosition", 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+            else -> 0L
+        }
+        val playWhenReady = call.getBoolean("playWhenReady", true) ?: true
+        val shuffleEnabled = call.getBoolean("shuffleEnabled", false) ?: false
+        val repeatMode = (call.getInt("repeatMode") ?: 0).coerceIn(0, 2)
+        val signature = call.getString("queueSignature") ?: ""
+        val playlistId = call.getString("playlistId") ?: ""
+        val queueTitle = call.getString("queueTitle") ?: ""
+        val eqEnabledArg: Boolean? = if (call.data.has("eqEnabled")) call.data.optBoolean("eqEnabled", false) else null
+        val eqGainsArg = parseEqGainsArray(call.data.optJSONArray("eqGains"))
+        val sleepMode = call.getString("sleepTimerMode")
+
+        val ok = NativeLocalAudioEngine.loadQueueAndPlay(
+            context = ctx,
+            items = items,
+            startIndex = currentIndex,
+            startPositionMs = startPositionMs,
+            playWhenReady = playWhenReady,
+            shuffle = shuffleEnabled,
+            repeatMode = repeatMode,
+            signature = signature,
+            eqEnabled = eqEnabledArg,
+            eqGainsDb = eqGainsArg,
+            playlistId = playlistId,
+            queueTitle = queueTitle
+        )
+        if (!sleepMode.isNullOrBlank()) {
+            NativeLocalAudioEngine.setSleepTimer(ctx, sleepMode)
+        }
+        MediaControllerManager.connect(ctx)
+
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+            put("available", true)
+            put("success", ok)
+        })
+    }
+
+    @PluginMethod
+    fun nativePlayIndex(call: PluginCall) {
+        val ctx = context.applicationContext
+        val index = call.getInt("index") ?: -1
+        val startPositionMs = when {
+            call.data.has("startPositionMs") -> call.data.optLong("startPositionMs", 0L).coerceAtLeast(0L)
+            call.data.has("startPosition") -> (call.data.optDouble("startPosition", 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+            else -> 0L
+        }
+        val playWhenReady = call.getBoolean("playWhenReady", true) ?: true
+        val ok = NativeLocalAudioEngine.playIndex(ctx, index, startPositionMs, playWhenReady)
+        if (ok) {
+            MediaControllerManager.connect(ctx)
+        }
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+            put("available", true)
+            put("success", ok)
+        })
+    }
+
+    @PluginMethod
+    fun nativeUpdateQueue(call: PluginCall) {
+        val ctx = context.applicationContext
+        val items = parseNativeTrackItems(call.data.optJSONArray("items"))
+        val currentIndex = call.getInt("currentIndex") ?: 0
+        val signature = call.getString("queueSignature") ?: ""
+        NativeLocalAudioEngine.updateQueue(ctx, items, currentIndex, signature)
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+            put("available", true)
+            put("success", true)
+        })
+    }
+
+    @PluginMethod
+    fun nativeSetPlaybackModes(call: PluginCall) {
+        val ctx = context.applicationContext
+        val shuffleEnabled = call.getBoolean("shuffleEnabled", false) ?: false
+        val repeatMode = (call.getInt("repeatMode") ?: 0).coerceIn(0, 2)
+        NativeLocalAudioEngine.setPlaybackModes(ctx, shuffleEnabled, repeatMode)
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+            put("available", true)
+            put("success", true)
+        })
+    }
+
+    @PluginMethod
+    fun nativeSyncEqualizer(call: PluginCall) {
+        val enabled = call.getBoolean("enabled", false) ?: false
+        val gains = parseEqGainsArray(call.data.optJSONArray("gains"))
+        NativeLocalAudioEngine.syncEqualizer(enabled, gains)
+        call.resolve(JSObject().apply {
+            put("available", true)
+            put("success", true)
+            put("eqHardwareSupported", NativeLocalAudioEngine.isEqHardwareSupported())
+        })
+    }
+
+    @PluginMethod
+    fun nativeSetSleepTimer(call: PluginCall) {
+        val ctx = context.applicationContext
+        val mode = call.getString("mode") ?: "off"
+        NativeLocalAudioEngine.setSleepTimer(ctx, mode)
+        call.resolve(JSObject().apply {
+            put("available", true)
+            put("success", true)
+            put("sleepTimerMode", mode.trim().lowercase().ifBlank { "off" })
+        })
+    }
+
+    @PluginMethod
+    fun nativeSwitchToExternalSource(call: PluginCall) {
+        val ctx = context.applicationContext
+        val targetSource = call.getString("source") ?: "youtube"
+        NativeLocalAudioEngine.pauseForExternalSourceSwitch(ctx, targetSource)
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+            put("available", true)
+            put("success", true)
+            put("targetSource", targetSource)
+        })
+    }
+
+    @PluginMethod
+    fun nativeGetPlaybackSnapshot(call: PluginCall) {
+        val ctx = context.applicationContext
+        if (YMSMediaService.isRunning || MediaSessionManager.isSessionActive() || NativeLocalAudioEngine.hasLoadedQueue()) {
+            MediaControllerManager.connect(ctx)
+        }
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+            put("available", true)
+            put("success", true)
+            put("mediaServiceRunning", YMSMediaService.isRunning)
+            put("mediaSessionActive", MediaSessionManager.isSessionActive())
+            put("lifecycle", PlaybackStateStore.getLifecycleSnapshot().toJSObject())
+            put("controller", MediaControllerManager.getSnapshot())
+        })
+    }
+
+    private fun parseNativeTrackItems(arr: org.json.JSONArray?): List<NativeLocalAudioEngine.NativeTrackItem> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val list = ArrayList<NativeLocalAudioEngine.NativeTrackItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val rawObj = arr.optJSONObject(i) ?: continue
+            val jsObj = try {
+                JSObject.fromJSONObject(rawObj)
+            } catch (_: Throwable) {
+                null
+            }
+            val parsed = NativeLocalAudioEngine.NativeTrackItem.fromJSObject(jsObj)
+            if (parsed != null) {
+                list.add(parsed)
+            }
+        }
+        return list
+    }
+
+    private fun parseEqGainsArray(arr: org.json.JSONArray?): FloatArray? {
+        if (arr == null || arr.length() != 10) return null
+        val out = FloatArray(10)
+        for (i in 0 until 10) {
+            val v = arr.optDouble(i, 0.0)
+            out[i] = if (v.isFinite()) v.toFloat().coerceIn(-12f, 12f) else 0f
+        }
+        return out
     }
 
     // -------------------------------------------------------------------------
@@ -2402,15 +2687,29 @@ class YMSNativePlugin : Plugin() {
     private fun buildPermissionsPayload(ctx: Context): JSObject {
         val colorOsVersion = readSystemProperty("ro.build.version.oplusrom")
             .ifBlank { readSystemProperty("ro.build.version.opporom") }
+        val hyperOsVersion = readSystemProperty("ro.mi.os.version.name")
+            .ifBlank { readSystemProperty("ro.miui.ui.version.name") }
         val manufacturer = Build.MANUFACTURER ?: ""
         val brand = Build.BRAND ?: ""
+        val mfgLower = manufacturer.lowercase()
+        val brandLower = brand.lowercase()
         val isColorOs = colorOsVersion.isNotBlank() ||
-            manufacturer.equals("OnePlus", ignoreCase = true) ||
-            manufacturer.equals("OPPO", ignoreCase = true) ||
-            manufacturer.equals("realme", ignoreCase = true) ||
-            brand.equals("OnePlus", ignoreCase = true) ||
-            brand.equals("OPPO", ignoreCase = true) ||
-            brand.equals("realme", ignoreCase = true)
+            mfgLower == "oneplus" ||
+            mfgLower == "oppo" ||
+            mfgLower == "realme" ||
+            brandLower == "oneplus" ||
+            brandLower == "oppo" ||
+            brandLower == "realme"
+        val oemFamily = when {
+            mfgLower.contains("google") || brandLower.contains("google") -> "pixel"
+            mfgLower.contains("samsung") || brandLower.contains("samsung") -> "samsung"
+            mfgLower == "oneplus" || brandLower == "oneplus" -> "oneplus_oxygenos"
+            mfgLower == "oppo" || mfgLower == "realme" || brandLower == "oppo" || brandLower == "realme" -> "oppo_coloros"
+            mfgLower.contains("xiaomi") || brandLower.contains("redmi") || brandLower.contains("poco") || hyperOsVersion.isNotBlank() -> "xiaomi_hyperos"
+            mfgLower.contains("vivo") || brandLower.contains("iqoo") || brandLower.contains("vivo") -> "vivo"
+            mfgLower.contains("motorola") || brandLower.contains("motorola") -> "motorola"
+            else -> "aosp"
+        }
 
         // Overlay permission details
         val overlayManifestDeclared = hasManifestPermission(ctx, Manifest.permission.SYSTEM_ALERT_WINDOW)
@@ -2577,8 +2876,10 @@ class YMSNativePlugin : Plugin() {
             put("model", Build.MODEL ?: "")
             put("manufacturer", manufacturer)
             put("brand", brand)
+            put("oemFamily", oemFamily)
             put("isColorOs", isColorOs)
             put("colorOsVersion", colorOsVersion)
+            put("hyperOsVersion", hyperOsVersion)
             put("permissions", permsContainer)
         }
     }

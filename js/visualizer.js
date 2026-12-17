@@ -107,10 +107,24 @@ function isYouTubePlaybackActiveSafe() {
   }
 }
 
+function isNativeLocalPlaybackActiveSafe() {
+  try {
+    const src = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getActiveSource === 'function')
+      ? UnifiedPlaybackController.getActiveSource()
+      : 'local';
+    return src !== 'youtube' &&
+      typeof window !== 'undefined' &&
+      !!(window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.isPlaying);
+  } catch (e) {
+    return false;
+  }
+}
+
 function isVisualizerPlaybackActive() {
   const isYtPlaying = isYouTubePlaybackActiveSafe();
+  const isNativeLocalPlaying = isNativeLocalPlaybackActiveSafe();
   const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
-  return isLocalPlaying || isYtPlaying;
+  return isLocalPlaying || isNativeLocalPlaying || isYtPlaying;
 }
 
 function shouldRunVisualizer() {
@@ -358,8 +372,9 @@ function drawVisualizer(now) {
   }
 
   const isYtPlaying = isYouTubePlaybackActiveSafe();
+  const isNativeLocalPlaying = isNativeLocalPlaybackActiveSafe();
   const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
-  const isPlaying = isLocalPlaying || isYtPlaying;
+  const isPlaying = isLocalPlaying || isNativeLocalPlaying || isYtPlaying;
   const allowIdleLiquid = vp.idleEnabled && !vp.reducedMotion && visualizerStyle === 'liquid';
 
   if (!isPlaying && !allowIdleLiquid && fluidState.activityMix < 0.01) {
@@ -391,7 +406,7 @@ function drawVisualizer(now) {
   const vizLen = (dataArray && bufferLength > 0) ? bufferLength : ytVizFallbackBins.length;
 
   let rawBass = 0, rawMid = 0, rawTreble = 0;
-  if (isYtPlaying && !isLocalPlaying) {
+  if ((isYtPlaying || isNativeLocalPlaying) && !isLocalPlaying) {
     const t = frameNow * 0.001;
     rawBass = 0.34 + 0.22 * Math.max(0, Math.sin(t * 4.2)) + 0.08 * Math.sin(t * 9.1);
     rawMid = 0.28 + 0.16 * Math.sin(t * 5.7 + 1.1);
