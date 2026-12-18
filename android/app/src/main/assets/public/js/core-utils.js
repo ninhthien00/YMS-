@@ -710,6 +710,8 @@
     }
 
     if (lastAppliedBlurKey !== blurKey) {
+      var prevBlurEffective = root._lastEffectiveBlurPx;
+      root._lastEffectiveBlurPx = effectiveBlur;
       lastAppliedBlurKey = blurKey;
       var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
       var isWebView = typeof document !== 'undefined' && document.body && document.body.classList.contains('is-android-webview');
@@ -724,12 +726,12 @@
         : Math.max(10, Math.min(36, Math.round(effectiveBlur * 0.56)));
 
       var docRoot = document.documentElement;
-      docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
-      docRoot.style.setProperty('--backdrop-scale', scale);
-      docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
-      docRoot.style.setProperty('--poweramp-glow-blur', powerampGlowBlur + 'px');
-      docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
-      docRoot.style.setProperty('--dyn-bg-blur', dynOrbBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--backdrop-blur', effectiveBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--backdrop-scale', scale);
+      setRootCssVarIfChanged(docRoot, '--art-glow-blur', glowBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--poweramp-glow-blur', powerampGlowBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--glass-ui-blur', uiGlassBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-blur', dynOrbBlur + 'px');
 
       var bgBlurEl = document.getElementById('bg-blur');
       if (bgBlurEl && bgBlurEl.classList.contains('no-blur') !== (effectiveBlur === 0)) {
@@ -738,7 +740,7 @@
       if (document.body && document.body.classList.contains('no-ui-blur') !== !!uiBlurDisabled) {
         document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
       }
-      if (root._lastRawBackdropCover && typeof root.setBackdropCover === 'function') {
+      if (prevBlurEffective !== effectiveBlur && root._lastRawBackdropCover && typeof root.setBackdropCover === 'function') {
         root.setBackdropCover(root._lastRawBackdropCover);
       }
     }
@@ -1391,6 +1393,8 @@
     root._lastBackdropBakeKey = cacheKey;
     if (_backdropBakeCache.has(cacheKey)) {
       var cachedUrl = _backdropBakeCache.get(cacheKey);
+      _backdropBakeCache.delete(cacheKey);
+      _backdropBakeCache.set(cacheKey, cachedUrl);
       bgEl._ymsRawCover = rawSrc;
       bgEl._ymsLoadingBakeKey = '';
       bgEl.classList.remove('blur-fallback-lite');
@@ -1399,11 +1403,12 @@
       return;
     }
 
-    var sameCoverPreblurred = bgEl._ymsRawCover === rawSrc && bgEl.classList.contains('is-preblurred') && !!bgEl.src;
+    var hasPreblurredBackdrop = bgEl.classList.contains('is-preblurred') && !!bgEl.getAttribute('src');
     bgEl._ymsRawCover = rawSrc;
     bgEl._ymsLoadingBakeKey = cacheKey;
-    if (!sameCoverPreblurred) {
-      bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
+    if (!hasPreblurredBackdrop) {
+      bgEl.classList.remove('is-preblurred');
+      bgEl.classList.add('blur-fallback-lite');
       if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
     }
 
@@ -1457,7 +1462,7 @@
 
         var bakedUrl = _backdropBakeCanvas.toDataURL('image/jpeg', 0.85);
         if (bakedUrl && bakedUrl.indexOf('data:image/') === 0) {
-          if (_backdropBakeCache.size >= 6) {
+          if (_backdropBakeCache.size >= 32) {
             var firstKey = _backdropBakeCache.keys().next().value;
             if (firstKey !== undefined) _backdropBakeCache.delete(firstKey);
           }

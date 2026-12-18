@@ -704,7 +704,6 @@ function setTab(name, el, opts = {}) {
     navItems[i].classList.remove('active');
   }
   if (targetTab) {
-    if (slideDirClass && name !== 'lyrics' && name !== 'settings') targetTab.classList.add(slideDirClass);
     targetTab.classList.add('active');
   }
   if (el) el.classList.add('active');

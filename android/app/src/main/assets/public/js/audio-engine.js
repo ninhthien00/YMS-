@@ -1311,7 +1311,9 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
   }
 
   const thumbCover = (song.coverUrl && (!song.coverUrl.startsWith('blob:') || activeCoverUrls.has(song.coverUrl))) ? song.coverUrl : defaultSvgCover;
-  if (typeof resetActivePlayerCoverState === 'function') resetActivePlayerCoverState();
+  if (typeof resetActivePlayerCoverState === 'function' && (!window._ymsActiveCoverState || window._ymsActiveCoverState.trackKey !== songKey)) {
+    resetActivePlayerCoverState();
+  }
   applyActivePlayerCover(thumbCover, songKey, { quality: isDefaultCover(thumbCover) ? 0 : 1, token: myToken, applyTheme: true });
 
   const hqMaxDim = (typeof window !== 'undefined' && window.YMSPerf && typeof window.YMSPerf.getProfile === 'function')
@@ -1648,7 +1650,46 @@ var UnifiedPlaybackController = (() => {
     }
   }
 
+  const ytSquareCoverCache = new Map();
+  const YT_SQUARE_COVER_CACHE_MAX = 24;
+  function getCachedYouTubeSquareCover(videoId) {
+    if (!videoId || !ytSquareCoverCache.has(videoId)) return null;
+    const hit = ytSquareCoverCache.get(videoId);
+    ytSquareCoverCache.delete(videoId);
+    ytSquareCoverCache.set(videoId, hit);
+    return hit;
+  }
+  function setCachedYouTubeSquareCover(videoId, src, quality) {
+    if (!videoId || !src) return;
+    if (ytSquareCoverCache.has(videoId)) ytSquareCoverCache.delete(videoId);
+    else if (ytSquareCoverCache.size >= YT_SQUARE_COVER_CACHE_MAX) {
+      const oldest = ytSquareCoverCache.keys().next().value;
+      if (oldest !== undefined) ytSquareCoverCache.delete(oldest);
+    }
+    ytSquareCoverCache.set(videoId, { src, quality });
+  }
+
+  function applyYouTubeCoverViaUnifiedSetter(finalSrc, videoId, quality, targetToken) {
+    const ytKey = `yt:${videoId}`;
+    [artImg, miniArt].filter(Boolean).forEach(el => el.classList.remove('yt-letterbox-crop'));
+    if (typeof window.applyActivePlayerCover === 'function') {
+      window.applyActivePlayerCover(finalSrc, ytKey, { quality, token: targetToken, applyTheme: true });
+      return;
+    }
+    if (artImg && artImg._ymsLastSrc !== finalSrc) { artImg._ymsLastSrc = finalSrc; artImg.src = finalSrc; }
+    if (typeof window.setBackdropCover === 'function') window.setBackdropCover(finalSrc);
+    else if (bgBlur && bgBlur._ymsLastSrc !== finalSrc) { bgBlur._ymsLastSrc = finalSrc; bgBlur.src = finalSrc; }
+    if (miniArt && miniArt._ymsLastSrc !== finalSrc) { miniArt._ymsLastSrc = finalSrc; miniArt.src = finalSrc; }
+    if (lrcHeaderArt && lrcHeaderArt._ymsLastSrc !== finalSrc) { lrcHeaderArt._ymsLastSrc = finalSrc; lrcHeaderArt.src = finalSrc; }
+    if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
+  }
+
   function applyCroppedYouTubeCoverFromUrl(url, videoId, targetToken = playbackToken) {
+    const cached = getCachedYouTubeSquareCover(videoId);
+    if (cached && cached.src) {
+      applyYouTubeCoverViaUnifiedSetter(cached.src, videoId, cached.quality, targetToken);
+      if (cached.quality >= 2) return;
+    }
     const loader = new Image();
     loader.crossOrigin = 'anonymous';
     loader.onload = () => {
@@ -1659,13 +1700,8 @@ var UnifiedPlaybackController = (() => {
       if (!activeYt || activeYt.videoId !== videoId) return;
       const squareDataUrl = cropYouTubeImageToSquareCover(loader);
       const finalSrc = squareDataUrl || url;
-      [artImg, miniArt].filter(Boolean).forEach(el => el.classList.remove('yt-letterbox-crop'));
-      if (artImg) artImg.src = finalSrc;
-      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(finalSrc);
-      else if (bgBlur) bgBlur.src = finalSrc;
-      if (miniArt) miniArt.src = finalSrc;
-      if (lrcHeaderArt) lrcHeaderArt.src = finalSrc;
-      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
+      if (squareDataUrl) setCachedYouTubeSquareCover(videoId, squareDataUrl, 1);
+      applyYouTubeCoverViaUnifiedSetter(finalSrc, videoId, 1, targetToken);
     };
     loader.onerror = () => {
       loader.onload = null;
@@ -1673,11 +1709,7 @@ var UnifiedPlaybackController = (() => {
       if (targetToken !== playbackToken || activeSource !== 'youtube') return;
       const activeYt = typeof YouTubeEngine !== 'undefined' ? YouTubeEngine.getCurrentTrack() : null;
       if (!activeYt || activeYt.videoId !== videoId) return;
-      if (artImg) artImg.src = url;
-      if (typeof window.setBackdropCover === 'function') window.setBackdropCover(url);
-      else if (bgBlur) bgBlur.src = url;
-      if (miniArt) miniArt.src = url;
-      if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
+      applyYouTubeCoverViaUnifiedSetter(url, videoId, 1, targetToken);
     };
     loader.src = url;
   }
@@ -1685,6 +1717,11 @@ var UnifiedPlaybackController = (() => {
   function loadBestYouTubeCoverImage(track, targetToken = playbackToken) {
     if (!track || !track.videoId) return;
     const videoId = track.videoId;
+    const cached = getCachedYouTubeSquareCover(videoId);
+    if (cached && cached.quality >= 2 && cached.src) {
+      applyYouTubeCoverViaUnifiedSetter(cached.src, videoId, 2, targetToken);
+      return;
+    }
     const immediateUrl = track.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
     applyCroppedYouTubeCoverFromUrl(immediateUrl, videoId, targetToken);
 
@@ -1702,13 +1739,8 @@ var UnifiedPlaybackController = (() => {
       if (probe.naturalWidth > 120) {
         track.thumbnail = maxresUrl;
         const squareHdUrl = cropYouTubeImageToSquareCover(probe) || maxresUrl;
-        [artImg, miniArt].filter(Boolean).forEach(el => el.classList.remove('yt-letterbox-crop'));
-        if (artImg) artImg.src = squareHdUrl;
-        if (typeof window.setBackdropCover === 'function') window.setBackdropCover(squareHdUrl);
-        else if (bgBlur) bgBlur.src = squareHdUrl;
-        if (miniArt) miniArt.src = squareHdUrl;
-        if (lrcHeaderArt) lrcHeaderArt.src = squareHdUrl;
-        if (typeof applyDynamicTheme === 'function' && artImg) applyDynamicTheme(artImg, targetToken);
+        setCachedYouTubeSquareCover(videoId, squareHdUrl, 2);
+        applyYouTubeCoverViaUnifiedSetter(squareHdUrl, videoId, 2, targetToken);
         if (typeof syncWebViewMediaSession === 'function') syncWebViewMediaSession(isAppPlayingNow(), true);
       }
     };
@@ -1731,29 +1763,42 @@ var UnifiedPlaybackController = (() => {
     if (!isRestore) {
       triggerCoverSlideTransition('next');
     }
-    if (typeof resetActivePlayerCoverState === 'function') resetActivePlayerCoverState();
+    const curCoverState = window._ymsActiveCoverState;
+    const sameTrackCoverLoaded = !!(curCoverState && curCoverState.trackKey === ytTrackKey && curCoverState.quality >= 1 && curCoverState.src);
+    if (!sameTrackCoverLoaded && typeof resetActivePlayerCoverState === 'function') {
+      resetActivePlayerCoverState();
+    }
 
     if (typeof checkTitleMarquee === 'function') checkTitleMarquee(track.title);
     const artistEl = document.getElementById('artist');
     const miniArtistEl = document.getElementById('mini-artist');
     const hvTitleEl = document.getElementById('hv-title');
     const hvArtistEl = document.getElementById('hv-artist');
-    if (artistEl) artistEl.innerText = `${displayArtist} • YouTube Music`;
-    if (miniArtistEl) miniArtistEl.innerText = `${displayArtist} • YT`;
-    if (hvTitleEl) hvTitleEl.innerText = track.title;
-    if (hvArtistEl) hvArtistEl.innerText = `${displayArtist} • YouTube Music`;
-    updateLyricsHeaderInfo(track.title, `${displayArtist} • YouTube Music`, track.thumbnail || defaultSvgCover);
+    const nextFullArtist = `${displayArtist} • YouTube Music`;
+    const nextMiniArtist = `${displayArtist} • YT`;
+    if (artistEl && artistEl.innerText !== nextFullArtist) artistEl.innerText = nextFullArtist;
+    if (miniArtistEl && miniArtistEl.innerText !== nextMiniArtist) miniArtistEl.innerText = nextMiniArtist;
+    if (hvTitleEl && hvTitleEl.innerText !== track.title) hvTitleEl.innerText = track.title;
+    if (hvArtistEl && hvArtistEl.innerText !== nextFullArtist) hvArtistEl.innerText = nextFullArtist;
+    const cachedSq = getCachedYouTubeSquareCover(track.videoId);
+    const headerCover = sameTrackCoverLoaded
+      ? curCoverState.src
+      : ((cachedSq && cachedSq.src) ? cachedSq.src : (track.thumbnail || defaultSvgCover));
+    updateLyricsHeaderInfo(track.title, nextFullArtist, headerCover);
 
     const curvedLabel = document.getElementById('vinyl-curved-label');
     if (curvedLabel) {
       const phrase = `${displayArtist.toUpperCase()} • ${track.title.toUpperCase()} • `;
-      curvedLabel.textContent = (phrase.repeat(5)).slice(0, 88);
+      const nextCurved = (phrase.repeat(5)).slice(0, 88);
+      if (curvedLabel.textContent !== nextCurved) curvedLabel.textContent = nextCurved;
     }
 
     loadBestYouTubeCoverImage(track, activeToken);
 
     const specBadge = document.getElementById('audio-spec-badge');
-    if (specBadge) specBadge.innerText = 'YOUTUBE MUSIC • POWERAMP STREAM';
+    if (specBadge && specBadge.innerText !== 'YOUTUBE MUSIC • POWERAMP STREAM') {
+      specBadge.innerText = 'YOUTUBE MUSIC • POWERAMP STREAM';
+    }
     const explicitRestorePos = (opts && typeof opts.restoredPosition === 'number') ? opts.restoredPosition : null;
     const resumePos = explicitRestorePos !== null
       ? Math.max(0, explicitRestorePos)
@@ -1762,8 +1807,10 @@ var UnifiedPlaybackController = (() => {
         : 0);
     const tc = document.getElementById('time-curr');
     const td = document.getElementById('time-dur');
-    if (tc) tc.innerText = fmtTime(resumePos);
-    if (td) td.innerText = track.duration > 0 ? fmtTime(track.duration) : '0:00';
+    const nextTc = fmtTime(resumePos);
+    const nextTd = track.duration > 0 ? fmtTime(track.duration) : '0:00';
+    if (tc && tc.innerText !== nextTc) tc.innerText = nextTc;
+    if (td && td.innerText !== nextTd) td.innerText = nextTd;
     renderWaveformBars(generateWaveHeights(`YT_${track.videoId}`), ytTrackKey);
     updateWaveformProgress((track.duration > 0 && resumePos > 0) ? Math.min(1, resumePos / track.duration) : 0);
 

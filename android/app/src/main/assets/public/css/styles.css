@@ -167,7 +167,7 @@
       filter: blur(var(--dyn-bg-blur, 34px)) saturate(var(--bg-saturation, 1.05));
       transform: translate3d(0, 0, 0);
       contain: strict;
-      transition: opacity 0.22s ease;
+      transition: none;
     }
     body.perf-tier-low .dyn-bg-stage,
     body.perf-tier-medium .dyn-bg-stage,
@@ -325,7 +325,7 @@
           rgba(var(--bg-grad-secondary-rgb, var(--bg-grad-rgb, var(--primary-rgb))), calc(0.20 * var(--bg-grad-strength, 0.32))) 0%,
           rgba(0, 0, 0, 0.22) 58%,
           rgba(0, 0, 0, 0.68) 100%);
-      transition: opacity 0.28s ease;
+      transition: none;
     }
     body.theme-light .bg-gradient-overlay {
       background:
@@ -376,6 +376,7 @@
     body.bg-out-of-scope .blur-backdrop,
     body.bg-out-of-scope .bg-gradient-overlay {
       opacity: 0 !important;
+      visibility: hidden !important;
       pointer-events: none !important;
     }
     body:not(.bg-grad-lists-enabled).on-folders-tab .bg-gradient-overlay,
@@ -384,16 +385,16 @@
     }
 
     .app-container {
-      position: relative; z-index: 1; display: flex; flex-direction: column; height: 100dvh;
+      position: relative; z-index: 2; display: flex; flex-direction: column; height: 100dvh;
       background: transparent;
       padding-top: var(--safe-top);
       padding-bottom: calc(76px + var(--safe-bottom));
     }
     body.bg-out-of-scope .app-container {
-      background: var(--bg) !important;
+      background: var(--bg);
     }
 
-    /* Tab Layering */
+    /* Tab Layering: crisp zero-flicker activation in Android WebView */
     .tab-content {
       flex: 1; min-height: 0; display: none; padding: 10px 18px;
       overflow-y: auto; overflow-x: hidden;
@@ -401,15 +402,13 @@
       overscroll-behavior-y: contain;
       -webkit-overflow-scrolling: touch;
     }
-    .tab-content.active {
-      display: flex; flex-direction: column;
-      animation: tabFadeIn 0.16s var(--ease-out-expo) both;
-    }
-    .tab-content.active.slide-from-right {
-      animation: tabSlideFromRight 0.18s var(--ease-out-expo) both;
-    }
+    .tab-content.active,
+    .tab-content.active.slide-from-right,
     .tab-content.active.slide-from-left {
-      animation: tabSlideFromLeft 0.18s var(--ease-out-expo) both;
+      display: flex; flex-direction: column;
+      animation: none;
+      opacity: 1;
+      transform: none;
     }
     #tab-player.active {
       justify-content: space-between;
@@ -428,7 +427,7 @@
       padding-bottom: 10px;
     }
     @keyframes tabStaticFadeIn {
-      from { opacity: 0.98; }
+      from { opacity: 1; }
       to { opacity: 1; }
     }
     body.has-mini-player #tab-lyrics.active {
@@ -442,15 +441,15 @@
     body.has-mini-player.has-multiselect-bar #tab-folders { padding-bottom: calc(256px + var(--safe-bottom)); }
 
     @keyframes tabFadeIn {
-      from { opacity: 0.94; transform: translate3d(0, 4px, 0); }
+      from { opacity: 1; transform: none; }
       to { opacity: 1; transform: none; }
     }
     @keyframes tabSlideFromRight {
-      from { opacity: 0.95; transform: translate3d(12px, 0, 0); }
+      from { opacity: 1; transform: none; }
       to { opacity: 1; transform: none; }
     }
     @keyframes tabSlideFromLeft {
-      from { opacity: 0.95; transform: translate3d(-12px, 0, 0); }
+      from { opacity: 1; transform: none; }
       to { opacity: 1; transform: none; }
     }
     #tab-player.layout-transitioning .art-wrapper,
@@ -3325,14 +3324,18 @@
       display: none;
       opacity: 0.004;
       pointer-events: none;
-      z-index: 1;
-      transition: opacity 0.16s ease;
+      z-index: -1;
+      transition: none;
     }
     body.source-youtube .yt-player-dock {
       display: block;
     }
-    body.source-youtube.on-player-tab .yt-player-dock {
-      will-change: opacity;
+    body.source-youtube:not(.on-player-tab):not(.yms-in-pip) .yt-player-dock,
+    body.source-youtube.player-mode-half-vinyl:not(.yms-in-pip) .yt-player-dock {
+      transform: translate3d(-200vw, -200vh, 0);
+      opacity: 0.002;
+      pointer-events: none;
+      z-index: -1;
     }
     /* Poweramp & Full-Vinyl modes on Player tab: show uncropped 16:9 video centered */
     body.source-youtube.on-player-tab:not(.player-mode-half-vinyl) .yt-player-dock {
@@ -3348,10 +3351,10 @@
       pointer-events: none;
     }
     /* Half-Vinyl mode: hide video player visually, show cropped thumbnail inside vinyl disc */
-    body.source-youtube.player-mode-half-vinyl .yt-player-dock {
-      opacity: 0.004;
+    body.source-youtube.player-mode-half-vinyl:not(.yms-in-pip) .yt-player-dock {
+      opacity: 0.002;
       pointer-events: none;
-      z-index: 1;
+      z-index: -1;
     }
     /* Below-Video YouTube Lyrics (Poweramp & Normal Vinyl modes only; zero card/border/bg/blur) */
     .yt-player-lyrics {
@@ -3891,22 +3894,20 @@
        POWERAMP-STYLE PLAYLIST HUB, DETAIL, BATCH SELECT & DRAG-DROP
        ============================================================ */
     @keyframes paSlideInRight {
-      from { opacity: 0.95; transform: translate3d(14px, 0, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 1; transform: none; }
+      to { opacity: 1; transform: none; }
     }
     @keyframes paSlideInLeft {
-      from { opacity: 0.95; transform: translate3d(-14px, 0, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 1; transform: none; }
+      to { opacity: 1; transform: none; }
     }
     @keyframes paCardStagger {
-      from { opacity: 0.96; transform: translate3d(0, 4px, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 1; transform: none; }
+      to { opacity: 1; transform: none; }
     }
-    .pa-view-enter-right {
-      animation: paSlideInRight 0.18s var(--ease-out-expo) both;
-    }
+    .pa-view-enter-right,
     .pa-view-enter-left {
-      animation: paSlideInLeft 0.18s var(--ease-out-expo) both;
+      animation: none;
     }
 
     /* Library Shared Toolbar & Search Wrap */
