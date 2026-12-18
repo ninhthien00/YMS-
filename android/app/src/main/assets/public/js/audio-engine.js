@@ -33,6 +33,11 @@ const NativeAudioBridgeState = window.NativeAudioBridgeState = {
   hasHybridYouTube: false,
   trackKey: '',
   trackUri: '',
+  trackGeneration: 0,
+  nativeSessionId: '',
+  lastStateVersion: 0,
+  queueIndex: -1,
+  queueTrackIds: [],
   isPlaying: false,
   positionSec: 0,
   durationSec: 0,
@@ -1377,7 +1382,10 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
         });
 
     Promise.resolve(nativePromise).then((snapRes) => {
-      if (playbackToken !== myToken) return;
+      if (playbackToken !== myToken) {
+        if (window.YMSDiag) window.YMSDiag.recordDrop('', 'stale_native_play_resolve', { songKey, expectedToken: myToken, actualToken: playbackToken });
+        return;
+      }
       if (snapRes && snapRes.success) {
         NativeAudioBridgeState.nativeQueueActive = true;
         NativeAudioBridgeState.queueSignature = qDesc.queueSignature;
@@ -2192,7 +2200,7 @@ var UnifiedPlaybackController = (() => {
     if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
   }
 
-  function syncLocalTrackFromNative(trackKey, nativeQueueIdx = -1, trackUri = '') {
+  function syncLocalTrackFromNative(trackKey, nativeQueueIdx = -1, trackUri = '', queueTrackIds = null) {
     if (activeSource === 'youtube') {
       if (typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.pause === 'function') YouTubeEngine.pause();
       document.body.classList.remove('source-youtube', 'yt-interaction-needed');
@@ -2203,10 +2211,13 @@ var UnifiedPlaybackController = (() => {
     }
     activeSource = 'local';
     if (Array.isArray(activeQueue) && activeQueue.length > 0 && trackKey) {
+      const targetKey = (Array.isArray(queueTrackIds) && nativeQueueIdx >= 0 && nativeQueueIdx < queueTrackIds.length && queueTrackIds[nativeQueueIdx])
+        ? String(queueTrackIds[nativeQueueIdx])
+        : String(trackKey);
       const matchesQueueItem = (it) => !!(it && it.source !== 'youtube' && (
-        (it.key && it.key === trackKey) ||
+        (it.key && (it.key === trackKey || it.key === targetKey)) ||
         (trackUri && it.uri && it.uri === trackUri) ||
-        (it.fileName && it.fileName === trackKey)
+        (it.fileName && (it.fileName === trackKey || it.fileName === targetKey))
       ));
       if (nativeQueueIdx >= 0 && nativeQueueIdx < activeQueue.length && matchesQueueItem(activeQueue[nativeQueueIdx])) {
         activeQueueIndex = nativeQueueIdx;
@@ -2303,6 +2314,7 @@ function toggleFavorite() {
 function bindAudioElementEvents() {
   if (!audio || audio.dataset.ymsBound === '1') return;
   audio.dataset.ymsBound = '1';
+  if (window.YMSDiag) window.YMSDiag.registerListener('audioElement');
 
   audio.addEventListener('play', () => {
     if (NativeAudioBridgeState.usingNative) {
@@ -2466,20 +2478,26 @@ function bindAudioElementEvents() {
   };
 }
 
-function hydrateLocalTrackUIFromNativeSong(song, idx, posSec, durSec, isPlayingNow) {
+function hydrateLocalTrackUIFromNativeSong(song, idx, posSec, durSec, isPlayingNow, opts = {}) {
   window.curIndex = idx;
   const songKey = getSongPrimaryKey(song);
   const myToken = bumpPlaybackToken();
+  const myGen = Number(opts.trackGeneration || NativeAudioBridgeState.trackGeneration || 0);
+  const corrId = opts.correlationId || '';
   if (pendingRestoreSeek && pendingRestoreSeek.source === 'local') {
     window.pendingRestoreSeek = null;
   }
 
-  if (activeHqCoverBlobUrl && String(activeHqCoverBlobUrl).startsWith('blob:')) {
-    try { URL.revokeObjectURL(activeHqCoverBlobUrl); } catch (e) {}
+  const prevCovState = window._ymsActiveCoverState;
+  const coverAlreadySameSong = !!(prevCovState && prevCovState.trackKey === songKey);
+  if (!coverAlreadySameSong) {
+    if (activeHqCoverBlobUrl && String(activeHqCoverBlobUrl).startsWith('blob:')) {
+      try { URL.revokeObjectURL(activeHqCoverBlobUrl); } catch (e) {}
+    }
+    activeHqCoverBlobUrl = null;
+    window.activeHqCoverBlobUrl = null;
+    if (typeof resetActivePlayerCoverState === 'function') resetActivePlayerCoverState();
   }
-  activeHqCoverBlobUrl = null;
-  window.activeHqCoverBlobUrl = null;
-  if (typeof resetActivePlayerCoverState === 'function') resetActivePlayerCoverState();
 
   if (typeof checkTitleMarquee === 'function') checkTitleMarquee(song.title);
   const artistAlbumStr = song.album && song.album !== song.folder ? `${song.artist} - ${song.album}` : song.artist;
@@ -2491,7 +2509,7 @@ function hydrateLocalTrackUIFromNativeSong(song, idx, posSec, durSec, isPlayingN
   if (cachedMiniArtistEl && cachedMiniArtistEl.innerText !== song.artist) cachedMiniArtistEl.innerText = song.artist;
   if (cachedHvTitleEl && cachedHvTitleEl.innerText !== song.title) cachedHvTitleEl.innerText = song.title;
   if (cachedHvArtistEl && cachedHvArtistEl.innerText !== song.artist) cachedHvArtistEl.innerText = song.artist;
-  updateLyricsHeaderInfo(song.title, artistAlbumStr, song.coverUrl || defaultSvgCover);
+  updateLyricsHeaderInfo(song.title, artistAlbumStr, (!coverAlreadySameSong ? (song.coverUrl || defaultSvgCover) : undefined));
 
   cachedCurvedLabelEl = getCachedAudioEl(cachedCurvedLabelEl, 'vinyl-curved-label');
   if (cachedCurvedLabelEl) {
@@ -2514,18 +2532,31 @@ function hydrateLocalTrackUIFromNativeSong(song, idx, posSec, durSec, isPlayingN
   applyActivePlayerCover(thumbCover, songKey, { quality: isDefaultCover(thumbCover) ? 0 : 1, token: myToken, applyTheme: true });
 
   const isNativeSongUri = !!(song.uri && (typeof isNativePlayableTrackUri === 'function' ? isNativePlayableTrackUri(song.uri) : String(song.uri).startsWith('content://')));
+  const isCallbackCurrent = () => {
+    const curAtResolve = allSongs[curIndex];
+    const curGen = Number(NativeAudioBridgeState.trackGeneration || 0);
+    const genOk = (myGen === 0 || curGen === 0 || curGen === myGen);
+    return playbackToken === myToken && genOk && !!curAtResolve && getSongPrimaryKey(curAtResolve) === songKey;
+  };
+
   if ((song.coverFp || isNativeSongUri) && isDefaultCover(thumbCover) && typeof ensureSongCoverLoaded === 'function') {
     ensureSongCoverLoaded(song, { maxDim: 512 }).then(cachedCover => {
-      const curAtResolve = allSongs[curIndex];
-      if (playbackToken !== myToken || !curAtResolve || getSongPrimaryKey(curAtResolve) !== songKey || !cachedCover || isDefaultCover(cachedCover) || activeHqCoverBlobUrl) return;
+      if (!isCallbackCurrent()) {
+        if (window.YMSDiag) window.YMSDiag.recordDrop(corrId, 'stale_hydrate_thumb_cover', { songKey, myToken, myGen });
+        return;
+      }
+      if (!cachedCover || isDefaultCover(cachedCover) || activeHqCoverBlobUrl) return;
       applyActivePlayerCover(cachedCover, songKey, { quality: 1, token: myToken, applyTheme: true });
     });
   }
   if (isNativeSongUri && typeof ensureNativeHqCoverDataUrlForSong === 'function') {
     const hqMaxDim = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? (window.YMSPerf.getProfile().hqCoverMaxDim || 1024) : 1024;
     ensureNativeHqCoverDataUrlForSong(song, { maxDim: hqMaxDim }).then(hqDataUrl => {
-      const curAtResolve = allSongs[curIndex];
-      if (playbackToken !== myToken || !curAtResolve || getSongPrimaryKey(curAtResolve) !== songKey || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
+      if (!isCallbackCurrent()) {
+        if (window.YMSDiag) window.YMSDiag.recordDrop(corrId, 'stale_hydrate_hq_cover', { songKey, myToken, myGen });
+        return;
+      }
+      if (!hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
       if (activeHqCoverBlobUrl && activeHqCoverBlobUrl.startsWith('blob:')) URL.revokeObjectURL(activeHqCoverBlobUrl);
       activeHqCoverBlobUrl = hqDataUrl;
       window.activeHqCoverBlobUrl = hqDataUrl;
@@ -2548,10 +2579,11 @@ function hydrateLocalTrackUIFromNativeSong(song, idx, posSec, durSec, isPlayingN
 }
 
 let _lastNativeSnapshotVersion = 0;
+let _lastNativeTrackGeneration = 0;
 let _lastNativeSessionId = '';
 let _nativeSnapshotApplyDepth = 0;
 
-function applyNativePlaybackSnapshot(snap, reason = '') {
+function applyNativePlaybackSnapshot(snap, reason = '', correlationId = '') {
   if (!snap || !snap.available) return;
 
   _nativeSnapshotApplyDepth++;
@@ -2560,18 +2592,46 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
     const activeSrc = typeof UnifiedPlaybackController !== 'undefined' ? UnifiedPlaybackController.getActiveSource() : 'local';
     const lastAct = String(snap.lastAction || reason || '');
     const snapSessionId = snap.nativeSessionId ? String(snap.nativeSessionId) : '';
+    const snapGen = Number(snap.trackGeneration || 0);
     const snapVer = Number(snap.stateVersion || 0);
 
-    if (snapSessionId) {
-      if (_lastNativeSessionId && snapSessionId !== _lastNativeSessionId) {
-        _lastNativeSnapshotVersion = 0;
+    const sameSession = !snapSessionId || !_lastNativeSessionId || snapSessionId === _lastNativeSessionId;
+    if (!sameSession) {
+      _lastNativeSnapshotVersion = 0;
+      _lastNativeTrackGeneration = 0;
+    }
+    if (snapSessionId) _lastNativeSessionId = snapSessionId;
+
+    if (sameSession) {
+      if (snapGen > 0 && _lastNativeTrackGeneration > 0 && snapGen < _lastNativeTrackGeneration) {
+        if (window.YMSDiag) {
+          window.YMSDiag.recordDrop(correlationId, 'stale_track_generation', {
+            snapGen,
+            currentGen: _lastNativeTrackGeneration,
+            trackId: snap.trackId || '',
+            reason
+          });
+        }
+        return;
       }
-      _lastNativeSessionId = snapSessionId;
+      if ((snapGen === 0 || snapGen === _lastNativeTrackGeneration) && snapVer > 0 && snapVer < _lastNativeSnapshotVersion) {
+        if (window.YMSDiag) {
+          window.YMSDiag.recordDrop(correlationId, 'stale_state_version', {
+            snapVer,
+            currentVer: _lastNativeSnapshotVersion,
+            snapGen,
+            trackId: snap.trackId || '',
+            reason
+          });
+        }
+        return;
+      }
     }
-    if (snapVer > 0 && snapVer < _lastNativeSnapshotVersion) {
-      return;
-    }
-    if (snapVer > _lastNativeSnapshotVersion) {
+
+    if (snapGen > _lastNativeTrackGeneration) {
+      _lastNativeTrackGeneration = snapGen;
+      _lastNativeSnapshotVersion = snapVer;
+    } else if (snapVer > _lastNativeSnapshotVersion) {
       _lastNativeSnapshotVersion = snapVer;
     }
 
@@ -2583,6 +2643,9 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
         NativeAudioBridgeState.isPlaying = false;
         NativeAudioBridgeState.trackKey = '';
         NativeAudioBridgeState.trackUri = '';
+        NativeAudioBridgeState.trackGeneration = 0;
+        NativeAudioBridgeState.queueIndex = -1;
+        NativeAudioBridgeState.queueTrackIds = [];
         if (activeSrc !== 'youtube' && typeof syncPlaybackUI === 'function') {
           syncPlaybackUI(false);
         }
@@ -2592,7 +2655,7 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
 
     const isRecoveryReason = reason === 'startup_idb_hydrated' || reason === 'startup_reconcile' ||
       reason === 'webview_resume' || reason === 'visibility_visible' || reason === 'pageshow' ||
-      reason === 'native_onAppResumed' || reason === 'pip_init';
+      reason === 'native_onAppResumed' || reason === 'pip_init' || reason === 'overlay_permission_changed';
     if (activeSrc === 'youtube' && !isRecoveryReason && !snap.isPlaying) {
       return;
     }
@@ -2600,6 +2663,7 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
     silenceWebViewAudioElement();
 
     const prevTrackKey = NativeAudioBridgeState.trackKey;
+    const prevTrackGen = NativeAudioBridgeState.trackGeneration;
     const nextTrackKey = String(snap.trackId || '');
     const nextUri = String(snap.trackUri || '');
     const nextPlaying = !!snap.isPlaying;
@@ -2610,6 +2674,11 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
     NativeAudioBridgeState.nativeQueueActive = true;
     NativeAudioBridgeState.trackKey = nextTrackKey;
     NativeAudioBridgeState.trackUri = nextUri;
+    NativeAudioBridgeState.trackGeneration = snapGen > 0 ? snapGen : NativeAudioBridgeState.trackGeneration;
+    NativeAudioBridgeState.nativeSessionId = snapSessionId;
+    NativeAudioBridgeState.lastStateVersion = snapVer;
+    NativeAudioBridgeState.queueIndex = typeof snap.queueIndex === 'number' ? snap.queueIndex : -1;
+    if (Array.isArray(snap.queueTrackIds)) NativeAudioBridgeState.queueTrackIds = snap.queueTrackIds;
     NativeAudioBridgeState.isPlaying = nextPlaying;
     NativeAudioBridgeState.positionSec = nextPos;
     NativeAudioBridgeState.durationSec = nextDur;
@@ -2649,7 +2718,23 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
       (curUiKey === resolvedSongKey || curUiKey === nextTrackKey || (nextUri && curSong && curSong.uri === nextUri));
 
     if (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.syncLocalTrackFromNative === 'function') {
-      UnifiedPlaybackController.syncLocalTrackFromNative(resolvedSongKey || nextTrackKey, typeof snap.queueIndex === 'number' ? snap.queueIndex : -1, nextUri);
+      UnifiedPlaybackController.syncLocalTrackFromNative(
+        resolvedSongKey || nextTrackKey,
+        typeof snap.queueIndex === 'number' ? snap.queueIndex : -1,
+        nextUri,
+        Array.isArray(snap.queueTrackIds) ? snap.queueTrackIds : null
+      );
+    }
+
+    if (window.YMSDiag && correlationId) {
+      window.YMSDiag.log(correlationId, 'step_c_diff_apply', {
+        trackId: resolvedSongKey || nextTrackKey,
+        trackGeneration: NativeAudioBridgeState.trackGeneration,
+        queueIndex: NativeAudioBridgeState.queueIndex,
+        isSameTrackAlreadyHydrated,
+        isPlaying: nextPlaying,
+        posSec: Math.round(nextPos * 10) / 10
+      });
     }
 
     if (songIdx >= 0) {
@@ -2660,7 +2745,11 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
         if (pendingRestoreSeek && pendingRestoreSeek.source === 'local') {
           window.pendingRestoreSeek = null;
         }
-        if (typeof fetchLyrics === 'function' && (!window.ymsLyricsTrackKey || (window.ymsLyricsLoadState !== 'ready' && window.ymsLyricsLoadState !== 'empty' && window.ymsLyricsLoadState !== 'loading'))) {
+        // Diff-only: preserve cover art, waveform, and animations; only fill missing assets
+        if (_renderedWaveformTrackKey !== stableKey && typeof renderWaveformBars === 'function' && typeof generateWaveHeights === 'function') {
+          renderWaveformBars(generateWaveHeights(stableSong.uri || stableSong.fileName), stableKey);
+        }
+        if (typeof fetchLyrics === 'function' && (!window.ymsLyricsTrackKey || window.ymsLyricsTrackKey !== getLyricsCacheKey?.(stableSong) || (window.ymsLyricsLoadState !== 'ready' && window.ymsLyricsLoadState !== 'empty' && window.ymsLyricsLoadState !== 'loading'))) {
           fetchLyrics(stableSong, window.playbackToken);
         }
         const covState = window._ymsActiveCoverState;
@@ -2670,10 +2759,14 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
             applyActivePlayerCover(thumbCover, stableKey, { quality: 1, token: window.playbackToken, applyTheme: true });
           } else if (stableSong.uri && typeof ensureNativeHqCoverDataUrlForSong === 'function') {
             const myTok = window.playbackToken;
+            const myGen = NativeAudioBridgeState.trackGeneration;
             const hqMaxDim = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? (window.YMSPerf.getProfile().hqCoverMaxDim || 1024) : 1024;
             ensureNativeHqCoverDataUrlForSong(stableSong, { maxDim: hqMaxDim }).then(hqDataUrl => {
               const curAtResolve = allSongs[curIndex];
-              if (window.playbackToken !== myTok || !curAtResolve || getSongPrimaryKey(curAtResolve) !== stableKey || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) return;
+              const curGenNow = Number(NativeAudioBridgeState.trackGeneration || 0);
+              if (window.playbackToken !== myTok || (myGen && curGenNow && curGenNow !== myGen) || !curAtResolve || getSongPrimaryKey(curAtResolve) !== stableKey || !hqDataUrl || !hqDataUrl.startsWith('data:image/')) {
+                return;
+              }
               if (activeHqCoverBlobUrl && activeHqCoverBlobUrl.startsWith('blob:')) URL.revokeObjectURL(activeHqCoverBlobUrl);
               activeHqCoverBlobUrl = hqDataUrl;
               window.activeHqCoverBlobUrl = hqDataUrl;
@@ -2685,9 +2778,12 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
         if (prevTrackKey && prevTrackKey !== nextTrackKey && (reason === 'native_exo_transition' || reason === 'native_next' || reason === 'native_prev')) {
           triggerCoverSlideTransition(reason === 'native_prev' ? 'prev' : 'next');
         }
-        hydrateLocalTrackUIFromNativeSong(allSongs[songIdx], songIdx, nextPos, nextDur, nextPlaying);
+        hydrateLocalTrackUIFromNativeSong(allSongs[songIdx], songIdx, nextPos, nextDur, nextPlaying, {
+          trackGeneration: NativeAudioBridgeState.trackGeneration,
+          correlationId
+        });
       }
-    } else if (nextTrackKey && curUiKey !== nextTrackKey) {
+    } else if (nextTrackKey && (curUiKey !== nextTrackKey || prevTrackGen !== NativeAudioBridgeState.trackGeneration)) {
       if (typeof checkTitleMarquee === 'function' && snap.title) checkTitleMarquee(snap.title);
       cachedArtistEl = getCachedAudioEl(cachedArtistEl, 'artist');
       cachedMiniArtistEl = getCachedAudioEl(cachedMiniArtistEl, 'mini-artist');
@@ -2697,6 +2793,9 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
       if (cachedMiniArtistEl && snap.artist && cachedMiniArtistEl.innerText !== snap.artist) cachedMiniArtistEl.innerText = snap.artist;
       if (cachedHvTitleEl && snap.title && cachedHvTitleEl.innerText !== snap.title) cachedHvTitleEl.innerText = snap.title;
       if (cachedHvArtistEl && snap.artist && cachedHvArtistEl.innerText !== snap.artist) cachedHvArtistEl.innerText = snap.artist;
+      if (_renderedWaveformTrackKey !== nextTrackKey) {
+        renderWaveformBars(generateWaveHeights(nextUri || nextTrackKey), nextTrackKey);
+      }
     }
 
     if (songIdx >= 0 && allSongs[songIdx] && nextDur > 0 && (!allSongs[songIdx].duration || Math.abs(allSongs[songIdx].duration - nextDur) > 1.5)) {
@@ -2735,6 +2834,7 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
       }
     }
 
+    if (typeof updateMiniPlayerVisibility === 'function') updateMiniPlayerVisibility();
     if (typeof syncPlaybackUI === 'function') syncPlaybackUI(nextPlaying);
     if (nextPlaying && typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
     if (typeof syncLyricsRealTime === 'function' && !document.hidden) syncLyricsRealTime(false);
@@ -2749,31 +2849,48 @@ function applyNativePlaybackSnapshot(snap, reason = '') {
 window.applyNativePlaybackSnapshot = applyNativePlaybackSnapshot;
 
 let _reconcileInFlightPromise = null;
-let _reconcileQueuedReason = null;
+let _reconcileQueuedMeta = null;
 
-async function reconcileWithNativePlaybackState(reason = 'reconcile') {
+async function reconcileWithNativePlaybackState(reason = 'reconcile', correlationId = '') {
   if (!shouldUseNativeLocalAudioEngine() || typeof window.YMSNativeBridge.nativeGetPlaybackSnapshot !== 'function') {
     return null;
   }
   if (_reconcileInFlightPromise) {
-    _reconcileQueuedReason = reason;
+    _reconcileQueuedMeta = { reason, correlationId };
+    if (window.YMSDiag) window.YMSDiag.noteCoalescedTrigger(correlationId, reason);
     return _reconcileInFlightPromise;
   }
 
   _reconcileInFlightPromise = (async () => {
     let latestSnap = null;
-    let activeReason = reason;
+    let activeMeta = { reason, correlationId };
     while (true) {
-      _reconcileQueuedReason = null;
+      _reconcileQueuedMeta = null;
       try {
-        const snap = await window.YMSNativeBridge.nativeGetPlaybackSnapshot();
+        const snap = await window.YMSNativeBridge.nativeGetPlaybackSnapshot({
+          reason: activeMeta.reason,
+          correlationId: activeMeta.correlationId
+        });
         latestSnap = snap;
+        if (window.YMSDiag && activeMeta.correlationId) {
+          window.YMSDiag.log(activeMeta.correlationId, 'step_b_snapshot_received', {
+            available: !!(snap && snap.available),
+            nativeEngineActive: !!(snap && snap.nativeEngineActive),
+            hasTrack: !!(snap && snap.hasTrack),
+            source: snap && snap.source ? snap.source : '',
+            trackId: snap && snap.trackId ? snap.trackId : '',
+            trackGeneration: snap ? Number(snap.trackGeneration || 0) : 0,
+            stateVersion: snap ? Number(snap.stateVersion || 0) : 0,
+            queueIndex: snap && typeof snap.queueIndex === 'number' ? snap.queueIndex : -1,
+            isPlaying: !!(snap && snap.isPlaying)
+          });
+        }
         if (snap && snap.available) {
-          applyNativePlaybackSnapshot(snap, activeReason);
+          applyNativePlaybackSnapshot(snap, activeMeta.reason, activeMeta.correlationId);
         }
       } catch (e) {}
-      if (!_reconcileQueuedReason) break;
-      activeReason = _reconcileQueuedReason;
+      if (!_reconcileQueuedMeta) break;
+      activeMeta = _reconcileQueuedMeta;
     }
     return latestSnap;
   })();
@@ -2786,6 +2903,258 @@ async function reconcileWithNativePlaybackState(reason = 'reconcile') {
 }
 window.reconcileWithNativePlaybackState = reconcileWithNativePlaybackState;
 
+function ensureDefaultIdlePlayerVisuals() {
+  const hasTrack = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.hasActiveTrack()) ||
+    (typeof window.curIndex === 'number' && window.curIndex !== -1) ||
+    !!(NativeAudioBridgeState.usingNative && NativeAudioBridgeState.trackKey);
+  if (hasTrack) return false;
+  if (!_renderedWaveformTrackKey && cachedWaveBars.length === 0) {
+    renderWaveformBars(generateWaveHeights('YMS_DEFAULT'), '');
+  }
+  if (typeof window.defaultSvgCover === 'string' && typeof window.applyActivePlayerCover === 'function') {
+    const covState = window._ymsActiveCoverState;
+    if (!covState || !covState.src) {
+      window.applyActivePlayerCover(window.defaultSvgCover, '', { quality: 0, applyTheme: false });
+    }
+  }
+  if (typeof updateMiniPlayerVisibility === 'function') updateMiniPlayerVisibility();
+  return true;
+}
+window.ensureDefaultIdlePlayerVisuals = ensureDefaultIdlePlayerVisuals;
+
+/* ==========================================================================
+   YMSResumeCoordinator — Unified Single-Pipeline Step A -> B -> C -> D Lifecycle
+   - Coalesces visibilitychange, pageshow, focus, onAppResumed, onWebViewResume
+     into one correlationId-tagged resume cycle
+   - Zero duplicate listeners, zero fixed setTimeout race workarounds
+   ========================================================================== */
+const YMSResumeCoordinator = (() => {
+  let _installed = false;
+  let _inFlightPromise = null;
+  let _activeCorrelationId = '';
+  let _queuedHighSignalSource = '';
+  let _lastResumeCompletedAt = 0;
+  let _sawHiddenSinceLastResume = false;
+  const _hooks = {
+    onBeforeBackground: [],
+    onBeforeReconcile: [],
+    onFlushCommands: [],
+    onForegroundReconciled: []
+  };
+
+  function safeInvokeHookList(list, arg) {
+    for (let i = 0; i < list.length; i++) {
+      try {
+        list[i](arg);
+      } catch (_e) {}
+    }
+  }
+
+  async function runSingleCycle(initialSource) {
+    let activeSource = String(initialSource || 'resume');
+    let lastSnap = null;
+    while (true) {
+      _queuedHighSignalSource = '';
+      const cid = window.YMSDiag ? window.YMSDiag.beginResumeCycle(activeSource) : '';
+      _activeCorrelationId = cid;
+
+      // Step A: Foreground normalization & closing external PiP overlays (no engine recreation / autoplay)
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.remove('app-hidden');
+      }
+      _sawHiddenSinceLastResume = false;
+      safeInvokeHookList(_hooks.onBeforeReconcile, { source: activeSource, correlationId: cid });
+
+      // Step B -> C -> D: Fetch unified Native snapshot & apply diff-only state
+      if (typeof reconcileWithNativePlaybackState === 'function') {
+        lastSnap = await reconcileWithNativePlaybackState(activeSource, cid);
+      }
+      for (let i = 0; i < _hooks.onFlushCommands.length; i++) {
+        try {
+          await Promise.resolve(_hooks.onFlushCommands[i]({ source: activeSource, correlationId: cid }));
+        } catch (_e) {}
+      }
+
+      // Restore UI visual loops only after Step B+C state is reconciled
+      if (typeof window.syncDynamicBgMotion === 'function') window.syncDynamicBgMotion();
+      if (typeof window.shouldRunVisualizer === 'function' && window.shouldRunVisualizer() && typeof window.startVisualizerLoop === 'function') {
+        window.startVisualizerLoop();
+      }
+      if (typeof window.YMSVinylRotation !== 'undefined' && typeof window.YMSVinylRotation.sync === 'function') {
+        window.YMSVinylRotation.sync();
+      }
+      if (typeof window.refreshPeekLyricMarquee === 'function') window.refreshPeekLyricMarquee();
+      if (typeof document !== 'undefined' && document.body && document.body.classList.contains('on-player-tab') && typeof window.checkTitleMarquee === 'function') {
+        window.checkTitleMarquee();
+      }
+      if (typeof window.refreshYouTubePlayerLyrics === 'function') window.refreshYouTubePlayerLyrics(true);
+      if (typeof window.ensurePlaybackSyncLoop === 'function') window.ensurePlaybackSyncLoop();
+
+      const lyricsTab = typeof document !== 'undefined' ? document.getElementById('tab-lyrics') : null;
+      if (lyricsTab && lyricsTab.classList.contains('active') && Array.isArray(window.lrcData) && window.lrcData.length > 0 && typeof window.syncLyricsRealTime === 'function') {
+        window.syncLyricsRealTime(true);
+      }
+      if (typeof window.isAppPlayingNow === 'function' && window.isAppPlayingNow() && typeof window.updateWakeLockForPlayback === 'function') {
+        window.updateWakeLockForPlayback(true);
+      }
+      if (typeof window.updateNetworkBadge === 'function') window.updateNetworkBadge();
+      if (typeof window.updateYouTubeOfflineBanner === 'function') window.updateYouTubeOfflineBanner();
+      if (typeof window.YouTubeOAuthModule !== 'undefined' && typeof window.YouTubeOAuthModule.onAppResume === 'function') {
+        window.YouTubeOAuthModule.onAppResume();
+      }
+
+      safeInvokeHookList(_hooks.onForegroundReconciled, {
+        source: activeSource,
+        correlationId: cid,
+        snapshot: lastSnap,
+        nativeOwnsPlayback: !!(NativeAudioBridgeState.usingNative)
+      });
+
+      const qState = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getQueueState === 'function')
+        ? UnifiedPlaybackController.getQueueState()
+        : null;
+      if (window.YMSDiag) {
+        window.YMSDiag.finishResumeCycle(cid, {
+          trackIdAfter: NativeAudioBridgeState.usingNative ? NativeAudioBridgeState.trackKey : undefined,
+          queueIndex: qState && typeof qState.index === 'number' ? qState.index : -1,
+          trackGeneration: NativeAudioBridgeState.trackGeneration
+        });
+      }
+      _activeCorrelationId = '';
+      _lastResumeCompletedAt = Date.now();
+
+      if (!_queuedHighSignalSource) break;
+      activeSource = _queuedHighSignalSource;
+    }
+    return lastSnap;
+  }
+
+  function handlePause(reason = 'background') {
+    _sawHiddenSinceLastResume = true;
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.add('app-hidden');
+    }
+    if (typeof window.syncDynamicBgMotion === 'function') window.syncDynamicBgMotion();
+    if (typeof window.stopVisualizerLoop === 'function') window.stopVisualizerLoop(true);
+    if (typeof window.stopPlaybackSyncLoop === 'function') window.stopPlaybackSyncLoop();
+    if (typeof window.YMSVinylRotation !== 'undefined' && typeof window.YMSVinylRotation.sync === 'function') {
+      window.YMSVinylRotation.sync();
+    }
+    if (typeof window.savePlaybackStateNow === 'function') {
+      try { window.savePlaybackStateNow(); } catch (_e) {}
+    }
+    safeInvokeHookList(_hooks.onBeforeBackground, { reason });
+    if (window.YMSDiag) window.YMSDiag.log('', 'pause_background', { reason });
+  }
+
+  function handleResume(source = 'resume') {
+    const src = String(source || 'resume');
+    const isExplicitNativeOrWebView = src === 'native_onAppResumed' || src === 'webview_resume' || src === 'overlay_permission_changed';
+    if (typeof document !== 'undefined' && document.hidden && !isExplicitNativeOrWebView) {
+      return Promise.resolve(null);
+    }
+
+    if (_inFlightPromise) {
+      if (window.YMSDiag) window.YMSDiag.noteCoalescedTrigger(_activeCorrelationId, src);
+      if (src !== 'window_focus') {
+        _queuedHighSignalSource = src;
+      }
+      return _inFlightPromise;
+    }
+
+    // Coalesce trailing window_focus echo immediately after an active resume cycle
+    if (src === 'window_focus' && !_sawHiddenSinceLastResume && _lastResumeCompletedAt > 0 && (Date.now() - _lastResumeCompletedAt) < 350) {
+      return Promise.resolve(null);
+    }
+
+    _inFlightPromise = runSingleCycle(src).finally(() => {
+      _inFlightPromise = null;
+    });
+    return _inFlightPromise;
+  }
+
+  function registerHooks(hookMap) {
+    if (!hookMap || typeof hookMap !== 'object') return;
+    if (typeof hookMap.onBeforeBackground === 'function' && !_hooks.onBeforeBackground.includes(hookMap.onBeforeBackground)) {
+      _hooks.onBeforeBackground.push(hookMap.onBeforeBackground);
+    }
+    if (typeof hookMap.onBeforeReconcile === 'function' && !_hooks.onBeforeReconcile.includes(hookMap.onBeforeReconcile)) {
+      _hooks.onBeforeReconcile.push(hookMap.onBeforeReconcile);
+    }
+    if (typeof hookMap.onFlushCommands === 'function' && !_hooks.onFlushCommands.includes(hookMap.onFlushCommands)) {
+      _hooks.onFlushCommands.push(hookMap.onFlushCommands);
+    }
+    if (typeof hookMap.onForegroundReconciled === 'function' && !_hooks.onForegroundReconciled.includes(hookMap.onForegroundReconciled)) {
+      _hooks.onForegroundReconciled.push(hookMap.onForegroundReconciled);
+    }
+  }
+
+  function awaitActiveOrReconcile(reason = 'pip_init') {
+    if (_inFlightPromise) return _inFlightPromise;
+    if (_reconcileInFlightPromise) return _reconcileInFlightPromise;
+    if (typeof reconcileWithNativePlaybackState === 'function') {
+      return reconcileWithNativePlaybackState(reason);
+    }
+    return Promise.resolve(null);
+  }
+
+  function install() {
+    if (_installed) return;
+    _installed = true;
+
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          handlePause('visibilitychange');
+        } else {
+          handleResume('visibility_visible');
+        }
+      });
+      if (window.YMSDiag) window.YMSDiag.registerListener('coordinator:visibilitychange');
+    }
+
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pagehide', () => handlePause('pagehide'));
+      window.addEventListener('beforeunload', () => {
+        if (typeof window.savePlaybackStateNow === 'function') {
+          try { window.savePlaybackStateNow(); } catch (_e) {}
+        }
+      });
+      window.addEventListener('pageshow', () => {
+        if (typeof document === 'undefined' || !document.hidden) {
+          handleResume('pageshow');
+        }
+      });
+      window.addEventListener('focus', () => {
+        if (typeof document === 'undefined' || !document.hidden) {
+          handleResume('window_focus');
+        }
+      });
+      if (window.YMSDiag) {
+        window.YMSDiag.registerListener('coordinator:pagehide');
+        window.YMSDiag.registerListener('coordinator:beforeunload');
+        window.YMSDiag.registerListener('coordinator:pageshow');
+        window.YMSDiag.registerListener('coordinator:focus');
+      }
+    }
+
+    window.onAppResumed = () => handleResume('native_onAppResumed');
+    window.onWebViewResume = () => handleResume('webview_resume');
+    window.onWebViewPause = () => handlePause('webview_pause');
+    window.onNativeAppBackgrounded = () => handlePause('native_background');
+  }
+
+  return {
+    install,
+    registerHooks,
+    handleResume,
+    handlePause,
+    awaitActiveOrReconcile,
+    isInstalled: () => _installed
+  };
+})();
+window.YMSResumeCoordinator = YMSResumeCoordinator;
+
 let _nativeEngineListenersBound = false;
 function bindNativeLocalEngineListeners() {
   if (_nativeEngineListenersBound || !shouldUseNativeLocalAudioEngine()) return;
@@ -2794,6 +3163,7 @@ function bindNativeLocalEngineListeners() {
     window.YMSNativeBridge.onNativePlaybackStateChanged((snap) => {
       applyNativePlaybackSnapshot(snap, (snap && (snap.reason || snap.lastAction)) || 'native_event');
     });
+    if (window.YMSDiag) window.YMSDiag.registerListener('native:playbackStateChanged');
   }
   if (typeof window.YMSNativeBridge.onNativePlaybackError === 'function') {
     window.YMSNativeBridge.onNativePlaybackError((err) => {
@@ -2814,16 +3184,36 @@ function bindNativeLocalEngineListeners() {
         showToast(Number(err.consecutiveErrors || 0) >= 6 ? 'Không thể phát tệp âm thanh này' : 'Tệp âm thanh bị lỗi — đang chuyển bài tiếp...');
       }
     });
+    if (window.YMSDiag) window.YMSDiag.registerListener('native:playbackError');
   }
 }
 
+let _audioEngineInitialized = false;
+window._ymsAudioEngineInitCount = 0;
 function initAudioEngine() {
-  renderWaveformBars(generateWaveHeights('YMS_DEFAULT'), '');
+  if (_audioEngineInitialized) return;
+  _audioEngineInitialized = true;
+  window._ymsAudioEngineInitCount += 1;
+  if (window.YMSDiag) {
+    window.YMSDiag.recordEngineInit('audio-engine');
+    window.YMSDiag.syncNativeSetting();
+  }
+  const hasNative = shouldUseNativeLocalAudioEngine();
+  if (!hasNative) {
+    renderWaveformBars(generateWaveHeights('YMS_DEFAULT'), '');
+  }
   build10BandEqUI();
   initWaveformScrubbing();
   bindAudioElementEvents();
   bindNativeLocalEngineListeners();
-  reconcileWithNativePlaybackState('startup_reconcile');
+  reconcileWithNativePlaybackState('startup_reconcile').then((snap) => {
+    if (!snap || !snap.available || !snap.nativeEngineActive || !snap.hasTrack) {
+      // Wait for IDB/localStorage restore unless already settled; fallback ensures default wave if empty
+      if (window.idb && typeof ensureDefaultIdlePlayerVisuals === 'function') {
+        ensureDefaultIdlePlayerVisuals();
+      }
+    }
+  }).catch(() => {});
 }
 window.initAudioEngine = initAudioEngine;
 window.lastSecCurr = lastSecCurr;

@@ -779,10 +779,14 @@ function updateMiniPlayerVisibility() {
   if (!miniEl) return;
   const activeEl = getUiTabContents().find(t => t.classList.contains('active'));
   const activeId = activeEl ? activeEl.id : 'tab-player';
-  const hasActiveTrack = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.hasActiveTrack()) || (typeof curIndex === 'number' && curIndex !== -1);
+  const hasActiveTrack = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.hasActiveTrack()) ||
+    (typeof curIndex === 'number' && curIndex !== -1) ||
+    !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.trackKey);
   const showMini = (hasActiveTrack && activeId !== 'tab-player');
-  miniEl.classList.toggle('visible', showMini);
-  document.body.classList.toggle('has-mini-player', showMini);
+  if (miniEl.classList.contains('visible') !== showMini) miniEl.classList.toggle('visible', showMini);
+  if (document.body && document.body.classList.contains('has-mini-player') !== showMini) {
+    document.body.classList.toggle('has-mini-player', showMini);
+  }
 }
 
 let _dynamicThemeCanvas = null;
@@ -1614,6 +1618,14 @@ function registerPlaybackUIHooks() {
     const inPip = document.body.classList.contains('yms-in-pip');
     if (document.hidden && !inNativeAndroid && !inPip) return;
     const snap = getCurrentUnifiedTrackSnapshot();
+    const usingNativeExo = inNativeAndroid &&
+      snap &&
+      snap.source === 'local' &&
+      typeof window !== 'undefined' &&
+      window.NativeAudioBridgeState &&
+      window.NativeAudioBridgeState.usingNative;
+    // Native Media3 MediaSessionManager already drives Notification, Lockscreen & Seekbar for local ExoPlayer.
+    if (usingNativeExo) return;
     const durChanged = !!(snap && snap.duration > 0 && Math.abs(snap.duration - _lastSyncedSessionDuration) > 0.5);
     if (durChanged) {
       _lastSyncedSessionDuration = snap.duration;
@@ -1621,16 +1633,8 @@ function registerPlaybackUIHooks() {
       syncWebViewMediaSession(true, true);
       return;
     }
-    const usingNativeExo = inNativeAndroid &&
-      snap &&
-      snap.source === 'local' &&
-      typeof window !== 'undefined' &&
-      window.NativeAudioBridgeState &&
-      window.NativeAudioBridgeState.usingNative;
     const now = Date.now();
-    const minIntervalMs = usingNativeExo
-      ? 10000
-      : (inNativeAndroid && !document.hidden && !inPip ? 2500 : 950);
+    const minIntervalMs = (inNativeAndroid && !document.hidden && !inPip) ? 2500 : 950;
     if (now - lastMediaSessionPosUpdate >= minIntervalMs) {
       lastMediaSessionPosUpdate = now;
       syncWebViewMediaSession(true, false);
@@ -1756,18 +1760,24 @@ function initWebViewAudioDevicesAndUnlock() {
     window.handleAndroidBack(true);
   });
 
-  document.addEventListener('visibilitychange', () => {
-    const isHidden = !!document.hidden;
-    if (document.body) document.body.classList.toggle('app-hidden', isHidden);
-    if (isHidden) {
-      if (typeof savePlaybackStateNow === 'function') savePlaybackStateNow();
-    } else {
-      if (document.body && document.body.classList.contains('on-player-tab')) {
-        checkTitleMarquee();
+  if (!window.YMSResumeCoordinator) {
+    document.addEventListener('visibilitychange', () => {
+      const isHidden = !!document.hidden;
+      if (document.body) document.body.classList.toggle('app-hidden', isHidden);
+      if (isHidden) {
+        if (typeof savePlaybackStateNow === 'function') savePlaybackStateNow();
+      } else {
+        if (document.body && document.body.classList.contains('on-player-tab')) {
+          checkTitleMarquee();
+        }
+        if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee();
       }
-      if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee();
+    });
+    if (typeof savePlaybackStateNow === 'function') {
+      window.addEventListener('pagehide', savePlaybackStateNow);
+      window.addEventListener('beforeunload', savePlaybackStateNow);
     }
-  });
+  }
 
   if (!window.__ymsTitleMarqueeResizeBound) {
     window.__ymsTitleMarqueeResizeBound = true;
@@ -1776,11 +1786,7 @@ function initWebViewAudioDevicesAndUnlock() {
         checkTitleMarquee();
       }
     }, { passive: true });
-  }
-
-  if (typeof savePlaybackStateNow === 'function') {
-    window.addEventListener('pagehide', savePlaybackStateNow);
-    window.addEventListener('beforeunload', savePlaybackStateNow);
+    if (window.YMSDiag) window.YMSDiag.registerListener('ui:resize');
   }
 }
 
@@ -1820,6 +1826,10 @@ window.onNativeMediaCommand = function(cmd) {
 };
 
 window.onWebViewPause = function() {
+  if (window.YMSResumeCoordinator && typeof window.YMSResumeCoordinator.handlePause === 'function') {
+    window.YMSResumeCoordinator.handlePause('webview_pause');
+    return;
+  }
   if (document.body) document.body.classList.add('app-hidden');
   if (typeof stopVisualizerLoop === 'function') stopVisualizerLoop(true);
   if (typeof stopPlaybackSyncLoop === 'function') stopPlaybackSyncLoop();
@@ -1827,6 +1837,10 @@ window.onWebViewPause = function() {
 };
 
 window.onWebViewResume = function() {
+  if (window.YMSResumeCoordinator && typeof window.YMSResumeCoordinator.handleResume === 'function') {
+    window.YMSResumeCoordinator.handleResume('webview_resume');
+    return;
+  }
   if (document.body) document.body.classList.remove('app-hidden');
   updateNetworkBadge();
   if (typeof updateYouTubeOfflineBanner === 'function') updateYouTubeOfflineBanner();
@@ -2472,6 +2486,37 @@ const YMS_DELEGATED_ACTIONS = {
   importYmsBackupJson: (el) => { if (typeof importYmsBackupJson === 'function' && el.files) importYmsBackupJson(el.files[0]); },
   clearAllData: () => { if (typeof clearAllData === 'function') clearAllData(); },
   openWebViewBridgeSpecModal: () => { if (typeof openWebViewBridgeSpecModal === 'function') openWebViewBridgeSpecModal(); },
+  setDiagnosticLoggerEnabled: (el) => {
+    const next = !!(el && el.checked);
+    if (window.YMSDiag && typeof window.YMSDiag.setEnabled === 'function') {
+      window.YMSDiag.setEnabled(next);
+    }
+    if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
+      YMSSettings.refreshAll();
+    }
+    if (typeof showToast === 'function') {
+      showToast(next ? 'Đã bật nhật ký chẩn đoán đồng bộ' : 'Đã tắt nhật ký chẩn đoán');
+    }
+  },
+  copyDiagnosticLogs: async () => {
+    if (!window.YMSDiag || typeof window.YMSDiag.exportCombinedReport !== 'function') return;
+    try {
+      const report = await window.YMSDiag.exportCombinedReport();
+      const text = JSON.stringify(report, null, 2);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        if (typeof showToast === 'function') showToast('Đã sao chép nhật ký chẩn đoán');
+      } else {
+        if (typeof showToast === 'function') showToast('Không thể truy cập clipboard — xem window.YMSDiag.getReport()');
+      }
+    } catch (_e) {
+      if (typeof showToast === 'function') showToast('Không thể sao chép nhật ký');
+    }
+  },
+  clearDiagnosticLogs: () => {
+    if (window.YMSDiag && typeof window.YMSDiag.clear === 'function') window.YMSDiag.clear();
+    if (typeof showToast === 'function') showToast('Đã xóa nhật ký chẩn đoán');
+  },
 
   // YouTube Music
   openYouTubeAccountSheet: () => { if (typeof openYouTubeAccountSheet === 'function') openYouTubeAccountSheet(); },

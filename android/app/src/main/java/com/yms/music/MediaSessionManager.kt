@@ -430,13 +430,7 @@ object MediaSessionManager {
         if (clean == lastLoadedArtworkKey || clean == loadingArtworkKey) {
             return
         }
-        val hadPrevBytes = cachedArtworkBytes != null
-        cachedArtworkBytes = null
-        lastLoadedArtworkKey = ""
         loadingArtworkKey = clean
-        if (hadPrevBytes) {
-            postPlayerInvalidate()
-        }
         artworkExecutor.execute {
             val bytes = decodeOrFetchArtworkBytes(clean)
             val currentArt = PlaybackStateStore.getState(appContextRef).artworkUrl.trim()

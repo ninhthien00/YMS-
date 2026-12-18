@@ -126,6 +126,9 @@
         if (!nativeActiveLocal && typeof root.tryRestorePersistedPlaybackState === 'function') {
           root.tryRestorePersistedPlaybackState();
         }
+        if (typeof root.ensureDefaultIdlePlayerVisuals === 'function') {
+          root.ensureDefaultIdlePlayerVisuals();
+        }
         if (typeof root.hasCapacitorLocalMusicBridge === 'function' && root.hasCapacitorLocalMusicBridge()) {
           try {
             var pRes = await root.YMSNativeBridge.hasPersistedMusicAccess();
@@ -716,7 +719,16 @@
 
   root.tryRestorePersistedPlaybackState = function () {
     if (playbackStateRestored) return false;
-    if (root.NativeAudioBridgeState && root.NativeAudioBridgeState.usingNative && root.NativeAudioBridgeState.trackKey) return false;
+    if (root.NativeAudioBridgeState && (root.NativeAudioBridgeState.usingNative || root.NativeAudioBridgeState.nativeQueueActive || root.NativeAudioBridgeState.trackKey)) {
+      if (root.YMSDiag) {
+        root.YMSDiag.bumpMetric('localRestoreBlockedCount');
+        root.YMSDiag.log('', 'local_restore_blocked_native_active', {
+          trackKey: root.NativeAudioBridgeState.trackKey || '',
+          trackGeneration: Number(root.NativeAudioBridgeState.trackGeneration || 0)
+        });
+      }
+      return false;
+    }
     if (root.playbackToken > 0 || root.curIndex !== -1) return false;
     if (typeof root.UnifiedPlaybackController !== 'undefined' && root.UnifiedPlaybackController.hasActiveTrack()) return false;
 

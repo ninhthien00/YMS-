@@ -67,7 +67,8 @@
         });
       }
     }
-    if (root.curIndex === -1) {
+    var nativeBootCap = (typeof root.shouldUseNativeLocalAudioEngine === 'function' && root.shouldUseNativeLocalAudioEngine());
+    if (root.curIndex === -1 && !nativeBootCap) {
       try {
         if (typeof root.setBackdropCover === 'function') root.setBackdropCover('');
         else if (root.bgBlur) root.bgBlur.removeAttribute('src');
@@ -128,7 +129,9 @@
       }
       safeCall('initSettingsModule');
 
-      if (!root.__ymsAppVisibilityBound) {
+      if (root.YMSResumeCoordinator && typeof root.YMSResumeCoordinator.install === 'function') {
+        root.YMSResumeCoordinator.install();
+      } else if (!root.__ymsAppVisibilityBound) {
         root.__ymsAppVisibilityBound = true;
         document.addEventListener('visibilitychange', function () {
           safeCall('syncDynamicBgMotion');

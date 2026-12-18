@@ -347,7 +347,16 @@ class YMSNativePlugin : Plugin() {
                     if (!PlaybackStateStore.isWebViewAlive() || !hasListeners(EVENT_NATIVE_PLAYBACK_STATE)) {
                         return
                     }
+                    snapshot.put("available", true)
                     snapshot.put("reason", reason)
+                    PlaybackStateStore.recordDiag(
+                        phase = "native_plugin_emit",
+                        event = reason,
+                        detail = "playing=${snapshot.optBoolean("isPlaying", false)} posMs=${snapshot.optLong("positionMs", 0L)}",
+                        trackId = snapshot.optString("trackId", ""),
+                        trackGeneration = snapshot.optLong("trackGeneration", -1L),
+                        queueIndex = snapshot.optInt("queueIndex", -1)
+                    )
                     notifyListeners(EVENT_NATIVE_PLAYBACK_STATE, snapshot, false)
                 } catch (err: Throwable) {
                     Logger.warn(TAG, "Failed to emit nativePlaybackStateChanged: ${err.message}")
@@ -387,6 +396,11 @@ class YMSNativePlugin : Plugin() {
             if (YMSMediaService.isRunning || MediaSessionManager.isSessionActive() || NativeLocalAudioEngine.hasLoadedQueue()) {
                 MediaControllerManager.connect(ctx)
             }
+            PlaybackStateStore.recordDiag(
+                phase = "native_lifecycle",
+                event = "plugin_handle_on_resume",
+                detail = "exoCreated=${NativeLocalAudioEngine.isPlayerCreated()} hasQueue=${NativeLocalAudioEngine.hasLoadedQueue()} pendingCmds=${PlaybackStateStore.getPendingCommandCount()}"
+            )
             val statusPayload = buildPermissionsPayload(ctx).apply {
                 put("overlayShowing", OverlayManager.isOverlayShowing())
                 put("overlayStateSnapshot", OverlayManager.getCurrentStateSnapshot(ctx).toJSObject())
@@ -443,8 +457,14 @@ class YMSNativePlugin : Plugin() {
     }
 
     private fun emitAppStateChange(isActive: Boolean) {
+        PlaybackStateStore.recordDiag(
+            phase = "native_lifecycle",
+            event = "app_state_change",
+            detail = "isActive=$isActive"
+        )
         notifyListeners(EVENT_APP_STATE_CHANGE, JSObject().apply {
             put("isActive", isActive)
+            put("timestamp", System.currentTimeMillis())
         }, false)
     }
 
@@ -992,7 +1012,7 @@ class YMSNativePlugin : Plugin() {
             MediaControllerManager.connect(ctx)
         }
         val basePayload = if (NativeLocalAudioEngine.hasLoadedQueue() && state.source == "local") {
-            NativeLocalAudioEngine.getSnapshotJSObject(ctx)
+            NativeLocalAudioEngine.getSnapshotJSObject(ctx, includeQueue = true)
         } else {
             state.toJSObject()
         }
@@ -1177,7 +1197,7 @@ class YMSNativePlugin : Plugin() {
         }
         MediaControllerManager.connect(ctx)
 
-        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx, includeQueue = true).apply {
             put("available", true)
             put("success", ok)
         })
@@ -1197,7 +1217,7 @@ class YMSNativePlugin : Plugin() {
         if (ok) {
             MediaControllerManager.connect(ctx)
         }
-        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx, includeQueue = false).apply {
             put("available", true)
             put("success", ok)
         })
@@ -1210,7 +1230,7 @@ class YMSNativePlugin : Plugin() {
         val currentIndex = call.getInt("currentIndex") ?: 0
         val signature = call.getString("queueSignature") ?: ""
         NativeLocalAudioEngine.updateQueue(ctx, items, currentIndex, signature)
-        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx, includeQueue = true).apply {
             put("available", true)
             put("success", true)
         })
@@ -1222,7 +1242,7 @@ class YMSNativePlugin : Plugin() {
         val shuffleEnabled = call.getBoolean("shuffleEnabled", false) ?: false
         val repeatMode = (call.getInt("repeatMode") ?: 0).coerceIn(0, 2)
         NativeLocalAudioEngine.setPlaybackModes(ctx, shuffleEnabled, repeatMode)
-        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx, includeQueue = false).apply {
             put("available", true)
             put("success", true)
         })
@@ -1257,7 +1277,7 @@ class YMSNativePlugin : Plugin() {
         val ctx = context.applicationContext
         val targetSource = call.getString("source") ?: "youtube"
         NativeLocalAudioEngine.pauseForExternalSourceSwitch(ctx, targetSource)
-        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx, includeQueue = false).apply {
             put("available", true)
             put("success", true)
             put("targetSource", targetSource)
@@ -1267,16 +1287,58 @@ class YMSNativePlugin : Plugin() {
     @PluginMethod
     fun nativeGetPlaybackSnapshot(call: PluginCall) {
         val ctx = context.applicationContext
+        val correlationId = call.getString("correlationId") ?: ""
+        val reason = call.getString("reason") ?: "snapshot_poll"
         if (YMSMediaService.isRunning || MediaSessionManager.isSessionActive() || NativeLocalAudioEngine.hasLoadedQueue()) {
             MediaControllerManager.connect(ctx)
         }
-        call.resolve(NativeLocalAudioEngine.getSnapshotJSObject(ctx).apply {
+        val snap = NativeLocalAudioEngine.getSnapshotJSObject(ctx, includeQueue = true).apply {
             put("available", true)
             put("success", true)
             put("mediaServiceRunning", YMSMediaService.isRunning)
             put("mediaSessionActive", MediaSessionManager.isSessionActive())
             put("lifecycle", PlaybackStateStore.getLifecycleSnapshot().toJSObject())
             put("controller", MediaControllerManager.getSnapshot())
+        }
+        PlaybackStateStore.recordDiag(
+            phase = "step_b_native_snapshot",
+            event = reason,
+            correlationId = correlationId,
+            detail = "playing=${snap.optBoolean("isPlaying", false)} exoCreated=${snap.optBoolean("exoCreated", false)} posMs=${snap.optLong("positionMs", 0L)}",
+            trackId = snap.optString("trackId", ""),
+            trackGeneration = snap.optLong("trackGeneration", -1L),
+            queueIndex = snap.optInt("queueIndex", -1)
+        )
+        call.resolve(snap)
+    }
+
+    @PluginMethod
+    fun setDiagnosticsEnabled(call: PluginCall) {
+        val enabled = call.getBoolean("enabled", false) ?: false
+        PlaybackStateStore.setDiagnosticsEnabled(enabled)
+        call.resolve(JSObject().apply {
+            put("available", true)
+            put("success", true)
+            put("enabled", PlaybackStateStore.isDiagnosticsEnabled())
+        })
+    }
+
+    @PluginMethod
+    fun getDiagnosticLogs(call: PluginCall) {
+        call.resolve(JSObject().apply {
+            put("available", true)
+            put("success", true)
+            put("enabled", PlaybackStateStore.isDiagnosticsEnabled())
+            put("logs", PlaybackStateStore.getDiagnosticLogsJSArray())
+        })
+    }
+
+    @PluginMethod
+    fun clearDiagnosticLogs(call: PluginCall) {
+        PlaybackStateStore.clearDiagnosticLogs()
+        call.resolve(JSObject().apply {
+            put("available", true)
+            put("success", true)
         })
     }
 

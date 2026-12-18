@@ -21,8 +21,11 @@ import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Logger
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.ln
 
@@ -205,6 +208,26 @@ object NativeLocalAudioEngine {
 
     private var sleepTimerRunnable: Runnable? = null
 
+    private val trackGenerationCounter = AtomicLong(0L)
+
+    @Volatile
+    private var trackGeneration: Long = 0L
+
+    @Volatile
+    private var lastGeneratedTrackKey: String = ""
+
+    @Volatile
+    private var lastGeneratedTrackIndex: Int = -1
+
+    private fun ensureTrackGenerationFor(trackKey: String, queueIdx: Int, forceBump: Boolean = false): Long {
+        if (forceBump || trackGeneration == 0L || trackKey != lastGeneratedTrackKey || queueIdx != lastGeneratedTrackIndex) {
+            trackGeneration = trackGenerationCounter.incrementAndGet()
+            lastGeneratedTrackKey = trackKey
+            lastGeneratedTrackIndex = queueIdx
+        }
+        return trackGeneration
+    }
+
     private val positionSyncRunnable = object : Runnable {
         override fun run() {
             val player = exoPlayer ?: return
@@ -218,6 +241,7 @@ object NativeLocalAudioEngine {
     private val exoListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val oldIndex = currentQueueIndex
+            val oldKey = currentTrackKey
             val newIndex = exoPlayer?.currentMediaItemIndex ?: -1
             if (sleepTimerMode == "eot" &&
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
@@ -235,10 +259,20 @@ object NativeLocalAudioEngine {
             val item = getCurrentTrackItem()
             val isSameTrackMetadataUpdate = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                 oldIndex >= 0 &&
-                oldIndex == newIndex
+                oldIndex == newIndex &&
+                (item == null || item.key == oldKey)
             if (item != null && !isSameTrackMetadataUpdate) {
+                ensureTrackGenerationFor(item.key, currentQueueIndex)
                 hydrateArtworkForTrack(item)
             }
+            PlaybackStateStore.recordDiag(
+                phase = "native_engine",
+                event = "exo_media_item_transition",
+                detail = "reason=$reason oldIdx=$oldIndex newIdx=$currentQueueIndex",
+                trackId = item?.key ?: currentTrackKey,
+                trackGeneration = trackGeneration,
+                queueIndex = currentQueueIndex
+            )
             syncStateToStore("native_exo_transition", emitEvent = true)
         }
 
@@ -365,7 +399,8 @@ object NativeLocalAudioEngine {
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         val safePosMs = startPositionMs.coerceAtLeast(0L)
 
-        runOnMain {
+        var resultOk = false
+        runOnMainBlocking {
             val player = getOrCreateExoPlayerOnMain(appCtx)
             consecutiveErrorCount = 0
             lastErrorTrackKey = ""
@@ -384,6 +419,9 @@ object NativeLocalAudioEngine {
                 currentTrackKey = items[safeIdx].key
                 currentPlaylistId = playlistId
                 currentQueueTitle = queueTitle
+            }
+            if (!sameActiveQueue || player.playbackState == Player.STATE_IDLE) {
+                ensureTrackGenerationFor(items[safeIdx].key, safeIdx, forceBump = !sameActiveQueue)
             }
 
             shuffleEnabled = shuffle
@@ -424,8 +462,9 @@ object NativeLocalAudioEngine {
                 if (playWhenReady) YMSMediaService.ACTION_START_SERVICE else YMSMediaService.ACTION_UPDATE_MEDIA
             )
             emitStateToListeners("native_load_queue")
+            resultOk = true
         }
-        return true
+        return resultOk
     }
 
     fun playIndex(
@@ -439,8 +478,9 @@ object NativeLocalAudioEngine {
         val list = queueItems
         if (list.isEmpty() || index !in list.indices) return false
 
-        runOnMain {
-            val player = exoPlayer ?: return@runOnMain
+        var resultOk = false
+        runOnMainBlocking {
+            val player = exoPlayer ?: return@runOnMainBlocking
             if (player.mediaItemCount != list.size) {
                 val mediaItems = list.map { it.toMediaItem(if (it.key == lastArtworkTrackKey) lastArtworkBytes else null) }
                 player.setMediaItems(mediaItems, index, startPositionMs.coerceAtLeast(0L))
@@ -455,6 +495,7 @@ object NativeLocalAudioEngine {
             lastErrorTrackKey = ""
             currentQueueIndex = index
             currentTrackKey = list[index].key
+            ensureTrackGenerationFor(list[index].key, index, forceBump = true)
             player.playWhenReady = playWhenReady
 
             MediaSessionManager.syncPlayerForSource(appCtx, "local")
@@ -467,8 +508,9 @@ object NativeLocalAudioEngine {
                 if (playWhenReady || YMSMediaService.isRunning) YMSMediaService.ACTION_START_SERVICE else YMSMediaService.ACTION_UPDATE_MEDIA
             )
             emitStateToListeners("native_play_index")
+            resultOk = true
         }
-        return true
+        return resultOk
     }
 
     fun updateQueue(
@@ -479,8 +521,8 @@ object NativeLocalAudioEngine {
     ) {
         val appCtx = context.applicationContext
         appContextRef = appCtx
-        runOnMain {
-            val player = exoPlayer ?: return@runOnMain
+        runOnMainBlocking {
+            val player = exoPlayer ?: return@runOnMainBlocking
             if (items.isEmpty()) {
                 synchronized(queueLock) {
                     queueItems = emptyList()
@@ -488,9 +530,10 @@ object NativeLocalAudioEngine {
                     currentQueueIndex = -1
                     currentTrackKey = ""
                 }
+                ensureTrackGenerationFor("", -1, forceBump = true)
                 player.clearMediaItems()
                 syncStateToStore("native_queue_cleared", emitEvent = true)
-                return@runOnMain
+                return@runOnMainBlocking
             }
 
             val safeIdx = currentIndex.coerceIn(0, items.lastIndex)
@@ -502,6 +545,12 @@ object NativeLocalAudioEngine {
                 queueSignature = signature
                 currentQueueIndex = safeIdx
                 currentTrackKey = newTargetKey
+            }
+            if (!currentItemSame) {
+                ensureTrackGenerationFor(newTargetKey, safeIdx, forceBump = true)
+            } else {
+                lastGeneratedTrackKey = newTargetKey
+                lastGeneratedTrackIndex = safeIdx
             }
 
             if (currentItemSame && player.mediaItemCount > 0) {
@@ -615,7 +664,10 @@ object NativeLocalAudioEngine {
             }
             player.play()
             syncTrackIndexFromPlayer()
-            getCurrentTrackItem()?.let { hydrateArtworkForTrack(it) }
+            getCurrentTrackItem()?.let {
+                ensureTrackGenerationFor(it.key, currentQueueIndex)
+                hydrateArtworkForTrack(it)
+            }
             val updatedState = buildUnifiedStateFromPlayer("native_next")
             PlaybackStateStore.updateState(appCtx, updatedState, "native_next")
             YMSMediaService.startOrUpdate(appCtx, updatedState, YMSMediaService.ACTION_START_SERVICE)
@@ -642,7 +694,10 @@ object NativeLocalAudioEngine {
             }
             player.play()
             syncTrackIndexFromPlayer()
-            getCurrentTrackItem()?.let { hydrateArtworkForTrack(it) }
+            getCurrentTrackItem()?.let {
+                ensureTrackGenerationFor(it.key, currentQueueIndex)
+                hydrateArtworkForTrack(it)
+            }
             val updatedState = buildUnifiedStateFromPlayer("native_prev")
             PlaybackStateStore.updateState(appCtx, updatedState, "native_prev")
             YMSMediaService.startOrUpdate(appCtx, updatedState, YMSMediaService.ACTION_START_SERVICE)
@@ -665,7 +720,7 @@ object NativeLocalAudioEngine {
     fun pauseForExternalSourceSwitch(context: Context, targetSource: String) {
         val appCtx = context.applicationContext
         appContextRef = appCtx
-        runOnMain {
+        runOnMainBlocking {
             stopPositionSyncTicker()
             exoPlayer?.pause()
             val cur = PlaybackStateStore.getState(appCtx)
@@ -685,7 +740,7 @@ object NativeLocalAudioEngine {
     fun setPlaybackModes(context: Context, shuffle: Boolean, repeatMode: Int) {
         val appCtx = context.applicationContext
         appContextRef = appCtx
-        runOnMain {
+        runOnMainBlocking {
             shuffleEnabled = shuffle
             repeatModeInt = repeatMode.coerceIn(0, 2)
             exoPlayer?.let { player ->
@@ -732,40 +787,47 @@ object NativeLocalAudioEngine {
         }
     }
 
-    fun getSnapshotJSObject(context: Context? = null): JSObject {
+    fun getSnapshotJSObject(context: Context? = null, includeQueue: Boolean = false): JSObject {
         val ctx = context?.applicationContext ?: appContextRef
+        return readOnMainBlocking(
+            fallback = { buildSnapshotJSObjectInternal(ctx, includeQueue, safeFallback = true) },
+            block = { buildSnapshotJSObjectInternal(ctx, includeQueue, safeFallback = false) }
+        )
+    }
+
+    private fun buildSnapshotJSObjectInternal(ctx: Context?, includeQueue: Boolean, safeFallback: Boolean): JSObject {
         val stored = PlaybackStateStore.getState(ctx)
         val item = getCurrentTrackItem()
         val player = exoPlayer
-        val posMs = if (player != null && hasLoadedQueue() && stored.source == "local") {
-            try {
-                player.currentPosition.coerceAtLeast(0L)
-            } catch (_: Throwable) {
-                stored.computeCurrentPositionMs()
-            }
+        val activeLocal = !safeFallback && player != null && hasLoadedQueue() && stored.source == "local"
+        val posMs = if (activeLocal && player != null) {
+            player.currentPosition.coerceAtLeast(0L)
         } else {
             stored.computeCurrentPositionMs()
         }
-        val durMs = if (player != null && hasLoadedQueue() && stored.source == "local") {
-            try {
-                val d = player.duration
-                if (d > 0L && d != C.TIME_UNSET) d else (item?.durationMs ?: stored.durationMs)
-            } catch (_: Throwable) {
-                stored.durationMs
-            }
+        val durMs = if (activeLocal && player != null) {
+            val d = player.duration
+            if (d > 0L && d != C.TIME_UNSET) d else (item?.durationMs ?: stored.durationMs)
         } else {
             stored.durationMs
         }
-        val playingNow = if (player != null && stored.source == "local" && hasLoadedQueue()) {
-            isPlaying()
-        } else {
-            stored.isPlaying
+        val playingNow = if (activeLocal) isPlaying() else stored.isPlaying
+        val resolvedState = when {
+            !stored.hasTrack && item == null -> "idle"
+            playingNow -> "playing"
+            !safeFallback && player != null && player.playbackState == Player.STATE_BUFFERING -> "buffering"
+            else -> "paused"
         }
+        val resolvedGen = maxOf(trackGeneration, stored.trackGeneration)
+        val resolvedTrackId = item?.key ?: stored.trackId
 
         return stored.toJSObject().apply {
+            put("available", true)
             put("nativeEngineActive", hasLoadedQueue() && stored.source == "local")
             put("nativeAudioAvailable", true)
             put("exoCreated", exoPlayer != null)
+            put("trackId", resolvedTrackId)
+            put("trackGeneration", resolvedGen)
             put("queueIndex", currentQueueIndex)
             put("queueSize", queueItems.size)
             put("queueSignature", queueSignature)
@@ -774,11 +836,22 @@ object NativeLocalAudioEngine {
             put("repeatMode", repeatModeInt)
             put("sleepTimerMode", sleepTimerMode)
             put("eqHardwareSupported", eqHardwareSupported)
+            put("playbackState", resolvedState)
             put("isPlaying", playingNow)
             put("positionMs", posMs)
             put("position", posMs / 1000.0)
             put("durationMs", durMs)
             put("duration", durMs / 1000.0)
+            put("timestamp", System.currentTimeMillis())
+            if (includeQueue) {
+                val qArr = JSArray()
+                val snapshotList = queueItems
+                val cap = minOf(snapshotList.size, 800)
+                for (i in 0 until cap) {
+                    qArr.put(snapshotList[i].key)
+                }
+                put("queueTrackIds", qArr)
+            }
         }
     }
 
@@ -1071,6 +1144,7 @@ object NativeLocalAudioEngine {
             playlistId = currentPlaylistId.ifBlank { prev.playlistId },
             queueTitle = currentQueueTitle.ifBlank { prev.queueTitle },
             nativeEngineActive = true,
+            trackGeneration = maxOf(trackGeneration, prev.trackGeneration),
             lastAction = reason,
             updatedAt = System.currentTimeMillis(),
             updatedElapsedMs = SystemClock.elapsedRealtime()
@@ -1137,7 +1211,10 @@ object NativeLocalAudioEngine {
             player.prepare()
             player.play()
             syncTrackIndexFromPlayer()
-            getCurrentTrackItem()?.let { hydrateArtworkForTrack(it) }
+            getCurrentTrackItem()?.let {
+                ensureTrackGenerationFor(it.key, currentQueueIndex)
+                hydrateArtworkForTrack(it)
+            }
             syncStateToStore("native_exo_error_skip", emitEvent = true)
         } else {
             player.pause()
@@ -1327,5 +1404,65 @@ object NativeLocalAudioEngine {
         } else {
             mainHandler.post(block)
         }
+    }
+
+    private fun runOnMainBlocking(timeoutMs: Long = 2500L, block: () -> Unit): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return try {
+                block()
+                true
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "runOnMainBlocking warning: ${t.message}")
+                false
+            }
+        }
+        val latch = CountDownLatch(1)
+        var ok = false
+        mainHandler.post {
+            try {
+                block()
+                ok = true
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "runOnMainBlocking post warning: ${t.message}")
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        return ok
+    }
+
+    private fun <T> readOnMainBlocking(timeoutMs: Long = 2000L, fallback: () -> T, block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return try {
+                block()
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "readOnMainBlocking warning: ${t.message}")
+                fallback()
+            }
+        }
+        val latch = CountDownLatch(1)
+        val ref = arrayOfNulls<Any?>(1)
+        mainHandler.post {
+            try {
+                ref[0] = block()
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "readOnMainBlocking post warning: ${t.message}")
+            } finally {
+                latch.countDown()
+            }
+        }
+        val completed = try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        @Suppress("UNCHECKED_CAST")
+        return if (completed && ref[0] != null) ref[0] as T else fallback()
     }
 }

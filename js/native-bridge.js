@@ -515,8 +515,12 @@
     syncUnifiedPlaybackState: function (payload, options) {
       return invokeNative('syncUnifiedPlaybackState', normalizePayload(payload), options);
     },
-    getUnifiedPlaybackState: function (options) {
-      return invokeNative('getUnifiedPlaybackState', {}, options);
+    getUnifiedPlaybackState: function (payloadOrOptions, maybeOptions) {
+      var raw = normalizePayload(payloadOrOptions);
+      if (!maybeOptions && (Object.prototype.hasOwnProperty.call(raw, 'timeoutMs') || Object.prototype.hasOwnProperty.call(raw, 'strict'))) {
+        return invokeNative('getUnifiedPlaybackState', {}, raw);
+      }
+      return invokeNative('getUnifiedPlaybackState', raw, maybeOptions);
     },
     startMediaService: function (payload, options) {
       return invokeNative('startMediaService', normalizePayload(payload), Object.assign({ minSdk: ANDROID_API_REQUIREMENTS.mediaService }, options || {}));
@@ -565,8 +569,21 @@
       var raw = (typeof payload === 'string') ? { source: payload } : normalizePayload(payload);
       return invokeNative('nativeSwitchToExternalSource', raw, options);
     },
-    nativeGetPlaybackSnapshot: function (options) {
-      return invokeNative('nativeGetPlaybackSnapshot', {}, options);
+    nativeGetPlaybackSnapshot: function (payloadOrOptions, maybeOptions) {
+      var raw = normalizePayload(payloadOrOptions);
+      if (!maybeOptions && (Object.prototype.hasOwnProperty.call(raw, 'timeoutMs') || Object.prototype.hasOwnProperty.call(raw, 'strict'))) {
+        return invokeNative('nativeGetPlaybackSnapshot', {}, raw);
+      }
+      return invokeNative('nativeGetPlaybackSnapshot', raw, maybeOptions);
+    },
+    setDiagnosticsEnabled: function (enabled, options) {
+      return invokeNative('setDiagnosticsEnabled', { enabled: !!enabled }, options);
+    },
+    getDiagnosticLogs: function (options) {
+      return invokeNative('getDiagnosticLogs', {}, options);
+    },
+    clearDiagnosticLogs: function (options) {
+      return invokeNative('clearDiagnosticLogs', {}, options);
     },
     nativePlay: function (options) {
       return api.sendMediaCommand('play', options);

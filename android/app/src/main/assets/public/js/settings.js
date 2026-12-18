@@ -375,6 +375,7 @@ var YMSSettings = (() => {
     { id: 'backup', group: 'system', rowId: 'set-row-backup', vi: 'Sao lưu & Khôi phục JSON', en: 'Backup & Restore JSON', keywords: 'sao luu backup restore json xuat nhap du lieu' },
     { id: 'clear-all', group: 'system', rowId: 'set-row-clear-all', vi: 'Xóa dữ liệu & Đặt lại ứng dụng', en: 'Clear All Data & Reset', keywords: 'xoa du lieu dat lai clear reset thu vien' },
     { id: 'app-version', group: 'system', rowId: 'set-row-version', vi: 'Phiên bản ứng dụng', en: 'App Version', keywords: 'phien ban version yms thong tin' },
+    { id: 'diag-logger', group: 'system', rowId: 'set-row-diag-logger', vi: 'Nhật ký chẩn đoán đồng bộ (Debug Log)', en: 'Sync Diagnostic Logger', toggleId: 'toggle-diag-logger', keywords: 'debug log diagnostic chan doan resume native sync' },
     { id: 'wv-bridge', group: 'system', rowId: 'set-row-wv-bridge', vi: 'Developer Mode · WebView Bridge', en: 'Developer Mode · WebView Bridge', isVisible: isDeveloperMode, keywords: 'webview bridge api developer mode debug' }
   ];
 
@@ -424,6 +425,9 @@ var YMSSettings = (() => {
     setElementProgressiveHidden(document.getElementById('set-row-wv-bridge'), !devOn);
     const devBadge = document.getElementById('set-version-dev-badge');
     if (devBadge && devBadge.hidden !== !devOn) devBadge.hidden = !devOn;
+
+    const diagOn = !!(window.YMSDiag && typeof window.YMSDiag.isEnabled === 'function' && window.YMSDiag.isEnabled());
+    setElementProgressiveHidden(document.getElementById('set-diag-actions'), !diagOn);
   }
 
   function focusSettingRow(rowId) {
@@ -974,6 +978,12 @@ var YMSSettings = (() => {
 
     if (typeof refreshBackgroundSettingsUI === 'function') {
       refreshBackgroundSettingsUI();
+    }
+
+    const diagChk = document.getElementById('toggle-diag-logger');
+    if (diagChk) {
+      const diagOn = !!(window.YMSDiag && typeof window.YMSDiag.isEnabled === 'function' && window.YMSDiag.isEnabled());
+      if (diagChk.checked !== diagOn) diagChk.checked = diagOn;
     }
 
     if (activeGroup) {

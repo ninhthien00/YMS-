@@ -1221,6 +1221,20 @@
                 <span class="set-row-value">v1.0</span>
               </div>
 
+              <div class="set-row" id="set-row-diag-logger">
+                <div class="set-row-head-inline">
+                  <div class="set-row-text">
+                    <div class="setting-label">Nhật ký chẩn đoán đồng bộ (Debug Log)</div>
+                    <div class="set-row-sub">Ghi lại chu kỳ Resume, Native Snapshot &amp; Track Generation (Mặc định tắt)</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="toggle-diag-logger" data-change-action="setDiagnosticLoggerEnabled"><span class="slider"></span></label>
+                </div>
+                <div id="set-diag-actions" class="set-action-pair set-progressive-hidden" hidden>
+                  <button type="button" class="btn-tool active" data-action="copyDiagnosticLogs">Sao chép Log</button>
+                  <button type="button" class="btn-tool" data-action="clearDiagnosticLogs">Xóa Log</button>
+                </div>
+              </div>
+
               <div class="set-row set-progressive-hidden" id="set-row-wv-bridge" hidden>
                 <div class="set-row-head-inline">
                   <span class="setting-label">Developer Mode · WebView Bridge</span>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Logger
 import java.util.concurrent.CopyOnWriteArraySet
@@ -98,6 +99,7 @@ object PlaybackStateStore {
         val playlistId: String = "",
         val queueTitle: String = "",
         val nativeEngineActive: Boolean = false,
+        val trackGeneration: Long = 0L,
         val stateVersion: Long = 0L,
         val commandSeq: Long = 0L,
         val lastAction: String = "",
@@ -154,10 +156,13 @@ object PlaybackStateStore {
                 put("queueTitle", queueTitle)
                 put("nativeEngineActive", nativeEngineActive)
                 put("nativeSessionId", NATIVE_SESSION_ID)
+                put("trackGeneration", trackGeneration)
                 put("stateVersion", stateVersion)
                 put("commandSeq", commandSeq)
                 put("lastAction", lastAction)
                 put("updatedAt", updatedAt)
+                put("timestamp", updatedAt)
+                put("available", true)
             }
         }
 
@@ -281,6 +286,12 @@ object PlaybackStateStore {
 
                 val incomingVer = if (data.has("stateVersion")) data.optLong("stateVersion", 0L) else 0L
                 val nextVer = maxOf(base.stateVersion + 1L, incomingVer)
+                val incomingTrackGen = if (data.has("trackGeneration")) data.optLong("trackGeneration", 0L) else 0L
+                val nextTrackGen = when {
+                    incomingTrackGen > 0L -> maxOf(base.trackGeneration, incomingTrackGen)
+                    rawTrackId != null && rawTrackId != base.trackId -> base.trackGeneration + 1L
+                    else -> base.trackGeneration
+                }
 
                 val lastAction = data.optString("lastAction", "").ifBlank { base.lastAction }
                 val trackUri = (trackObj?.optString("uri", "") ?: data.optString("trackUri", ""))
@@ -380,6 +391,7 @@ object PlaybackStateStore {
                     playlistId = playlistId.ifBlank { base.playlistId },
                     queueTitle = queueTitle.ifBlank { base.queueTitle },
                     nativeEngineActive = if (nativeLocalAuthoritative) true else incomingNativeFlag,
+                    trackGeneration = if (nativeLocalAuthoritative) maxOf(base.trackGeneration, nextTrackGen) else nextTrackGen,
                     stateVersion = nextVer,
                     commandSeq = maxOf(base.commandSeq, data.optLong("ackCommandSeq", 0L)),
                     lastAction = lastAction,
@@ -479,6 +491,71 @@ object PlaybackStateStore {
 
     @Volatile
     private var lastCommandDispatchedElapsedMs: Long = 0L
+
+    private const val MAX_DIAG_ENTRIES = 240
+    private val diagLock = Any()
+    private val diagBuffer = ArrayDeque<JSObject>(MAX_DIAG_ENTRIES)
+
+    @Volatile
+    private var diagnosticsEnabled: Boolean = false
+
+    fun setDiagnosticsEnabled(enabled: Boolean) {
+        diagnosticsEnabled = enabled
+        if (!enabled) {
+            clearDiagnosticLogs()
+        }
+    }
+
+    fun isDiagnosticsEnabled(): Boolean = diagnosticsEnabled
+
+    fun recordDiag(
+        phase: String,
+        event: String,
+        correlationId: String = "",
+        detail: String = "",
+        trackId: String = "",
+        trackGeneration: Long = -1L,
+        queueIndex: Int = -1
+    ) {
+        if (!diagnosticsEnabled) return
+        val entry = JSObject().apply {
+            put("ts", System.currentTimeMillis())
+            put("elapsedMs", SystemClock.elapsedRealtime())
+            put("side", "native")
+            put("phase", phase)
+            put("event", event)
+            if (correlationId.isNotBlank()) put("correlationId", correlationId)
+            if (detail.isNotBlank()) put("detail", detail)
+            if (trackId.isNotBlank()) put("trackId", trackId)
+            if (trackGeneration >= 0L) put("trackGeneration", trackGeneration)
+            if (queueIndex >= 0) put("queueIndex", queueIndex)
+            val life = getLifecycleSnapshot()
+            put("activityPhase", life.activityPhase.name.lowercase())
+            put("webViewPhase", life.webViewPhase.name.lowercase())
+        }
+        synchronized(diagLock) {
+            while (diagBuffer.size >= MAX_DIAG_ENTRIES) {
+                diagBuffer.removeFirstOrNull()
+            }
+            diagBuffer.addLast(entry)
+        }
+    }
+
+    fun getDiagnosticLogsJSArray(): JSArray {
+        val arr = JSArray()
+        synchronized(diagLock) {
+            for (item in diagBuffer) {
+                arr.put(item)
+            }
+        }
+        return arr
+    }
+
+    fun clearDiagnosticLogs() {
+        synchronized(diagLock) {
+            diagBuffer.clear()
+        }
+    }
 
     fun addObserver(observer: StateObserver) {
         observers.add(observer)
@@ -663,7 +740,13 @@ object PlaybackStateStore {
         val next = synchronized(lock) {
             hydratedFromPrefs = true
             prevState = currentState
+            val resolvedTrackGen = when {
+                state.trackGeneration > 0L -> maxOf(currentState.trackGeneration, state.trackGeneration)
+                state.trackId.isNotBlank() && state.trackId != currentState.trackId -> currentState.trackGeneration + 1L
+                else -> currentState.trackGeneration
+            }
             val stamped = state.copy(
+                trackGeneration = resolvedTrackGen,
                 stateVersion = maxOf(currentState.stateVersion + 1L, state.stateVersion),
                 commandSeq = maxOf(currentState.commandSeq, state.commandSeq, latestDispatchedCommandSeq),
                 updatedAt = System.currentTimeMillis(),
