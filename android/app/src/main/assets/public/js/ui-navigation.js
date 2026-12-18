@@ -521,17 +521,26 @@ function calibrateOrbColor(r, g, b, roleIdx = 0) {
   return hslToRgb(h, s, l);
 }
 
+function _setRootVarCached(rootEl, name, val) {
+  if (typeof setRootCssVarIfChanged === 'function') {
+    setRootCssVarIfChanged(rootEl, name, val);
+  } else if (rootEl && rootEl.style) {
+    rootEl.style.setProperty(name, String(val));
+  }
+}
+
 function updateDynamicBgStage(orbs, immediate = false) {
   if (typeof document === 'undefined') return;
   const safeOrbs = Array.isArray(orbs) && orbs.length >= 4
     ? orbs.slice(0, 4)
     : DEFAULT_MUTED_PALETTE.orbs;
   const signature = safeOrbs.map(c => c.join(',')).join('|');
+  if (signature === _lastDynStageSignature) return;
 
   const docRoot = document.documentElement;
   if (docRoot && docRoot.style) {
     for (let i = 0; i < 4; i++) {
-      docRoot.style.setProperty(`--dyn-bg-c${i + 1}`, safeOrbs[i].join(', '));
+      _setRootVarCached(docRoot, `--dyn-bg-c${i + 1}`, safeOrbs[i].join(', '));
     }
   }
 
@@ -541,7 +550,6 @@ function updateDynamicBgStage(orbs, immediate = false) {
   const layerB = stage.querySelector('.dyn-bg-layer-b');
   if (!layerA || !layerB) return;
 
-  if (signature === _lastDynStageSignature) return;
   _lastDynStageSignature = signature;
 
   const applyColorsToLayer = (layer) => {
@@ -618,8 +626,8 @@ function applyCachedDynamicPalette(pal) {
 
   const root = document.documentElement;
   if (root && root.style) {
-    root.style.setProperty('--cover-primary-rgb', `${r}, ${g}, ${b}`);
-    root.style.setProperty('--cover-secondary-rgb', `${secR}, ${secG}, ${secB}`);
+    _setRootVarCached(root, '--cover-primary-rgb', `${r}, ${g}, ${b}`);
+    _setRootVarCached(root, '--cover-secondary-rgb', `${secR}, ${secG}, ${secB}`);
 
     const maxC = Math.max(r, g, b);
     const minC = Math.min(r, g, b);
@@ -627,14 +635,14 @@ function applyCachedDynamicPalette(pal) {
     const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
     const lumWeight = 1 - Math.abs(lum - 0.52) * 0.45;
     const glowIntensity = Math.max(0.78, Math.min(1.14, 0.80 + sat * 0.26 + lumWeight * 0.08));
-    root.style.setProperty('--vinyl-glow-intensity', glowIntensity.toFixed(3));
+    _setRootVarCached(root, '--vinyl-glow-intensity', glowIntensity.toFixed(3));
   }
 
   if (isDynamicArtEnabled && isStandardDark) {
-    root.style.setProperty('--primary', `rgb(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]})`);
-    root.style.setProperty('--primary-rgb', `${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}`);
-    root.style.setProperty('--on-primary', calibrated.onPrimary);
-    root.style.setProperty('--primary-container', `rgba(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}, 0.24)`);
+    _setRootVarCached(root, '--primary', `rgb(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]})`);
+    _setRootVarCached(root, '--primary-rgb', `${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}`);
+    _setRootVarCached(root, '--on-primary', calibrated.onPrimary);
+    _setRootVarCached(root, '--primary-container', `rgba(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}, 0.24)`);
   }
 
   const orbColors = Array.isArray(pal.orbs) && pal.orbs.length >= 4
@@ -696,7 +704,7 @@ function setTab(name, el, opts = {}) {
     navItems[i].classList.remove('active');
   }
   if (targetTab) {
-    if (slideDirClass) targetTab.classList.add(slideDirClass);
+    if (slideDirClass && name !== 'lyrics' && name !== 'settings') targetTab.classList.add(slideDirClass);
     targetTab.classList.add('active');
   }
   if (el) el.classList.add('active');
@@ -757,9 +765,17 @@ function setTab(name, el, opts = {}) {
       checkTitleMarquee();
     }
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
-  } else if (name === 'folders' && window._libNeedsPlayingHighlightSync && typeof updateLibraryNowPlayingState === 'function') {
-    window._libNeedsPlayingHighlightSync = false;
-    updateLibraryNowPlayingState();
+  } else if (name === 'folders') {
+    const songListEl = document.getElementById('song-list');
+    const needsRender = !!window._libViewDirty || (songListEl && songListEl.children.length === 0 && (typeof allSongs !== 'undefined' && allSongs.length > 0));
+    if (needsRender && typeof renderLibraryView === 'function') {
+      window._libViewDirty = false;
+      window._libNeedsPlayingHighlightSync = false;
+      renderLibraryView();
+    } else if (window._libNeedsPlayingHighlightSync && typeof updateLibraryNowPlayingState === 'function') {
+      window._libNeedsPlayingHighlightSync = false;
+      updateLibraryNowPlayingState();
+    }
   } else if (name === 'settings' && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
   } else if (name === 'youtube' && typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.onTabActivated === 'function') {

@@ -2168,10 +2168,22 @@ renderLibraryView = function(expandAll = false) {
   updateLibrarySearchPlaceholderForCategory();
   if (typeof updateLibraryStatsBar === 'function') updateLibraryStatsBar();
 
+  if (!expandAll) {
+    const foldersTabEl = document.getElementById('tab-folders');
+    if (foldersTabEl && !foldersTabEl.classList.contains('active')) {
+      window._libViewDirty = true;
+      return;
+    }
+  }
+  window._libViewDirty = false;
+
   if (currentLibCategory === 'playlists') {
     const box = document.getElementById('song-list');
     const toolbarSlot = document.getElementById('pa-lib-toolbar-slot');
-    if (toolbarSlot) toolbarSlot.innerHTML = '';
+    if (toolbarSlot && toolbarSlot._lastToolbarHtml !== '') {
+      toolbarSlot._lastToolbarHtml = '';
+      toolbarSlot.innerHTML = '';
+    }
     if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility();
     ensurePlaylistLazyScrollListener();
     if (!box) return;

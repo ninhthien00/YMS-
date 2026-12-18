@@ -961,6 +961,35 @@ async function hydrateNativeTrackMetadataLazy(song) {
 }
 window.hydrateNativeTrackMetadataLazy = hydrateNativeTrackMetadataLazy;
 
+function patchVisibleLocalSongCards(songsSubset) {
+  const box = getLibDomRef('song-list');
+  if (!box || !Array.isArray(songsSubset) || !songsSubset.length) return;
+  const byId = new Map();
+  for (let i = 0; i < songsSubset.length; i++) {
+    const s = songsSubset[i];
+    if (s && s.id !== undefined) byId.set(String(s.id), s);
+  }
+  const cards = box.querySelectorAll('.song-card[data-song-id]');
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i];
+    const song = byId.get(card.dataset.songId || '');
+    if (!song) continue;
+    const titleEl = card.querySelector('.song-card-title');
+    if (titleEl && titleEl.textContent !== song.title) titleEl.textContent = song.title;
+    const subEl = card.querySelector('.song-card-sub');
+    if (subEl) {
+      const durLabel = song.duration > 0 ? ` • ${fmtTime(song.duration)}` : '';
+      const fmtClass = song.missing ? 'song-fmt-pill missing-pill' : (isHiResSong(song) ? 'song-fmt-pill hires' : 'song-fmt-pill');
+      const fmtText = song.missing ? 'MẤT TỆP' : formatAudioSpecShort(song);
+      const nextSubHtml = `<span class="${fmtClass}">${escapeHtml(fmtText)}</span><span>${escapeHtml(song.artist)}${durLabel}</span>`;
+      if (subEl._lastSubHtml !== nextSubHtml) {
+        subEl._lastSubHtml = nextSubHtml;
+        subEl.innerHTML = nextSubHtml;
+      }
+    }
+  }
+}
+
 let _nativeBatchHydrationToken = 0;
 async function scheduleNativeMetadataBatchHydration() {
   if (!hasCapacitorLocalMusicBridge()) return;
@@ -1035,7 +1064,16 @@ async function scheduleNativeMetadataBatchHydration() {
       dirtySinceRender = false;
       markLibraryStatsDirty();
       updateLibraryStatsBar();
-      renderLibraryView();
+      const onFoldersTab = !!getLibDomRef('tab-folders')?.classList.contains('active');
+      if (onFoldersTab) {
+        if (currentLibCategory === 'songs' || activeLibGroupDetail) {
+          patchVisibleLocalSongCards(chunk);
+        } else {
+          renderLibraryView();
+        }
+      } else {
+        window._libViewDirty = true;
+      }
       if (typeof curIndex === 'number' && curIndex >= 0 && allSongs[curIndex]) {
         const curSong = allSongs[curIndex];
         if (chunk.includes(curSong)) {
@@ -1068,7 +1106,16 @@ async function scheduleNativeMetadataBatchHydration() {
     if (postReconciled > 0 || dirtySinceRender) {
       markLibraryStatsDirty();
       updateLibraryStatsBar(true);
-      renderLibraryView();
+      const onFoldersTab = !!getLibDomRef('tab-folders')?.classList.contains('active');
+      if (onFoldersTab) {
+        if (!postReconciled && (currentLibCategory === 'songs' || activeLibGroupDetail)) {
+          patchVisibleLocalSongCards(targets);
+        } else {
+          renderLibraryView();
+        }
+      } else {
+        window._libViewDirty = true;
+      }
     }
   }
 }
@@ -2261,14 +2308,17 @@ function renderLibToolbarFromState() {
   const slot = document.getElementById('pa-lib-toolbar-slot');
   if (!slot) return;
   if (currentLibCategory === 'playlists' || !allSongs.length) {
-    slot.innerHTML = '';
+    if (slot._lastToolbarHtml !== '') {
+      slot._lastToolbarHtml = '';
+      slot.innerHTML = '';
+    }
     return;
   }
   const inDetail = !!activeLibGroupDetail;
   const isGroupGridCat = !inDetail && (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists');
   const filterActive = hasActiveLibFilters();
 
-  slot.innerHTML = `
+  const nextHtml = `
     <div class="pa-lib-toolbar">
       <div class="pa-toolbar-group">
         <button type="button" class="pa-tool-btn primary" onclick="playCurrentLibContext(true)" title="Phát ngẫu nhiên">
@@ -2295,6 +2345,9 @@ function renderLibToolbarFromState() {
       </div>
     </div>
   `;
+  if (slot._lastToolbarHtml === nextHtml) return;
+  slot._lastToolbarHtml = nextHtml;
+  slot.innerHTML = nextHtml;
 }
 
 function toggleLibAlbumViewMode() {
@@ -2525,6 +2578,14 @@ function renderAlbumGridCard(group, idx) {
 }
 
 function renderLibraryViewBase(expandAll = false) {
+  if (!expandAll) {
+    const foldersTabEl = getLibDomRef('tab-folders');
+    if (foldersTabEl && !foldersTabEl.classList.contains('active')) {
+      window._libViewDirty = true;
+      return;
+    }
+  }
+  window._libViewDirty = false;
   initLibraryDelegatedEvents();
   const box = getLibDomRef('song-list');
   updateAlphaIndexVisibility();

@@ -2404,9 +2404,20 @@ function resumeAutoScroll(instant = false, targetIdxOverride = null) {
   }
 
   const activeIdx = lastActiveLrcIdx;
+  const needSnapGuard = !!instant && !!vp;
+  if (needSnapGuard) vp.classList.add('is-instant-snap');
   lrcStack.needsInitialLayout = false;
   lyricsViewSyncDirty = false;
   applyVirtualStackLayout(activeIdx, { instant: !!instant, prevIdx: (wasInteracting || typeof targetIdxOverride === 'number') ? -1 : activeIdx });
+  if (needSnapGuard) {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (lrcStack.viewport) lrcStack.viewport.classList.remove('is-instant-snap');
+      });
+    } else {
+      vp.classList.remove('is-instant-snap');
+    }
+  }
 }
 
 function cacheWordSpansForLine(idx) {

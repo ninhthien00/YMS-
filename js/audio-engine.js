@@ -2103,8 +2103,13 @@ var UnifiedPlaybackController = (() => {
       saveYouTubeFavMeta(track, added);
       updateFavUI(key, { animate: added });
       if (typeof currentLibCategory !== 'undefined' && (currentLibCategory === 'favs' || currentLibCategory === 'playlists') && typeof renderLibraryView === 'function') renderLibraryView();
-      if (typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.refreshActiveHighlights === 'function') {
-        window.YouTubeLibraryModule.refreshActiveHighlights();
+      if (typeof window.YouTubeLibraryModule !== 'undefined') {
+        if (typeof window.YouTubeLibraryModule.markViewsDirty === 'function') {
+          window.YouTubeLibraryModule.markViewsDirty();
+        }
+        if (typeof window.YouTubeLibraryModule.refreshActiveHighlights === 'function') {
+          window.YouTubeLibraryModule.refreshActiveHighlights();
+        }
       }
       showToast(added ? 'Đã thêm bài YouTube vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
       return;

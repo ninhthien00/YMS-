@@ -167,7 +167,7 @@
       filter: blur(var(--dyn-bg-blur, 34px)) saturate(var(--bg-saturation, 1.05));
       transform: translate3d(0, 0, 0);
       contain: strict;
-      transition: opacity 0.38s ease, visibility 0.38s ease;
+      transition: opacity 0.22s ease;
     }
     body.perf-tier-low .dyn-bg-stage,
     body.perf-tier-medium .dyn-bg-stage,
@@ -376,7 +376,7 @@
     body.bg-out-of-scope .blur-backdrop,
     body.bg-out-of-scope .bg-gradient-overlay {
       opacity: 0 !important;
-      visibility: hidden !important;
+      pointer-events: none !important;
     }
     body:not(.bg-grad-lists-enabled).on-folders-tab .bg-gradient-overlay,
     body:not(.bg-grad-lists-enabled).on-youtube-tab .bg-gradient-overlay {
@@ -403,13 +403,13 @@
     }
     .tab-content.active {
       display: flex; flex-direction: column;
-      animation: tabFadeIn 0.24s var(--ease-out-expo) forwards;
+      animation: tabFadeIn 0.16s var(--ease-out-expo) both;
     }
     .tab-content.active.slide-from-right {
-      animation: tabSlideFromRight 0.26s var(--ease-out-expo) forwards;
+      animation: tabSlideFromRight 0.18s var(--ease-out-expo) both;
     }
     .tab-content.active.slide-from-left {
-      animation: tabSlideFromLeft 0.26s var(--ease-out-expo) forwards;
+      animation: tabSlideFromLeft 0.18s var(--ease-out-expo) both;
     }
     #tab-player.active {
       justify-content: space-between;
@@ -419,7 +419,8 @@
     }
     #tab-lyrics.active,
     #tab-settings.active {
-      animation: tabStaticFadeIn 0.16s ease-out forwards;
+      animation: none;
+      opacity: 1;
       transform: translate3d(0, 0, 0);
     }
     #tab-lyrics.active {
@@ -427,7 +428,7 @@
       padding-bottom: 10px;
     }
     @keyframes tabStaticFadeIn {
-      from { opacity: 0; }
+      from { opacity: 0.98; }
       to { opacity: 1; }
     }
     body.has-mini-player #tab-lyrics.active {
@@ -441,15 +442,15 @@
     body.has-mini-player.has-multiselect-bar #tab-folders { padding-bottom: calc(256px + var(--safe-bottom)); }
 
     @keyframes tabFadeIn {
-      from { opacity: 0; transform: translate3d(0, 6px, 0); }
+      from { opacity: 0.94; transform: translate3d(0, 4px, 0); }
       to { opacity: 1; transform: none; }
     }
     @keyframes tabSlideFromRight {
-      from { opacity: 0; transform: translate3d(22px, 0, 0); }
+      from { opacity: 0.95; transform: translate3d(12px, 0, 0); }
       to { opacity: 1; transform: none; }
     }
     @keyframes tabSlideFromLeft {
-      from { opacity: 0; transform: translate3d(-22px, 0, 0); }
+      from { opacity: 0.95; transform: translate3d(-12px, 0, 0); }
       to { opacity: 1; transform: none; }
     }
     #tab-player.layout-transitioning .art-wrapper,
@@ -3317,7 +3318,7 @@
       width: var(--yt-dock-w, min(calc(100vw - 36px), 640px));
       height: var(--yt-dock-h, calc(min(calc(100vw - 36px), 640px) * 9 / 16));
       aspect-ratio: 16 / 9;
-      transform: translate3d(-50%, -50%, 0) scale(0.96);
+      transform: translate3d(-50%, -50%, 0);
       border-radius: 18px;
       background: #000000;
       overflow: hidden;
@@ -3325,24 +3326,19 @@
       opacity: 0.004;
       pointer-events: none;
       z-index: 1;
-      transition:
-        opacity 0.26s ease,
-        transform 0.34s var(--ease-out-expo),
-        width 0.28s var(--ease-out-expo),
-        height 0.28s var(--ease-out-expo),
-        top 0.28s var(--ease-out-expo);
+      transition: opacity 0.16s ease;
     }
     body.source-youtube .yt-player-dock {
       display: block;
     }
     body.source-youtube.on-player-tab .yt-player-dock {
-      will-change: transform, opacity;
+      will-change: opacity;
     }
     /* Poweramp & Full-Vinyl modes on Player tab: show uncropped 16:9 video centered */
     body.source-youtube.on-player-tab:not(.player-mode-half-vinyl) .yt-player-dock {
       opacity: 1;
       pointer-events: auto;
-      transform: translate3d(-50%, -50%, 0) scale(1);
+      transform: translate3d(-50%, -50%, 0);
       z-index: 18;
       border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow: 0 18px 44px var(--shadow-color);
@@ -3895,22 +3891,22 @@
        POWERAMP-STYLE PLAYLIST HUB, DETAIL, BATCH SELECT & DRAG-DROP
        ============================================================ */
     @keyframes paSlideInRight {
-      from { opacity: 0; transform: translate3d(24px, 0, 0); }
+      from { opacity: 0.95; transform: translate3d(14px, 0, 0); }
       to { opacity: 1; transform: translate3d(0, 0, 0); }
     }
     @keyframes paSlideInLeft {
-      from { opacity: 0; transform: translate3d(-24px, 0, 0); }
+      from { opacity: 0.95; transform: translate3d(-14px, 0, 0); }
       to { opacity: 1; transform: translate3d(0, 0, 0); }
     }
     @keyframes paCardStagger {
-      from { opacity: 0; transform: translate3d(0, 10px, 0); }
+      from { opacity: 0.96; transform: translate3d(0, 4px, 0); }
       to { opacity: 1; transform: translate3d(0, 0, 0); }
     }
     .pa-view-enter-right {
-      animation: paSlideInRight 0.22s var(--ease-out-expo) both;
+      animation: paSlideInRight 0.18s var(--ease-out-expo) both;
     }
     .pa-view-enter-left {
-      animation: paSlideInLeft 0.22s var(--ease-out-expo) both;
+      animation: paSlideInLeft 0.18s var(--ease-out-expo) both;
     }
 
     /* Library Shared Toolbar & Search Wrap */
@@ -3976,7 +3972,6 @@
       display: none;
       align-items: center;
       margin-bottom: 10px;
-      animation: paCardStagger 0.16s var(--ease-out-expo) both;
     }
     .pa-search-wrap.open { display: flex; }
     .pa-search-wrap .search-bar {
@@ -4881,8 +4876,6 @@
       gap: 11px;
       cursor: pointer;
       contain: layout style;
-      animation: paCardStagger 0.22s var(--ease-out-expo) backwards;
-      animation-delay: calc(min(var(--stagger-i, 0), 12) * 16ms);
       transition: transform 0.15s var(--ease-spring), background-color 0.18s ease, border-color 0.18s ease;
     }
     .pa-cat-card:active {
@@ -5068,7 +5061,8 @@
     }
     .yt-subtab-pane.active {
       display: flex;
-      animation: tabFadeIn 0.2s var(--ease-out-expo) forwards;
+      animation: none;
+      opacity: 1;
     }
     .yt-header-account-pill {
       display: inline-flex;

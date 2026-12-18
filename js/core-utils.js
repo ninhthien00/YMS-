@@ -828,6 +828,17 @@
     }
   };
 
+  var _rootCssVarCache = Object.create(null);
+  function setRootCssVarIfChanged(docRoot, propName, nextVal) {
+    if (!docRoot || !docRoot.style || !propName) return false;
+    var valStr = String(nextVal);
+    if (_rootCssVarCache[propName] === valStr) return false;
+    _rootCssVarCache[propName] = valStr;
+    docRoot.style.setProperty(propName, valStr);
+    return true;
+  }
+  root.setRootCssVarIfChanged = setRootCssVarIfChanged;
+
   root.applyBackgroundSettingsToDOM = function () {
     if (typeof document === 'undefined') return;
     var docRoot = document.documentElement;
@@ -850,11 +861,11 @@
     var wantAmoledGrad = !!root.amoledGradientEnabled;
 
     if (docRoot && docRoot.style) {
-      docRoot.style.setProperty('--bg-grad-strength', (gradInt / 100).toFixed(3));
+      setRootCssVarIfChanged(docRoot, '--bg-grad-strength', (gradInt / 100).toFixed(3));
       if (gradMode === 'custom') {
         var rgbStr = hexToRgbTuple(gradHex);
-        docRoot.style.setProperty('--bg-grad-rgb', rgbStr);
-        docRoot.style.setProperty('--bg-grad-secondary-rgb', rgbStr);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-rgb', rgbStr);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-secondary-rgb', rgbStr);
       } else {
         var useArtworkGrad = !!(root.artworkPalette && Array.isArray(root.artworkPalette.primary) && (root.isDynamicArtEnabled || (isAmoled && wantAmoledGrad)));
         var autoPrimary = useArtworkGrad
@@ -863,8 +874,8 @@
         var autoSecondary = (useArtworkGrad && Array.isArray(root.artworkPalette.secondary))
           ? root.artworkPalette.secondary.join(', ')
           : 'var(--cover-secondary-rgb, var(--primary-rgb))';
-        docRoot.style.setProperty('--bg-grad-rgb', autoPrimary);
-        docRoot.style.setProperty('--bg-grad-secondary-rgb', autoSecondary);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-rgb', autoPrimary);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-secondary-rgb', autoSecondary);
       }
       var intRatio = bgInt / 100;
       var imgOpacity = bgInt <= 0 ? '0' : Math.min(1, 0.25 + intRatio * 0.78).toFixed(3);
@@ -873,13 +884,13 @@
       var dynStageOpacity = bgInt <= 0
         ? '0'
         : Math.min(0.88, (0.16 + dynVisRatio * 0.56) * (0.42 + intRatio * 0.58)).toFixed(3);
-      docRoot.style.setProperty('--bg-intensity-ratio', intRatio.toFixed(3));
-      docRoot.style.setProperty('--bg-img-opacity', imgOpacity);
-      docRoot.style.setProperty('--bg-img-brightness', imgBrightness);
-      docRoot.style.setProperty('--bg-saturation', (bgSat / 100).toFixed(2));
-      docRoot.style.setProperty('--dyn-bg-speed', dynSpeed.toFixed(2));
-      docRoot.style.setProperty('--dyn-bg-visibility', dynVisRatio.toFixed(3));
-      docRoot.style.setProperty('--dyn-bg-opacity', dynStageOpacity);
+      setRootCssVarIfChanged(docRoot, '--bg-intensity-ratio', intRatio.toFixed(3));
+      setRootCssVarIfChanged(docRoot, '--bg-img-opacity', imgOpacity);
+      setRootCssVarIfChanged(docRoot, '--bg-img-brightness', imgBrightness);
+      setRootCssVarIfChanged(docRoot, '--bg-saturation', (bgSat / 100).toFixed(2));
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-speed', dynSpeed.toFixed(2));
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-visibility', dynVisRatio.toFixed(3));
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-opacity', dynStageOpacity);
     }
 
     if (body) {
@@ -1618,6 +1629,9 @@
     };
   };
 
+  var _ytDockHasMeasured = false;
+  var _ytDockMeasuredKey = '';
+
   root.updateYouTubeDockGeometry = function () {
     var dock = document.getElementById('yt-player-dock');
     var tabPlayer = document.getElementById('tab-player');
@@ -1627,19 +1641,27 @@
     var vw = window.innerWidth || document.documentElement.clientWidth || 360;
     var vh = window.innerHeight || document.documentElement.clientHeight || 640;
 
-    var sideInset = vw >= 768 ? 32 : 18;
-    var centerY = vh * 0.36;
-    var availW = Math.max(160, vw - sideInset * 2);
-    var availH = Math.max(90, vh * 0.34);
-
     var isYtBelowLyrics = (typeof document !== 'undefined' && document.body && document.body.classList.contains('source-youtube'))
       && root.playerLayout !== 'half-vinyl';
     var ytFz = (typeof root.ytLyricsFontSize === 'number' && isFinite(root.ytLyricsFontSize))
       ? Math.max(12, Math.min(24, root.ytLyricsFontSize))
       : 16;
 
+    var playerVisible = !!(stage && tabPlayer && tabPlayer.offsetHeight > 0);
+    if (!playerVisible && _ytDockHasMeasured) {
+      var curViewportKey = vw + 'x' + vh + ':' + (isYtBelowLyrics ? '1' : '0') + ':' + ytFz;
+      if (_ytDockMeasuredKey === curViewportKey || !_ytDockMeasuredKey.startsWith('0x0')) {
+        return;
+      }
+    }
+
+    var sideInset = vw >= 768 ? 32 : 18;
+    var centerY = vh * 0.36;
+    var availW = Math.max(160, vw - sideInset * 2);
+    var availH = Math.max(90, vh * 0.34);
+
     var stageBox = null;
-    if (stage && tabPlayer && tabPlayer.offsetHeight > 0) {
+    if (playerVisible) {
       var box = root.getUntransformedLayoutRect(stage);
       if (box.width > 40 && box.height > 40) {
         stageBox = box;
@@ -1674,17 +1696,22 @@
       centerY = stageBox.top + topInStage + videoH * 0.5;
       var lrcRelTop = Math.round(topInStage + videoH + lrcGap);
       var lrcMaxH = Math.max(34, Math.round(stageBox.height - lrcRelTop - 2));
-      docRoot.style.setProperty('--yt-lrc-rel-top', lrcRelTop + 'px');
-      docRoot.style.setProperty('--yt-lrc-max-h', lrcMaxH + 'px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-rel-top', lrcRelTop + 'px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-max-h', lrcMaxH + 'px');
     } else if (isYtBelowLyrics) {
       centerY = vh * 0.30;
-      docRoot.style.setProperty('--yt-lrc-rel-top', Math.round(videoH + 14) + 'px');
-      docRoot.style.setProperty('--yt-lrc-max-h', '64px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-rel-top', Math.round(videoH + 14) + 'px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-max-h', '64px');
     }
 
-    docRoot.style.setProperty('--yt-dock-top', centerY.toFixed(1) + 'px');
-    docRoot.style.setProperty('--yt-dock-w', videoW + 'px');
-    docRoot.style.setProperty('--yt-dock-h', videoH + 'px');
+    setRootCssVarIfChanged(docRoot, '--yt-dock-top', centerY.toFixed(1) + 'px');
+    setRootCssVarIfChanged(docRoot, '--yt-dock-w', videoW + 'px');
+    setRootCssVarIfChanged(docRoot, '--yt-dock-h', videoH + 'px');
+
+    if (stageBox) {
+      _ytDockHasMeasured = true;
+      _ytDockMeasuredKey = vw + 'x' + vh + ':' + (isYtBelowLyrics ? '1' : '0') + ':' + ytFz;
+    }
   };
 
   root.setPlayerLayout = function (layout, silent) {
