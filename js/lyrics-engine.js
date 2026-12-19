@@ -2496,6 +2496,9 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
   if (aIdx !== lastActiveLrcIdx) {
     const prevIdx = lastActiveLrcIdx;
     lastActiveLrcIdx = aIdx;
+    if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.recordLifecycleEvent === 'function') {
+      window.YMSDiag.recordLifecycleEvent('lyrics_sync', { from: prevIdx, to: aIdx, instant: !!instantScroll });
+    }
 
     if (aIdx < 0) {
       setPeekLyricState(data[0]?.text || '', data[1]?.text || '');
@@ -2620,6 +2623,7 @@ let _lastLyricsRafRawTs = 0;
 let _lyricsRafWarmupFrames = 0;
 
 function stopPlaybackSyncLoop() {
+  const hadLoop = playbackSyncRafId !== null;
   if (playbackSyncRafId !== null) {
     cancelAnimationFrame(playbackSyncRafId);
     playbackSyncRafId = null;
@@ -2627,6 +2631,9 @@ function stopPlaybackSyncLoop() {
   lastPlaybackSyncTickTs = 0;
   _lastLyricsRafRawTs = 0;
   _lyricsRafWarmupFrames = 0;
+  if (hadLoop && typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
+    window.YMSDiag.setLoopActive('playback_sync', false);
+  }
 }
 
 function ensurePlaybackSyncLoop() {
@@ -2638,15 +2645,22 @@ function ensurePlaybackSyncLoop() {
   lastPlaybackSyncTickTs = 0;
   _lastLyricsRafRawTs = 0;
   _lyricsRafWarmupFrames = 0;
+  if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
+    window.YMSDiag.setLoopActive('playback_sync', true);
+  }
   playbackSyncRafId = requestAnimationFrame(update120fpsLoop);
 }
 
 function update120fpsLoop(now) {
   playbackSyncRafId = null;
   const inSystemPip = document.body.classList.contains('yms-in-pip');
-  if (document.hidden && !inSystemPip) {
+  const isHiddenNow = !!document.hidden || document.body.classList.contains('app-hidden');
+  if (isHiddenNow && !inSystemPip) {
     _lastLyricsRafRawTs = 0;
     _lyricsRafWarmupFrames = 0;
+    if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
+      window.YMSDiag.setLoopActive('playback_sync', false, { reason: 'hidden' });
+    }
     return;
   }
 
@@ -2661,6 +2675,9 @@ function update120fpsLoop(now) {
   if (!isPlaying || window.isSeekScrubbing || (!onPlayer && !onLyrics && !inSystemPip)) {
     _lastLyricsRafRawTs = 0;
     _lyricsRafWarmupFrames = 0;
+    if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
+      window.YMSDiag.setLoopActive('playback_sync', false, { reason: 'idle' });
+    }
     return;
   }
 

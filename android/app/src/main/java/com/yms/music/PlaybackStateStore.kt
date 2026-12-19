@@ -42,6 +42,8 @@ object PlaybackStateStore {
     enum class WebViewLifecyclePhase {
         UNINITIALIZED,
         INITIALIZING,
+        PAGE_LOADED,
+        RESUMING,
         READY,
         BACKGROUND_ACTIVE,
         SUSPENDED,
@@ -58,15 +60,21 @@ object PlaybackStateStore {
         val updatedAt: Long = System.currentTimeMillis()
     ) {
         val webViewAlive: Boolean
-            get() = webViewPhase == WebViewLifecyclePhase.READY ||
+            get() = webViewPhase == WebViewLifecyclePhase.PAGE_LOADED ||
+                webViewPhase == WebViewLifecyclePhase.RESUMING ||
+                webViewPhase == WebViewLifecyclePhase.READY ||
                 webViewPhase == WebViewLifecyclePhase.BACKGROUND_ACTIVE ||
                 webViewPhase == WebViewLifecyclePhase.SUSPENDED
+
+        val webViewReady: Boolean
+            get() = webViewPhase == WebViewLifecyclePhase.READY
 
         fun toJSObject(): JSObject {
             return JSObject().apply {
                 put("activityPhase", activityPhase.name.lowercase())
                 put("webViewPhase", webViewPhase.name.lowercase())
                 put("webViewAlive", webViewAlive)
+                put("webViewReady", webViewReady)
                 put("screenInteractive", screenInteractive)
                 put("lastLifecycleReason", lastLifecycleReason)
                 put("renderGoneCount", renderGoneCount)
@@ -581,11 +589,17 @@ object PlaybackStateStore {
 
     fun isWebViewAlive(): Boolean = synchronized(lifecycleLock) { lifecycleSnapshot.webViewAlive }
 
+    fun isWebViewReady(): Boolean = synchronized(lifecycleLock) { lifecycleSnapshot.webViewReady }
+
     fun updateActivityLifecycle(phase: ActivityLifecyclePhase, reason: String = ""): LifecycleSnapshot {
         return synchronized(lifecycleLock) {
+            val nextReason = reason.ifBlank { lifecycleSnapshot.lastLifecycleReason }
+            if (lifecycleSnapshot.activityPhase == phase && lifecycleSnapshot.lastLifecycleReason == nextReason) {
+                return@synchronized lifecycleSnapshot
+            }
             lifecycleSnapshot = lifecycleSnapshot.copy(
                 activityPhase = phase,
-                lastLifecycleReason = reason.ifBlank { lifecycleSnapshot.lastLifecycleReason },
+                lastLifecycleReason = nextReason,
                 updatedAt = System.currentTimeMillis()
             )
             lifecycleSnapshot
@@ -594,14 +608,31 @@ object PlaybackStateStore {
 
     fun updateWebViewLifecycle(phase: WebViewLifecyclePhase, reason: String = ""): LifecycleSnapshot {
         return synchronized(lifecycleLock) {
-            val nextGoneCount = if (phase == WebViewLifecyclePhase.RENDER_GONE) {
-                lifecycleSnapshot.renderGoneCount + 1
-            } else {
-                lifecycleSnapshot.renderGoneCount
+            val cur = lifecycleSnapshot
+            val isTerminal = cur.webViewPhase == WebViewLifecyclePhase.DESTROYED ||
+                cur.webViewPhase == WebViewLifecyclePhase.RENDER_GONE
+            val canExitTerminal = phase == WebViewLifecyclePhase.INITIALIZING ||
+                phase == WebViewLifecyclePhase.UNINITIALIZED ||
+                phase == WebViewLifecyclePhase.DESTROYED ||
+                phase == WebViewLifecyclePhase.RENDER_GONE
+            if (isTerminal && !canExitTerminal) {
+                return@synchronized cur
             }
-            lifecycleSnapshot = lifecycleSnapshot.copy(
+            val nextReason = reason.ifBlank { cur.lastLifecycleReason }
+            if (cur.webViewPhase == phase &&
+                cur.lastLifecycleReason == nextReason &&
+                phase != WebViewLifecyclePhase.RENDER_GONE
+            ) {
+                return@synchronized cur
+            }
+            val nextGoneCount = if (phase == WebViewLifecyclePhase.RENDER_GONE) {
+                cur.renderGoneCount + 1
+            } else {
+                cur.renderGoneCount
+            }
+            lifecycleSnapshot = cur.copy(
                 webViewPhase = phase,
-                lastLifecycleReason = reason.ifBlank { lifecycleSnapshot.lastLifecycleReason },
+                lastLifecycleReason = nextReason,
                 renderGoneCount = nextGoneCount,
                 updatedAt = System.currentTimeMillis()
             )
@@ -673,22 +704,25 @@ object PlaybackStateStore {
             val incomingSource = if (rawIncomingSource.lowercase() == "youtube") "youtube" else "local"
             val trackMismatch = base.trackId.isNotBlank() && incomingTrackId.isNotBlank() && incomingTrackId != base.trackId
 
-            // Guard 1: Never allow stale WebView bootstrap/resume/UI feedback payloads to overwrite active ExoPlayer state.
+            // Guard 1: Never allow stale WebView bootstrap/resume/UI feedback or low-priority ticks to overwrite active ExoPlayer state.
             val isLifecycleSync = reason in setOf(
                 "init", "startup", "legacy_media_sync", "webview_resume", "js_unified_sync",
                 "activity_resumed", "activity_pageshow", "native_onAppResumed", "native_resume_sync",
                 "immediate_external_update", "playback_ui_sync", "pip_init"
             )
-            if (nativeLocalRunning && isLifecycleSync &&
+            val isLowPriorityTick = reason in setOf("playback_tick", "tick", "js_tick", "position_sync", "update_media_state")
+            val incomingWvSession = data.optString("wvSessionId", "").trim()
+            val incomingJsSeq = if (data.has("jsSyncSeq")) data.optLong("jsSyncSeq", 0L) else 0L
+            val incomingAckCmdSeq = if (data.has("ackCommandSeq")) data.optLong("ackCommandSeq", 0L) else 0L
+
+            val exoLivePlaying = base.source == "local" && NativeLocalAudioEngine.hasLoadedQueue() && NativeLocalAudioEngine.isPlaying()
+            if ((nativeLocalRunning && isLifecycleSync || exoLivePlaying && isLowPriorityTick) &&
                 (!incomingHasTrack || incomingTrackId.isBlank() || incomingSource != "local" || trackMismatch)
             ) {
                 return@synchronized SyncUpdateResult(base, accepted = false, rejectedReason = "native_local_authoritative_protected")
             }
 
             // Guard 2: Reject out-of-order JS sync sequence numbers from the same WebView session.
-            val incomingWvSession = data.optString("wvSessionId", "").trim()
-            val incomingJsSeq = if (data.has("jsSyncSeq")) data.optLong("jsSyncSeq", 0L) else 0L
-            val incomingAckCmdSeq = if (data.has("ackCommandSeq")) data.optLong("ackCommandSeq", 0L) else 0L
             if (incomingWvSession.isNotBlank() &&
                 incomingWvSession == lastAcceptedWvSessionId &&
                 incomingJsSeq > 0L &&
@@ -698,13 +732,29 @@ object PlaybackStateStore {
             }
 
             // Guard 3: Native command settle barrier prevents delayed background ticks from overriding recent Seek/Play/Pause.
-            val isLowPriorityTick = reason in setOf("playback_tick", "tick", "js_tick", "position_sync", "update_media_state")
             if (isLowPriorityTick &&
                 latestDispatchedCommandSeq > 0L &&
                 incomingAckCmdSeq < latestDispatchedCommandSeq &&
                 (SystemClock.elapsedRealtime() - lastCommandDispatchedElapsedMs) < COMMAND_SETTLE_WINDOW_MS
             ) {
                 return@synchronized SyncUpdateResult(base, accepted = false, rejectedReason = "stale_tick_before_command_ack")
+            }
+
+            // Guard 4: Reject backward position regressions from delayed non-seek ticks on the same active playing track.
+            val isSeekAction = reason.contains("seek", ignoreCase = true) ||
+                reason.contains("restart", ignoreCase = true) ||
+                reason.contains("prev", ignoreCase = true)
+            if (isLowPriorityTick && !isSeekAction && base.isPlaying && !trackMismatch && incomingSource == base.source) {
+                val incomingPosMs = when {
+                    data.has("positionMs") -> data.optLong("positionMs", -1L)
+                    data.has("position") -> (data.optDouble("position", -1.0) * 1000.0).toLong()
+                    data.has("currentTime") -> (data.optDouble("currentTime", -1.0) * 1000.0).toLong()
+                    else -> -1L
+                }
+                val liveStorePosMs = base.computeCurrentPositionMs()
+                if (incomingPosMs >= 0L && liveStorePosMs > 1500L && (incomingPosMs + 1500L) < liveStorePosMs) {
+                    return@synchronized SyncUpdateResult(base, accepted = false, rejectedReason = "stale_backward_position")
+                }
             }
 
             if (incomingWvSession.isNotBlank()) {

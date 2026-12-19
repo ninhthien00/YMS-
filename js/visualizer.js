@@ -17,6 +17,8 @@ let vizCssWidth = typeof window !== 'undefined' ? window.innerWidth : 360;
 let vizCssHeight = 124;
 let vizBackingW = 0;
 let vizBackingH = 0;
+let vizDpr = 0;
+let vizResumeWarmupFrames = 0;
 let canvas = null;
 let canvasCtx = null;
 
@@ -129,7 +131,8 @@ function isVisualizerPlaybackActive() {
 
 function shouldRunVisualizer() {
   const vp = getVizPerf();
-  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) return false;
+  const isHidden = !!document.hidden || document.body.classList.contains('app-hidden');
+  if (!vp.enabled || !canvasCtx || isHidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) return false;
   if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) return false;
   if (isVisualizerPlaybackActive()) return true;
   if (vp.reducedMotion || !vp.idleEnabled) return false;
@@ -142,8 +145,13 @@ function stopVisualizerLoop(clearCanvas = false) {
     cancelAnimationFrame(vizRafId);
     vizRafId = null;
   }
+  const wasRunning = visualizerRunning;
   visualizerRunning = false;
   lastVizDrawTs = 0;
+  lastVizIdleDrawTs = 0;
+  if (wasRunning && typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
+    window.YMSDiag.setLoopActive('visualizer_raf', false, { clearCanvas: !!clearCanvas });
+  }
   if (clearCanvas && canvasCtx) {
     canvasCtx.clearRect(0, 0, vizCssWidth, vizCssHeight);
   }
@@ -153,11 +161,16 @@ function resizeCanvas() {
   if (!canvas || !canvasCtx) return;
   const vp = getVizPerf();
   const dpr = Math.min(window.devicePixelRatio || 1, vp.dprCap);
-  vizCssWidth = window.innerWidth;
-  vizCssHeight = 124;
-  const nextW = Math.floor(vizCssWidth * dpr);
-  const nextH = Math.floor(vizCssHeight * dpr);
-  if (nextW !== vizBackingW || nextH !== vizBackingH) {
+  const nextCssW = window.innerWidth;
+  const nextCssH = 124;
+  const nextW = Math.floor(nextCssW * dpr);
+  const nextH = Math.floor(nextCssH * dpr);
+  const sizeChanged = (nextW !== vizBackingW || nextH !== vizBackingH);
+  const dprChanged = (dpr !== vizDpr);
+  vizCssWidth = nextCssW;
+  vizCssHeight = nextCssH;
+
+  if (sizeChanged) {
     vizBackingW = nextW;
     vizBackingH = nextH;
     canvas.width = nextW;
@@ -166,10 +179,16 @@ function resizeCanvas() {
     vizGradCache.barsKey = '';
     vizGradCache.waveKey = '';
   }
-  canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  canvasCtx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in canvasCtx) {
-    canvasCtx.imageSmoothingQuality = vp.tier === 'low' ? 'medium' : 'high';
+  if (sizeChanged || dprChanged) {
+    vizDpr = dpr;
+    canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvasCtx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in canvasCtx) {
+      canvasCtx.imageSmoothingQuality = vp.tier === 'low' ? 'medium' : 'high';
+    }
+    if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.recordCanvasResize === 'function') {
+      window.YMSDiag.recordCanvasResize(nextW, nextH, dpr);
+    }
   }
 
   if (!cachedTabLyricsEl) cachedTabLyricsEl = document.getElementById('tab-lyrics');
@@ -178,7 +197,7 @@ function resizeCanvas() {
   }
   if (typeof updateYouTubeDockGeometry === 'function') updateYouTubeDockGeometry();
   if (shouldRunVisualizer()) startVisualizerLoop();
-  else stopVisualizerLoop(true);
+  else stopVisualizerLoop(!vp.enabled || (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')));
 }
 
 let audioCtxResumeHooksBound = false;
@@ -253,14 +272,24 @@ function setVisualizerStyle(style) {
 
 function startVisualizerLoop() {
   if (!shouldRunVisualizer()) {
-    stopVisualizerLoop(true);
+    const vp = getVizPerf();
+    const shouldClear = !vp.enabled || (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform'));
+    stopVisualizerLoop(shouldClear);
     return;
   }
   if (visualizerRunning && vizRafId !== null) return;
+  if (vizRafId !== null) {
+    cancelAnimationFrame(vizRafId);
+    vizRafId = null;
+  }
   visualizerRunning = true;
-  lastVizTs = performance.now();
+  vizResumeWarmupFrames = 5;
+  lastVizTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
   lastVizIdleDrawTs = 0;
   lastVizDrawTs = 0;
+  if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
+    window.YMSDiag.setLoopActive('visualizer_raf', true, { style: visualizerStyle });
+  }
   vizRafId = requestAnimationFrame(drawVisualizer);
 }
 
@@ -362,12 +391,13 @@ function strokeSmoothLiquidCrest(ctx, points, count = points.length) {
 function drawVisualizer(now) {
   vizRafId = null;
   const vp = getVizPerf();
-  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) {
+  const isHidden = !!document.hidden || document.body.classList.contains('app-hidden');
+  if (!vp.enabled || !canvasCtx || !vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) {
     stopVisualizerLoop(true);
     return;
   }
-  if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) {
-    stopVisualizerLoop(true);
+  if (isHidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) {
+    stopVisualizerLoop(false);
     return;
   }
 
@@ -382,7 +412,7 @@ function drawVisualizer(now) {
     return;
   }
 
-  const frameNow = now || performance.now();
+  const frameNow = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.92;
   if (minFrameMs > 0 && lastVizDrawTs && (frameNow - lastVizDrawTs) < minFrameMs) {
     visualizerRunning = true;
@@ -395,8 +425,11 @@ function drawVisualizer(now) {
   visualizerRunning = true;
   vizRafId = requestAnimationFrame(drawVisualizer);
 
-  const dt = Math.min(0.08, Math.max(0.001, (frameNow - lastVizTs) / 1000));
+  const maxDt = vizResumeWarmupFrames > 0 ? 0.033 : 0.08;
+  const dt = Math.min(maxDt, Math.max(0.001, (frameNow - lastVizTs) / 1000));
   lastVizTs = frameNow;
+  const warmupFactor = vizResumeWarmupFrames > 0 ? (1 - (vizResumeWarmupFrames / 7)) : 1.0;
+  if (vizResumeWarmupFrames > 0) vizResumeWarmupFrames -= 1;
 
   const W = vizCssWidth;
   const H = vizCssHeight;
@@ -432,17 +465,17 @@ function drawVisualizer(now) {
 
   const shapedBass = Math.pow(rawBass, 1.38);
   const targetActivity = isPlaying ? 1 : 0;
-  const actRate = isPlaying ? 7.5 : (vp.idleEnabled ? 3.2 : 5.5);
+  const actRate = (isPlaying ? 7.5 : (vp.idleEnabled ? 3.2 : 5.5)) * warmupFactor;
   fluidState.activityMix += (targetActivity - fluidState.activityMix) * (1 - Math.exp(-dt * actRate));
 
-  const bassRate = shapedBass > fluidState.smoothBass ? 18.0 : 6.5;
+  const bassRate = (shapedBass > fluidState.smoothBass ? 18.0 : 6.5) * warmupFactor;
   fluidState.smoothBass += (shapedBass - fluidState.smoothBass) * (1 - Math.exp(-dt * bassRate));
-  fluidState.smoothMid += (rawMid - fluidState.smoothMid) * (1 - Math.exp(-dt * 10.0));
-  fluidState.smoothTreble += (rawTreble - fluidState.smoothTreble) * (1 - Math.exp(-dt * 14.0));
+  fluidState.smoothMid += (rawMid - fluidState.smoothMid) * (1 - Math.exp(-dt * 10.0 * warmupFactor));
+  fluidState.smoothTreble += (rawTreble - fluidState.smoothTreble) * (1 - Math.exp(-dt * 14.0 * warmupFactor));
 
   const bassDelta = Math.max(0, shapedBass - fluidState.prevBass);
   fluidState.prevBass = shapedBass;
-  if (bassDelta > 0.055 && isPlaying) {
+  if (bassDelta > 0.055 && isPlaying && vizResumeWarmupFrames === 0) {
     fluidState.bassImpulse = Math.min(1.0, fluidState.bassImpulse + bassDelta * 2.6);
   }
   fluidState.bassImpulse *= Math.exp(-dt * 4.2);

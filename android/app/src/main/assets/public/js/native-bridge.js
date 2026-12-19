@@ -541,6 +541,9 @@
     consumePendingMediaCommands: function (payload, options) {
       return invokeNative('consumePendingMediaCommands', normalizePayload(payload), options);
     },
+    confirmWebViewReady: function (payload, options) {
+      return invokeNative('confirmWebViewReady', normalizePayload(payload), options);
+    },
     getNativeStatus: function (options) {
       return invokeNative('getNativeStatus', {}, options);
     },

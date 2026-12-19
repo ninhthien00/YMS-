@@ -470,7 +470,13 @@
       -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       transform: translate3d(0, 0, 0);
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-in-pip):not(.yms-reduced-motion) .visualizer-canvas {
       will-change: transform;
+    }
+    body.perf-tier-low .visualizer-canvas,
+    body.yms-battery-saver .visualizer-canvas {
+      filter: none;
     }
 
     /* Top Status Bar */
@@ -568,7 +574,7 @@
       opacity: 0.66;
       animation: powerampAmbientBreathe 4.8s infinite alternate ease-in-out;
     }
-    body.on-player-tab.player-mode-poweramp:not(.yms-reduced-motion):not(.yms-battery-saver):not(.perf-tier-low):not(.perf-tier-medium):not(.is-android-webview) #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+    body.on-player-tab:not(.app-hidden).player-mode-poweramp:not(.yms-reduced-motion):not(.yms-battery-saver):not(.perf-tier-low):not(.perf-tier-medium):not(.is-android-webview) #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
       will-change: transform, opacity;
     }
     body.theme-amoled.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
@@ -748,10 +754,10 @@
       animation-play-state: running;
     }
     .is-vinyl.playing .vinyl-arm { transform: translate3d(0, 0, 0) rotate(-14.5deg); }
-    body.on-player-tab .vinyl-disc.is-spin-active,
-    body.on-player-tab .vinyl-cover-rotor.is-spin-active,
-    body.on-player-tab:not(.yms-reduced-motion) .is-vinyl .vinyl-arm,
-    body.on-player-tab:not(.yms-reduced-motion) #tab-player.layout-half-vinyl .vinyl-arm { will-change: transform; }
+    body.on-player-tab:not(.app-hidden) .vinyl-disc.is-spin-active,
+    body.on-player-tab:not(.app-hidden) .vinyl-cover-rotor.is-spin-active,
+    body.on-player-tab:not(.app-hidden):not(.yms-reduced-motion) .is-vinyl .vinyl-arm,
+    body.on-player-tab:not(.app-hidden):not(.yms-reduced-motion) #tab-player.layout-half-vinyl .vinyl-arm { will-change: transform; }
     body.is-android-webview #tonearm-pivot-base,
     body.is-android-webview #tonearm-moving-assembly g[filter] {
       filter: none !important;
@@ -818,8 +824,10 @@
       padding-left: 44px;
     }
     .title-marquee-track.scroll-marquee {
-      will-change: transform;
       animation: trackTitleMarquee var(--title-marquee-dur, 12s) linear infinite;
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-battery-saver):not(.yms-reduced-motion) .title-marquee-track.scroll-marquee {
+      will-change: transform;
     }
     .title-marquee-track.scroll-marquee .title-marquee-clone {
       display: inline-block;
@@ -828,8 +836,34 @@
     body:not(.on-player-tab) .title-marquee-track.scroll-marquee,
     body.yms-battery-saver .title-marquee-track.scroll-marquee,
     body.app-hidden .mini-title.scroll-marquee,
-    body.on-player-tab .mini-title.scroll-marquee {
+    body.on-player-tab .mini-title.scroll-marquee,
+    body.app-hidden .art-glow,
+    body.app-hidden .art-glow.playing,
+    body.app-hidden .vinyl-disc.is-spin-fallback.is-spin-running,
+    body.app-hidden .vinyl-cover-rotor.is-spin-fallback.is-spin-running,
+    body.app-hidden .hv-lyric-peek-marquee.is-marquee,
+    body.app-hidden .eq-bar,
+    body.app-hidden .yt-skeleton-card,
+    body.app-hidden .yt-sentinel-spinner,
+    body.app-hidden .lrc-dot {
       animation-play-state: paused !important;
+    }
+    /* Scoped transition suppression solely during foreground resume cycle */
+    body.yms-resuming .blur-backdrop,
+    body.yms-resuming .blur-image,
+    body.yms-resuming .dyn-bg-layer,
+    body.yms-resuming .art-wrapper,
+    body.yms-resuming .art-glow,
+    body.yms-resuming .vinyl-arm,
+    body.yms-resuming .cover-art,
+    body.yms-resuming .player-bottom-dock,
+    body.yms-resuming .mini-player,
+    body.yms-resuming .bottom-nav,
+    body.yms-resuming .tab-content,
+    body.yms-resuming .wave-bar,
+    body.yms-resuming .lrc-line-card,
+    body.yms-resuming .lrc-resync-pill {
+      transition: none !important;
     }
     @keyframes trackTitleMarquee {
       0%, 16% { transform: translate3d(0, 0, 0); }
@@ -996,8 +1030,6 @@
       background: rgba(16, 16, 20, 0.86);
       border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      backdrop-filter: blur(14px) saturate(1.25);
-      -webkit-backdrop-filter: blur(14px) saturate(1.25);
       transform-origin: var(--pm-origin-x, 50%) var(--pm-origin-y, 100%);
       opacity: 0;
       visibility: hidden;
@@ -1015,6 +1047,8 @@
       opacity: 1;
       visibility: visible;
       pointer-events: auto;
+      backdrop-filter: blur(14px) saturate(1.25);
+      -webkit-backdrop-filter: blur(14px) saturate(1.25);
       transform: translate3d(0, 0, 0) scale(1);
       transition:
         opacity 0.21s cubic-bezier(0.16, 1, 0.3, 1),
@@ -1433,8 +1467,10 @@
       padding-left: 48px;
     }
     .hv-lyric-peek-marquee.is-marquee {
-      will-change: transform;
       animation: hvPeekMarqueeScroll var(--peek-marquee-dur, 12s) linear infinite;
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-reduced-motion) .hv-lyric-peek-marquee.is-marquee {
+      will-change: transform;
     }
     .hv-lyric-peek-marquee.is-marquee .hv-lyric-peek-marquee-clone {
       display: inline-block;
@@ -1647,9 +1683,11 @@
       padding: 0;
       margin: 0;
       transform: translate3d(0, 0, 0);
-      will-change: transform;
       backface-visibility: hidden;
       transition: none;
+    }
+    body.on-lyrics-tab:not(.app-hidden):not(.yms-reduced-motion) .lyrics-gpu-track {
+      will-change: transform;
     }
 
     /* Resume Auto-Sync Floating Pill */

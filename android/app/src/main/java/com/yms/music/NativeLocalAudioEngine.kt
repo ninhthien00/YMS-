@@ -797,41 +797,64 @@ object NativeLocalAudioEngine {
 
     private fun buildSnapshotJSObjectInternal(ctx: Context?, includeQueue: Boolean, safeFallback: Boolean): JSObject {
         val stored = PlaybackStateStore.getState(ctx)
-        val item = getCurrentTrackItem()
         val player = exoPlayer
-        val activeLocal = !safeFallback && player != null && hasLoadedQueue() && stored.source == "local"
-        val posMs = if (activeLocal && player != null) {
-            player.currentPosition.coerceAtLeast(0L)
-        } else {
-            stored.computeCurrentPositionMs()
+        val liveExoReady = !safeFallback && player != null && hasLoadedQueue()
+        if (liveExoReady) {
+            try { syncTrackIndexFromPlayer() } catch (_: Throwable) {}
         }
+        val item = getCurrentTrackItem()
+        val liveExoPlaying = liveExoReady && isPlaying()
+        val activeLocal = liveExoReady && (stored.source == "local" || liveExoPlaying)
+        val resolvedSource = if (activeLocal) "local" else stored.source
         val durMs = if (activeLocal && player != null) {
             val d = player.duration
             if (d > 0L && d != C.TIME_UNSET) d else (item?.durationMs ?: stored.durationMs)
         } else {
             stored.durationMs
+        }.coerceAtLeast(0L)
+        val posMs = if (activeLocal && player != null) {
+            val rawPos = player.currentPosition.coerceAtLeast(0L)
+            if (durMs > 0L) rawPos.coerceAtMost(durMs) else rawPos
+        } else {
+            stored.computeCurrentPositionMs()
         }
-        val playingNow = if (activeLocal) isPlaying() else stored.isPlaying
+        val playingNow = if (activeLocal) liveExoPlaying else stored.isPlaying
         val resolvedState = when {
             !stored.hasTrack && item == null -> "idle"
             playingNow -> "playing"
-            !safeFallback && player != null && player.playbackState == Player.STATE_BUFFERING -> "buffering"
+            !safeFallback && player != null && activeLocal && player.playbackState == Player.STATE_BUFFERING -> "buffering"
             else -> "paused"
         }
         val resolvedGen = maxOf(trackGeneration, stored.trackGeneration)
-        val resolvedTrackId = item?.key ?: stored.trackId
+        val resolvedTrackId = if (activeLocal) {
+            player?.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: item?.key ?: stored.trackId
+        } else {
+            item?.key ?: stored.trackId
+        }
+        val nowMs = System.currentTimeMillis()
+        val resolvedHasTrack = if (activeLocal) {
+            item != null || resolvedTrackId.isNotBlank()
+        } else {
+            stored.hasTrack || resolvedTrackId.isNotBlank()
+        }
 
         return stored.toJSObject().apply {
             put("available", true)
-            put("nativeEngineActive", hasLoadedQueue() && stored.source == "local")
+            put("source", resolvedSource)
+            put("stateSource", if (activeLocal) "exo_live" else "store")
+            put("nativeEngineActive", hasLoadedQueue() && resolvedSource == "local")
             put("nativeAudioAvailable", true)
             put("exoCreated", exoPlayer != null)
+            put("hasTrack", resolvedHasTrack)
             put("trackId", resolvedTrackId)
             put("trackGeneration", resolvedGen)
             put("queueIndex", currentQueueIndex)
             put("queueSize", queueItems.size)
             put("queueSignature", queueSignature)
             put("trackUri", item?.uri ?: stored.trackUri)
+            put("title", item?.title?.takeIf { it.isNotBlank() } ?: stored.title)
+            put("artist", item?.artist?.takeIf { it.isNotBlank() } ?: stored.artist)
+            put("album", item?.album?.takeIf { it.isNotBlank() } ?: stored.album)
             put("shuffleEnabled", shuffleEnabled)
             put("repeatMode", repeatModeInt)
             put("sleepTimerMode", sleepTimerMode)
@@ -840,9 +863,12 @@ object NativeLocalAudioEngine {
             put("isPlaying", playingNow)
             put("positionMs", posMs)
             put("position", posMs / 1000.0)
+            put("currentTime", posMs / 1000.0)
             put("durationMs", durMs)
             put("duration", durMs / 1000.0)
-            put("timestamp", System.currentTimeMillis())
+            put("updatedAt", nowMs)
+            put("timestamp", nowMs)
+            put("playbackSessionId", optString("nativeSessionId", ""))
             if (includeQueue) {
                 val qArr = JSArray()
                 val snapshotList = queueItems

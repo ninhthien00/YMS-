@@ -1110,6 +1110,14 @@ class YMSNativePlugin : Plugin() {
 
     @PluginMethod
     fun consumePendingMediaCommands(call: PluginCall) {
+        if (call.data.optBoolean("ready", false)) {
+            val readyReason = call.data.optString("reason", "ready")
+            (activity as? MainActivity)?.let { act ->
+                act.runOnUiThread {
+                    act.confirmWebViewJsReady("pending_commands_flush:$readyReason")
+                }
+            }
+        }
         val commands = PlaybackStateStore.drainPendingCommands()
         val arr = JSArray()
         for (cmd in commands) {
@@ -1121,6 +1129,30 @@ class YMSNativePlugin : Plugin() {
             put("count", commands.size)
             put("commands", arr)
         })
+    }
+
+    @PluginMethod
+    fun confirmWebViewReady(call: PluginCall) {
+        val reason = call.getString("reason")?.takeIf { it.isNotBlank() } ?: "js_confirmed_ready"
+        val act = activity as? MainActivity
+        if (act == null || act.isFinishing || act.isDestroyed) {
+            call.resolve(JSObject().apply {
+                put("available", true)
+                put("success", false)
+                put("markedReady", false)
+                put("lifecycle", PlaybackStateStore.getLifecycleSnapshot().toJSObject())
+            })
+            return
+        }
+        act.runOnUiThread {
+            val marked = act.confirmWebViewJsReady(reason)
+            call.resolve(JSObject().apply {
+                put("available", true)
+                put("success", true)
+                put("markedReady", marked)
+                put("lifecycle", PlaybackStateStore.getLifecycleSnapshot().toJSObject())
+            })
+        }
     }
 
     @PluginMethod

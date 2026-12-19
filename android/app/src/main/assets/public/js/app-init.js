@@ -47,22 +47,67 @@
       }
       if (!root.__ymsPerfBound && typeof root.YMSPerf.onChange === 'function') {
         root.__ymsPerfBound = true;
-        root.YMSPerf.onChange(function () {
-          safeCall('resizeCanvas');
-          if (typeof root.shouldRunVisualizer === 'function' && root.shouldRunVisualizer()) {
-            safeCall('startVisualizerLoop');
-          } else {
-            safeCall('stopVisualizerLoop', [true]);
+        var buildVizPerfSig = function (p) {
+          if (!p) return '';
+          return [
+            p.tier,
+            p.visualizerEnabled !== false ? 1 : 0,
+            p.visualizerAllowComplex !== false ? 1 : 0,
+            p.visualizerIdleEnabled !== false ? 1 : 0,
+            p.visualizerFps,
+            p.visualizerDprCap,
+            p.batterySaver ? 1 : 0,
+            p.reducedMotion ? 1 : 0
+          ].join(':');
+        };
+        var buildLyricPerfSig = function (p) {
+          if (!p) return '';
+          return [
+            p.tier,
+            p.lyricsBlurEnabled ? 1 : 0,
+            p.lyricsBlurWindow,
+            p.lyricsDomWindowRadius,
+            p.lyricsSyncFps,
+            p.batterySaver ? 1 : 0,
+            p.reducedMotion ? 1 : 0
+          ].join(':');
+        };
+        var buildMotionPerfSig = function (p) {
+          if (!p) return '';
+          return [p.tier, p.batterySaver ? 1 : 0, p.reducedMotion ? 1 : 0].join(':');
+        };
+        var initPerfProf = typeof root.YMSPerf.getProfile === 'function' ? root.YMSPerf.getProfile() : null;
+        var lastVizPerfSig = buildVizPerfSig(initPerfProf);
+        var lastLyricPerfSig = buildLyricPerfSig(initPerfProf);
+        var lastMotionPerfSig = buildMotionPerfSig(initPerfProf);
+
+        root.YMSPerf.onChange(function (prof) {
+          var nextProf = prof || (typeof root.YMSPerf.getProfile === 'function' ? root.YMSPerf.getProfile() : null);
+          var nextVizSig = buildVizPerfSig(nextProf);
+          var nextLyricSig = buildLyricPerfSig(nextProf);
+          var nextMotionSig = buildMotionPerfSig(nextProf);
+
+          if (nextVizSig !== lastVizPerfSig) {
+            lastVizPerfSig = nextVizSig;
+            safeCall('resizeCanvas');
+            if (typeof root.shouldRunVisualizer === 'function' && root.shouldRunVisualizer()) {
+              safeCall('startVisualizerLoop');
+            } else {
+              var isHiddenNow = !!(typeof document !== 'undefined' && (document.hidden || (document.body && document.body.classList.contains('app-hidden'))));
+              safeCall('stopVisualizerLoop', [!isHiddenNow]);
+            }
           }
-          safeCall('syncDynamicBgMotion');
-          if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
-            root.YMSVinylRotation.sync();
+          if (nextMotionSig !== lastMotionPerfSig) {
+            lastMotionPerfSig = nextMotionSig;
+            safeCall('refreshPeekLyricMarquee');
+            safeCall('ensurePlaybackSyncLoop');
           }
-          safeCall('refreshPeekLyricMarquee');
-          safeCall('ensurePlaybackSyncLoop');
-          var lyricsTabEl = document.getElementById('tab-lyrics');
-          if (lyricsTabEl && lyricsTabEl.classList.contains('active') && typeof root.reflowVirtualStack === 'function') {
-            root.reflowVirtualStack(true);
+          if (nextLyricSig !== lastLyricPerfSig) {
+            lastLyricPerfSig = nextLyricSig;
+            var lyricsTabEl = document.getElementById('tab-lyrics');
+            if (lyricsTabEl && lyricsTabEl.classList.contains('active') && typeof root.reflowVirtualStack === 'function') {
+              root.reflowVirtualStack(true);
+            }
           }
         });
       }
@@ -165,6 +210,11 @@
 
       if (root.YMSBus && typeof root.YMSBus.emit === 'function') {
         root.YMSBus.emit('app:ready', { ts: Date.now() });
+      }
+      if (root.YMSNativeBridge &&
+          typeof root.YMSNativeBridge.confirmWebViewReady === 'function' &&
+          (typeof document === 'undefined' || !document.hidden)) {
+        Promise.resolve(root.YMSNativeBridge.confirmWebViewReady({ reason: 'app_boot_ready' })).catch(function () {});
       }
     };
 
