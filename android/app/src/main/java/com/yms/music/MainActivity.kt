@@ -56,6 +56,9 @@ class MainActivity : BridgeActivity() {
     private var webViewPaused: Boolean = false
     @Volatile
     private var pendingMediaWakeUntilMs: Long = 0L
+    private var lastObservedPlayingState: Boolean? = null
+    private var lastObservedSource: String? = null
+    private var lastSyncedPipMode: Boolean? = null
     private lateinit var backPressedCallback: OnBackPressedCallback
 
     private val pipMediaReceiver = object : BroadcastReceiver() {
@@ -99,6 +102,12 @@ class MainActivity : BridgeActivity() {
 
     private val activityPlaybackObserver = object : PlaybackStateStore.StateObserver {
         override fun onUnifiedStateChanged(state: PlaybackStateStore.UnifiedPlaybackState, reason: String) {
+            val stateChanged = lastObservedPlayingState != state.isPlaying || lastObservedSource != state.source
+            lastObservedPlayingState = state.isPlaying
+            lastObservedSource = state.source
+            if (reason == "native_exo_tick" && !stateChanged) {
+                return
+            }
             syncWebViewBackgroundTimersForState("playback_state:$reason")
         }
     }
@@ -658,7 +667,9 @@ class MainActivity : BridgeActivity() {
         PipManager.attachActivity(this)
         if (PlaybackStateStore.isWebViewAlive()) {
             val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
-            syncWebViewPipPresentation(inPip)
+            if (inPip || lastSyncedPipMode == true) {
+                syncWebViewPipPresentation(inPip)
+            }
         }
         PipManager.onActivityResumed(applicationContext)
         YMSNativePlugin.dispatchAppStateToJs(true)
@@ -825,6 +836,7 @@ class MainActivity : BridgeActivity() {
     }
 
     private fun syncWebViewPipPresentation(inPip: Boolean) {
+        lastSyncedPipMode = inPip
         try {
             val wv = this.bridge?.webView ?: return
             val jsFlag = if (inPip) "true" else "false"

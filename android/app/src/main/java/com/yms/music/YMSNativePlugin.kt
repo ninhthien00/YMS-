@@ -349,14 +349,16 @@ class YMSNativePlugin : Plugin() {
                     }
                     snapshot.put("available", true)
                     snapshot.put("reason", reason)
-                    PlaybackStateStore.recordDiag(
-                        phase = "native_plugin_emit",
-                        event = reason,
-                        detail = "playing=${snapshot.optBoolean("isPlaying", false)} posMs=${snapshot.optLong("positionMs", 0L)}",
-                        trackId = snapshot.optString("trackId", ""),
-                        trackGeneration = snapshot.optLong("trackGeneration", -1L),
-                        queueIndex = snapshot.optInt("queueIndex", -1)
-                    )
+                    if (reason != "native_exo_tick") {
+                        PlaybackStateStore.recordDiag(
+                            phase = "native_plugin_emit",
+                            event = reason,
+                            detail = "playing=${snapshot.optBoolean("isPlaying", false)} posMs=${snapshot.optLong("positionMs", 0L)}",
+                            trackId = snapshot.optString("trackId", ""),
+                            trackGeneration = snapshot.optLong("trackGeneration", -1L),
+                            queueIndex = snapshot.optInt("queueIndex", -1)
+                        )
+                    }
                     notifyListeners(EVENT_NATIVE_PLAYBACK_STATE, snapshot, false)
                 } catch (err: Throwable) {
                     Logger.warn(TAG, "Failed to emit nativePlaybackStateChanged: ${err.message}")

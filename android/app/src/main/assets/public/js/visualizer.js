@@ -192,9 +192,6 @@ function resizeCanvas() {
   }
 
   if (!cachedTabLyricsEl) cachedTabLyricsEl = document.getElementById('tab-lyrics');
-  if (cachedTabLyricsEl?.classList.contains('active') && typeof resumeAutoScroll === 'function') {
-    resumeAutoScroll(true);
-  }
   if (typeof updateYouTubeDockGeometry === 'function') updateYouTubeDockGeometry();
   if (shouldRunVisualizer()) startVisualizerLoop();
   else stopVisualizerLoop(!vp.enabled || (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')));

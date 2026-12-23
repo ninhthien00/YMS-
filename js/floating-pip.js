@@ -2180,6 +2180,9 @@
       function onNativePipModeChanged(isInPip, meta = {}) {
         const inPip = !!isInPip;
         const transitioning = !!meta.isTransitioningToPip;
+        const wasInSystemPip = activeBackend === 'native-system-pip';
+        const hadPipBodyClass = !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('yms-in-pip'));
+        const hadPipSnapshot = !!prePipAppSnapshot;
         if (typeof document !== 'undefined' && document.body) {
           document.body.classList.toggle('yms-in-pip', inPip);
         }
@@ -2205,7 +2208,12 @@
 
         if (transitioning) return;
 
-        if (activeBackend === 'native-system-pip') {
+        // Ignore redundant non-PiP sync calls triggered during normal Activity onResume().
+        if (!wasInSystemPip && !hadPipBodyClass && !hadPipSnapshot) {
+          return;
+        }
+
+        if (wasInSystemPip) {
           isActive = false;
           activeBackend = 'none';
         }
