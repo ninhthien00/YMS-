@@ -466,11 +466,21 @@
 
     .visualizer-canvas {
       position: fixed; bottom: calc(72px + var(--safe-bottom)); left: 0; width: 100%; height: 124px;
-      pointer-events: none; z-index: 2; opacity: 0.88; background: transparent;
-      filter: blur(1.4px);
-      -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
-      mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
+      pointer-events: none; z-index: 2; opacity: 0.90; background: transparent;
+      filter: blur(4px);
+      -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 68%, transparent 100%);
+      mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 68%, transparent 100%);
       transform: translate3d(0, 0, 0);
+      backface-visibility: hidden;
+    }
+    .visualizer-canvas.viz-style-liquid {
+      filter: blur(5.5px);
+    }
+    .visualizer-canvas.viz-style-bars {
+      filter: blur(2.6px);
+    }
+    .visualizer-canvas.viz-style-waveform {
+      filter: blur(3.2px);
     }
     body.on-player-tab:not(.app-hidden):not(.yms-in-pip):not(.yms-reduced-motion) .visualizer-canvas {
       will-change: transform;
@@ -481,7 +491,15 @@
     }
     body.perf-tier-low .visualizer-canvas,
     body.yms-battery-saver .visualizer-canvas {
-      filter: none;
+      filter: blur(2.8px);
+    }
+    body.perf-tier-low .visualizer-canvas.viz-style-bars,
+    body.yms-battery-saver .visualizer-canvas.viz-style-bars {
+      filter: blur(1.8px);
+    }
+    body.perf-tier-low .visualizer-canvas.viz-style-waveform,
+    body.yms-battery-saver .visualizer-canvas.viz-style-waveform {
+      filter: blur(2.2px);
     }
 
     /* Top Status Bar */
@@ -1684,6 +1702,7 @@
       padding: 0;
       margin: 0;
       transform: translate3d(0, 0, 0);
+      backface-visibility: hidden;
       transition: none;
     }
     body.on-lyrics-tab:not(.app-hidden):not(.yms-reduced-motion) .lyrics-gpu-track {
@@ -1929,6 +1948,7 @@
     .lrc-line-card.active .lrc-word.active-word {
       color: rgba(255, 255, 255, 0.46);
       text-shadow: none;
+      contain: layout style;
     }
     body.theme-light .lrc-line-card.active .lrc-word.active-word {
       color: rgba(94, 67, 163, 0.42);

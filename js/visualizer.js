@@ -256,11 +256,20 @@ function initAudioNodes() {
   }
 }
 
+function syncVisualizerStyleClass() {
+  if (!canvas) return;
+  const st = window.visualizerStyle || 'liquid';
+  canvas.classList.toggle('viz-style-liquid', st === 'liquid');
+  canvas.classList.toggle('viz-style-bars', st === 'bars');
+  canvas.classList.toggle('viz-style-waveform', st === 'waveform');
+}
+
 function setVisualizerStyle(style) {
   if (window.visualizerStyle === style) return;
   window.visualizerStyle = style;
   safeSetStorage('yms_viz_style', style);
   setSegmentedActive('seg-viz-style', style);
+  syncVisualizerStyleClass();
   if (shouldRunVisualizer()) startVisualizerLoop();
   else stopVisualizerLoop(true);
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
@@ -550,30 +559,30 @@ function drawVisualizer(now) {
       const qAct = actBucket / 25;
 
       const grad1 = canvasCtx.createLinearGradient(0, H * 0.25, 0, H);
-      grad1.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, ${0.30 + qAct * 0.14})`);
-      grad1.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.02)`);
+      grad1.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, ${0.36 + qAct * 0.16})`);
+      grad1.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.03)`);
       vizGradCache.grad1 = grad1;
-      vizGradCache.stroke1 = `rgba(${sR}, ${sG}, ${sB}, ${0.34 + qAct * 0.20})`;
+      vizGradCache.stroke1 = `rgba(${sR}, ${sG}, ${sB}, ${0.42 + qAct * 0.22})`;
 
       const grad2 = canvasCtx.createLinearGradient(0, H * 0.3, 0, H);
-      grad2.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, ${0.44 + qAct * 0.20})`);
-      grad2.addColorStop(0.65, `rgba(${pR}, ${pG}, ${pB}, ${0.20 + qAct * 0.10})`);
-      grad2.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.03)`);
+      grad2.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, ${0.52 + qAct * 0.22})`);
+      grad2.addColorStop(0.65, `rgba(${pR}, ${pG}, ${pB}, ${0.25 + qAct * 0.12})`);
+      grad2.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.04)`);
       vizGradCache.grad2 = grad2;
-      vizGradCache.stroke2 = `rgba(${pR}, ${pG}, ${pB}, ${0.56 + qAct * 0.22})`;
+      vizGradCache.stroke2 = `rgba(${pR}, ${pG}, ${pB}, ${0.64 + qAct * 0.22})`;
 
       const grad3 = canvasCtx.createLinearGradient(0, H * 0.42, 0, H);
-      grad3.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, ${0.24 + qAct * 0.16})`);
-      grad3.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.02)`);
+      grad3.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, ${0.30 + qAct * 0.18})`);
+      grad3.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.03)`);
       vizGradCache.grad3 = grad3;
-      vizGradCache.stroke3 = `rgba(${hlR}, ${hlG}, ${hlB}, ${0.42 + qAct * 0.24})`;
+      vizGradCache.stroke3 = `rgba(${hlR}, ${hlG}, ${hlB}, ${0.50 + qAct * 0.24})`;
     }
 
     canvasCtx.fillStyle = vizGradCache.grad1;
     drawSmoothLiquidCurve(canvasCtx, vizBackPts, H, segments + 1);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.2;
+    canvasCtx.lineWidth = 1.6;
     canvasCtx.strokeStyle = vizGradCache.stroke1;
     strokeSmoothLiquidCrest(canvasCtx, vizBackPts, segments + 1);
 
@@ -581,7 +590,7 @@ function drawVisualizer(now) {
     drawSmoothLiquidCurve(canvasCtx, vizMidPts, H, segments + 1);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.6;
+    canvasCtx.lineWidth = 2.0;
     canvasCtx.strokeStyle = vizGradCache.stroke2;
     strokeSmoothLiquidCrest(canvasCtx, vizMidPts, segments + 1);
 
@@ -589,7 +598,7 @@ function drawVisualizer(now) {
     drawSmoothLiquidCurve(canvasCtx, vizFrontPts, H, segments + 1);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.3;
+    canvasCtx.lineWidth = 1.7;
     canvasCtx.strokeStyle = vizGradCache.stroke3;
     strokeSmoothLiquidCrest(canvasCtx, vizFrontPts, segments + 1);
 
@@ -605,9 +614,9 @@ function drawVisualizer(now) {
     if (vizGradCache.barsKey !== bKey) {
       vizGradCache.barsKey = bKey;
       const barGrad = canvasCtx.createLinearGradient(0, H * 0.18, 0, H);
-      barGrad.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, 0.76)`);
-      barGrad.addColorStop(0.55, `rgba(${pR}, ${pG}, ${pB}, 0.58)`);
-      barGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.20)`);
+      barGrad.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, 0.84)`);
+      barGrad.addColorStop(0.55, `rgba(${pR}, ${pG}, ${pB}, 0.66)`);
+      barGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.24)`);
       vizGradCache.barGrad = barGrad;
     }
     canvasCtx.fillStyle = vizGradCache.barGrad;
@@ -644,22 +653,22 @@ function drawVisualizer(now) {
     if (vizGradCache.waveKey !== wKey) {
       vizGradCache.waveKey = wKey;
       const waveGrad = canvasCtx.createLinearGradient(0, H * 0.22, 0, H);
-      waveGrad.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, 0.28)`);
-      waveGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.02)`);
+      waveGrad.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, 0.34)`);
+      waveGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.03)`);
       vizGradCache.waveGrad = waveGrad;
-      vizGradCache.waveStrokeEcho = `rgba(${sR}, ${sG}, ${sB}, 0.44)`;
-      vizGradCache.waveStrokeMain = `rgba(${hlR}, ${hlG}, ${hlB}, 0.78)`;
+      vizGradCache.waveStrokeEcho = `rgba(${sR}, ${sG}, ${sB}, 0.52)`;
+      vizGradCache.waveStrokeMain = `rgba(${hlR}, ${hlG}, ${hlB}, 0.86)`;
     }
 
     canvasCtx.fillStyle = vizGradCache.waveGrad;
     drawSmoothLiquidCurve(canvasCtx, vizWavePts, H, sliceCount);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.4;
+    canvasCtx.lineWidth = 1.8;
     canvasCtx.strokeStyle = vizGradCache.waveStrokeEcho;
     strokeSmoothLiquidCrest(canvasCtx, vizEchoPts, sliceCount);
 
-    canvasCtx.lineWidth = 2.0;
+    canvasCtx.lineWidth = 2.4;
     canvasCtx.strokeStyle = vizGradCache.waveStrokeMain;
     strokeSmoothLiquidCrest(canvasCtx, vizWavePts, sliceCount);
   }
@@ -681,6 +690,7 @@ function updateEqState(isPlaying) {
 function initVisualizer() {
   canvas = document.getElementById('visualizer-canvas');
   canvasCtx = canvas ? canvas.getContext('2d') : null;
+  syncVisualizerStyleClass();
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', resizeCanvas);
     window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));

@@ -237,7 +237,7 @@
     let rawDt = ctrl.lastAnimFrameMs > 0 ? (nowMs - ctrl.lastAnimFrameMs) / 1000 : (1 / 60);
     ctrl.lastAnimFrameMs = nowMs;
     if (!(rawDt > 0)) rawDt = 1 / 60;
-    const frameDt = Math.min(0.064, rawDt);
+    const frameDt = Math.min(0.05, rawDt);
 
     const animSpeed = getSettings().getAnimSpeed();
     const effectiveSpeed = ctrl.isFastSeekMode ? Math.max(0.85, animSpeed) : animSpeed;
@@ -251,7 +251,7 @@
 
     if (isSpotifyMode) {
       const trackDy = ctrl.targetTrackY - ctrl.trackY;
-      if (Math.abs(trackDy) < 0.06 && Math.abs(ctrl.trackVy) < 0.4) {
+      if (Math.abs(trackDy) < 0.04 && Math.abs(ctrl.trackVy) < 0.25) {
         if (!ctrl.trackSettled) {
           ctrl.trackY = ctrl.targetTrackY;
           ctrl.trackVy = 0;
@@ -270,9 +270,16 @@
       ctrl.trackVy = 0;
       ctrl.targetTrackY = 0;
       ctrl.trackSettled = true;
-      renderer.applyTrackTransform(0, true);
+      if (rs.lastDomTrackY !== 0) {
+        renderer.applyTrackTransform(0, true);
+      }
     }
     const trackJustSettled = !wasTrackSettled && ctrl.trackSettled;
+    const frameCtx = {
+      appearance: getAppearance(),
+      isLight: !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-light')),
+      vpHeight: rs.vpHeight
+    };
 
     const len = rs.cards.length;
     const winStart = Math.max(0, rs.windowStart);
@@ -337,7 +344,7 @@
         }
 
         const dGlowN = st.targetGlow - (st.glow || 0);
-        if (Math.abs(dGlowN) >= 0.01) {
+        if (Math.abs(dGlowN) >= 0.005) {
           st.glow = (st.glow || 0) + dGlowN * fadeFactor;
           lineMoving = true;
         } else {
@@ -347,7 +354,7 @@
         st.settled = !lineMoving;
         if (st.settled) st.isFastSeek = false;
         if (lineMoving) anyActive = true;
-        renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled);
+        renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled, frameCtx);
         continue;
       }
 
@@ -357,11 +364,11 @@
       const dGlow = st.targetGlow - (st.glow || 0);
 
       if (
-        Math.abs(dScale) < 0.0004 &&
-        Math.abs(st.vScale) < 0.004 &&
-        Math.abs(dOp) < 0.003 &&
-        Math.abs(dGlow) < 0.005 &&
-        (!st.blurEnabled || Math.abs(dBlur) < 0.04)
+        Math.abs(dScale) < 0.0002 &&
+        Math.abs(st.vScale) < 0.002 &&
+        Math.abs(dOp) < 0.0015 &&
+        Math.abs(dGlow) < 0.0025 &&
+        (!st.blurEnabled || Math.abs(dBlur) < 0.025)
       ) {
         if (!st.settled || !ctrl.trackSettled || trackJustSettled) {
           st.scale = st.targetScale;
@@ -371,7 +378,7 @@
           st.glow = st.targetGlow;
           st.settled = true;
           if (ctrl.trackSettled) st.isFastSeek = false;
-          renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled);
+          renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled, frameCtx);
         }
         continue;
       }
@@ -386,7 +393,7 @@
       st.blur = Math.max(0, st.blur + dBlur * fadeFactor);
       st.glow = (st.glow || 0) + dGlow * fadeFactor;
 
-      renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled);
+      renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled, frameCtx);
     }
 
     if (anyActive) {
@@ -471,7 +478,7 @@
     } else {
       ctrl.isFastSeekMode = isFastSeek;
       ctrl.targetTrackY = nextTargetTrackY;
-      if (Math.abs(nextTargetTrackY - ctrl.trackY) >= 0.06 || Math.abs(ctrl.trackVy) >= 0.4) {
+      if (Math.abs(nextTargetTrackY - ctrl.trackY) >= 0.04 || Math.abs(ctrl.trackVy) >= 0.25) {
         ctrl.trackSettled = false;
       } else {
         ctrl.trackY = nextTargetTrackY;
@@ -492,6 +499,11 @@
     const normalOpDurMs = instant ? 0 : (isFastSeek ? 280 : 430);
     const normalBlurDurMs = instant ? 0 : (isFastSeek ? 260 : 400);
     const appearance = getAppearance();
+    const frameCtx = {
+      appearance,
+      isLight: !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-light')),
+      vpHeight: rs.vpHeight
+    };
 
     for (let i = win.start; i <= win.end; i++) {
       const card = rs.cards[i];
@@ -605,7 +617,7 @@
 
         if (needAny) anyNeedAnim = true;
         renderer.applyCardTop(card, st, 0);
-        renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled);
+        renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled, frameCtx);
         continue;
       }
 
@@ -641,7 +653,7 @@
         st.lastDomDeepOp = prevSt && typeof prevSt.lastDomDeepOp === 'number' ? prevSt.lastDomDeepOp : NaN;
         st.lastDomVis = prevSt && prevSt.lastDomVis ? prevSt.lastDomVis : '';
         renderer.applyCardTop(card, st, tops[i]);
-        renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled);
+        renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled, frameCtx);
       } else {
         prevSt.targetScale = targetScale;
         prevSt.targetOp = targetOp;
@@ -654,11 +666,11 @@
         renderer.applyCardTop(card, prevSt, tops[i]);
 
         const needsMotion =
-          Math.abs(targetScale - prevSt.scale) >= 0.0004 ||
-          Math.abs(prevSt.vScale) >= 0.004 ||
-          Math.abs(targetOp - prevSt.op) >= 0.003 ||
-          Math.abs(targetGlow - (prevSt.glow || 0)) >= 0.005 ||
-          Math.abs(targetBlur - prevSt.blur) >= 0.04;
+          Math.abs(targetScale - prevSt.scale) >= 0.0002 ||
+          Math.abs(prevSt.vScale) >= 0.002 ||
+          Math.abs(targetOp - prevSt.op) >= 0.0015 ||
+          Math.abs(targetGlow - (prevSt.glow || 0)) >= 0.0025 ||
+          Math.abs(targetBlur - prevSt.blur) >= 0.025;
 
         if (needsMotion || !ctrl.trackSettled) {
           prevSt.settled = !needsMotion;
@@ -671,7 +683,7 @@
           prevSt.glow = targetGlow;
           prevSt.settled = true;
         }
-        renderer.applyCardVisualState(card, prevSt, i, ctrl.trackY, ctrl.trackSettled);
+        renderer.applyCardVisualState(card, prevSt, i, ctrl.trackY, ctrl.trackSettled, frameCtx);
       }
     }
 
@@ -783,6 +795,11 @@
     const anchorHeight = rs.metrics[activeIdx]?.height || 44;
     const stepPitch = Math.max(42, anchorHeight + rs.lineGap);
     if (ctrl.animState.length !== len) ctrl.animState = new Array(len);
+    const frameCtx = {
+      appearance: getAppearance(),
+      isLight: !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-light')),
+      vpHeight: vpH
+    };
 
     for (let i = win.start; i <= win.end; i++) {
       const card = rs.cards[i];
@@ -806,7 +823,7 @@
       st.glow = 0; st.targetGlow = 0; st.disableGlow = true;
       st.inViewport = false; st.blurEnabled = false; st.allowEdgeBlur = false; st.settled = true; st.initialized = true;
       renderer.applyCardTop(card, st, isSpotifyMode ? rs.lineTops[i] : 0);
-      renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled);
+      renderer.applyCardVisualState(card, st, i, ctrl.trackY, ctrl.trackSettled, frameCtx);
     }
   }
 

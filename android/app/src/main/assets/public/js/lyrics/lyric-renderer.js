@@ -481,10 +481,10 @@
     const track = getEl('track', 'lyrics-track');
     if (!track) return;
     const rawY = getSettings().isSpotifyMode() ? trackY : 0;
-    const yQ = Math.round(rawY * 2) / 2;
+    const yQ = Math.round(rawY * 20) / 20;
     const safeY = yQ === 0 ? 0 : yQ;
     if (state.lastDomTrackY !== safeY) {
-      track.style.transform = safeY === 0 ? 'translate3d(0, 0, 0)' : `translate3d(0, ${safeY}px, 0)`;
+      track.style.transform = safeY === 0 ? 'translate3d(0, 0, 0)' : `translate3d(0, ${safeY.toFixed(2)}px, 0)`;
       state.lastDomTrackY = safeY;
     }
   }
@@ -498,14 +498,15 @@
     }
   }
 
-  function applyCardVisualState(card, st, idx, trackY) {
+  function applyCardVisualState(card, st, idx, trackY, _trackSettled, frameCtx) {
     if (!card || !st) return;
     const isNormal = st.layoutMode === 'normal';
     const h = state.metrics[idx] ? state.metrics[idx].height : 44;
+    const vpHeight = frameCtx && typeof frameCtx.vpHeight === 'number' ? frameCtx.vpHeight : state.vpHeight;
     const screenY = isNormal
       ? (typeof st.y === 'number' ? st.y : 0)
       : ((state.lineTops[idx] || 0) + trackY);
-    const inViewport = (screenY + h >= -260) && (screenY <= state.vpHeight + 260);
+    const inViewport = (screenY + h >= -260) && (screenY <= vpHeight + 260);
     st.inViewport = inViewport;
 
     const vis = inViewport ? 'visible' : 'hidden';
@@ -519,30 +520,31 @@
 
     // Emit a single consistent transform syntax (always include scale) so Chromium/WebView
     // never flips between pixel-snapped and transformed glyph raster paths.
+    // 0.05px Y and 0.0005 scale precision eliminate stair-stepping during slow ease/spring tails.
     if (isNormal) {
-      const yQ = Math.round(screenY * 2) / 2;
+      const yQ = Math.round(screenY * 20) / 20;
       const safeY = yQ === 0 ? 0 : yQ;
       if (st.lastDomY !== safeY || st.lastDomScale !== 1) {
         if (!Number.isNaN(st.lastDomY) && safeY === 0 && st.lastDomY !== 0 && !st.settled && st.moveDone) {
           recordDebug('transformResets', 1);
         }
-        card.style.transform = `translate3d(0, ${safeY.toFixed(1)}px, 0) scale(1.000)`;
+        card.style.transform = `translate3d(0, ${safeY.toFixed(2)}px, 0) scale(1.0000)`;
         st.lastDomY = safeY;
         st.lastDomScale = 1;
       }
     } else {
       const rawScale = st.settled ? st.targetScale : st.scale;
-      const scaleQ = Math.round(rawScale * 500) / 500;
+      const scaleQ = Math.round(rawScale * 2000) / 2000;
       if (st.lastDomScale !== scaleQ || !Number.isNaN(st.lastDomY)) {
-        card.style.transform = `translate3d(0, 0, 0) scale(${scaleQ.toFixed(3)})`;
+        card.style.transform = `translate3d(0, 0, 0) scale(${scaleQ.toFixed(4)})`;
         st.lastDomScale = scaleQ;
         st.lastDomY = NaN;
       }
     }
 
-    const appearance = getAppearance();
-    const edgeFade = appearance.computeEdgeFadeFactor(screenY, h, state.vpHeight);
-    const opQ = Math.round((st.op * edgeFade) * 200) / 200;
+    const appearance = (frameCtx && frameCtx.appearance) ? frameCtx.appearance : getAppearance();
+    const edgeFade = appearance.computeEdgeFadeFactor(screenY, h, vpHeight);
+    const opQ = Math.round((st.op * edgeFade) * 500) / 500;
     if (st.lastDomOp !== opQ) {
       card.style.opacity = String(opQ);
       st.lastDomOp = opQ;
@@ -559,9 +561,11 @@
       const deepRef = isNormal ? 5.2 : 6.2;
       const baseBlur = st.blurEnabled ? Math.max(0, Number(st.blur) || 0) : 0;
       const edgeBoost = (perfEnabled && typeof appearance.computeEdgeBlurBoost === 'function')
-        ? appearance.computeEdgeBlurBoost(screenY, h, state.vpHeight)
+        ? appearance.computeEdgeBlurBoost(screenY, h, vpHeight)
         : 0;
-      const isLight = !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-light'));
+      const isLight = (frameCtx && typeof frameCtx.isLight === 'boolean')
+        ? frameCtx.isLight
+        : !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-light'));
       const glowFactor = (!isLight && !card._lrcHasWords && !st.disableGlow)
         ? Math.max(0, Math.min(1, Number(st.glow) || 0))
         : 0;
@@ -588,9 +592,9 @@
         deepOp = t;
       }
 
-      const sharpQ = Math.round(sharpOp * 100) / 100;
-      const midQ = Math.round(midOp * 100) / 100;
-      const deepQ = Math.round(deepOp * 100) / 100;
+      const sharpQ = Math.round(sharpOp * 200) / 200;
+      const midQ = Math.round(midOp * 200) / 200;
+      const deepQ = Math.round(deepOp * 200) / 200;
 
       if (st.lastDomSharpOp !== sharpQ) {
         lineEl.style.opacity = String(sharpQ);
