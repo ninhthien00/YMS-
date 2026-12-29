@@ -2904,7 +2904,7 @@ function applyNativePlaybackSnapshot(snap, reason = '', correlationId = '') {
         if (_renderedWaveformTrackKey !== stableKey && typeof renderWaveformBars === 'function' && typeof generateWaveHeights === 'function') {
           renderWaveformBars(generateWaveHeights(stableSong.uri || stableSong.fileName), stableKey);
         }
-        if (typeof fetchLyrics === 'function' && (!window.ymsLyricsTrackKey || window.ymsLyricsTrackKey !== getLyricsCacheKey?.(stableSong) || (window.ymsLyricsLoadState !== 'ready' && window.ymsLyricsLoadState !== 'empty' && window.ymsLyricsLoadState !== 'loading'))) {
+        if (typeof fetchLyrics === 'function' && (!window.ymsLyricsTrackKey || window.ymsLyricsTrackKey !== getLyricsCacheKey?.(stableSong) || (window.ymsLyricsLoadState !== 'loaded' && window.ymsLyricsLoadState !== 'ready' && window.ymsLyricsLoadState !== 'empty' && window.ymsLyricsLoadState !== 'loading'))) {
           fetchLyrics(stableSong, window.playbackToken);
         }
         const covState = window._ymsActiveCoverState;

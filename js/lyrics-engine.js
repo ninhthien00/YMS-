@@ -757,7 +757,7 @@ async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
 
   const songIdentityKey = getLyricsCacheKey(song);
   if (songIdentityKey && window.ymsLyricsTrackKey === songIdentityKey) {
-    if (window.ymsLyricsLoadState === 'ready' && getSafeLrcData().length > 0) {
+    if ((window.ymsLyricsLoadState === 'loaded' || window.ymsLyricsLoadState === 'ready') && getSafeLrcData().length > 0) {
       window.ymsLyricsOwnerToken = activeToken;
       if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
       return;
@@ -2158,22 +2158,6 @@ function scheduleScrubRender() {
   lrcStack.scrubRafId = requestAnimationFrame(renderScrubFrame);
 }
 
-function applyInstantSnapFrame(vp, fn) {
-  if (!vp) { fn(); return; }
-  const wasSnap = vp.classList.contains('is-instant-snap');
-  if (!wasSnap) vp.classList.add('is-instant-snap');
-  fn();
-  if (!wasSnap) {
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        if (lrcStack.viewport === vp || vp.isConnected) vp.classList.remove('is-instant-snap');
-      });
-    } else {
-      vp.classList.remove('is-instant-snap');
-    }
-  }
-}
-
 function reflowVirtualStack(instant = true) {
   if (!lrcStack.viewport || !cachedLrcCards.length) return;
   if (!measureLyricMetrics()) return;
@@ -2183,13 +2167,7 @@ function reflowVirtualStack(instant = true) {
     return;
   }
   lrcStack.needsInitialLayout = false;
-  if (instant) {
-    applyInstantSnapFrame(lrcStack.viewport, () => {
-      applyVirtualStackLayout(lastActiveLrcIdx, { instant: true, prevIdx: lastActiveLrcIdx });
-    });
-  } else {
-    applyVirtualStackLayout(lastActiveLrcIdx, { instant: false, prevIdx: lastActiveLrcIdx });
-  }
+  applyVirtualStackLayout(lastActiveLrcIdx, { instant, prevIdx: lastActiveLrcIdx });
 }
 
 function scheduleScrubAutoResume() {
@@ -2546,20 +2524,9 @@ function resumeAutoScroll(instant = false, targetIdxOverride = null) {
   }
 
   const activeIdx = lastActiveLrcIdx;
-  const needSnapGuard = !!instant && !!vp;
-  if (needSnapGuard) vp.classList.add('is-instant-snap');
   lrcStack.needsInitialLayout = false;
   lyricsViewSyncDirty = false;
   applyVirtualStackLayout(activeIdx, { instant: !!instant, prevIdx: (wasInteracting || typeof targetIdxOverride === 'number') ? -1 : activeIdx });
-  if (needSnapGuard) {
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        if (lrcStack.viewport) lrcStack.viewport.classList.remove('is-instant-snap');
-      });
-    } else {
-      vp.classList.remove('is-instant-snap');
-    }
-  }
 }
 
 function cacheWordSpansForLine(idx) {
@@ -2632,13 +2599,7 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
     cacheWordSpansForLine(aIdx);
 
     if (!lrcStack.userInteracting && lrcStack.viewport && lrcStack.viewport.clientHeight > 0) {
-      if (instantScroll) {
-        applyInstantSnapFrame(lrcStack.viewport, () => {
-          applyVirtualStackLayout(aIdx, { instant: true, prevIdx, frameNow });
-        });
-      } else {
-        applyVirtualStackLayout(aIdx, { instant: false, prevIdx, frameNow });
-      }
+      applyVirtualStackLayout(aIdx, { instant: !!instantScroll, prevIdx, frameNow });
     } else if (lrcStack.userInteracting) {
       const sStart = lrcStack.isWindowed ? Math.max(0, lrcStack.windowStart) : 0;
       const sEnd = lrcStack.isWindowed ? Math.min(cachedLrcCards.length - 1, lrcStack.windowEnd) : (cachedLrcCards.length - 1);
@@ -2655,9 +2616,7 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
       if (keepGliding && measureLyricMetrics()) {
         applyVirtualStackLayout(aIdx, { instant: false, prevIdx: aIdx, frameNow });
       } else {
-        applyInstantSnapFrame(lrcStack.viewport, () => {
-          applyVirtualStackLayout(aIdx, { instant: true, prevIdx: aIdx, frameNow });
-        });
+        applyVirtualStackLayout(aIdx, { instant: true, prevIdx: aIdx, frameNow });
       }
     }
   }
