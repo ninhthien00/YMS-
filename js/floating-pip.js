@@ -2098,6 +2098,7 @@
             if (typeof document !== 'undefined' && document.body) {
               document.body.classList.add('yms-in-pip');
             }
+            ensurePipLyricFontLoaded();
             if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
             if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
             startSyncLoop();
@@ -2181,6 +2182,17 @@
         });
       }
 
+      function ensurePipLyricFontLoaded() {
+        if (typeof document === 'undefined' || !document.head) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (document.getElementById('yms-pip-font-css')) return;
+        const link = document.createElement('link');
+        link.id = 'yms-pip-font-css';
+        link.rel = 'stylesheet';
+        link.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap';
+        document.head.appendChild(link);
+      }
+
       function onNativePipModeChanged(isInPip, meta = {}) {
         const inPip = !!isInPip;
         const transitioning = !!meta.isTransitioningToPip;
@@ -2190,6 +2202,7 @@
         syncSystemPipLyricsClass();
 
         if (inPip) {
+          ensurePipLyricFontLoaded();
           if (!prePipAppSnapshot) {
             prePipAppSnapshot = getCurrentAppLayoutSnapshot();
             persistAppStateSnapshot(prePipAppSnapshot);

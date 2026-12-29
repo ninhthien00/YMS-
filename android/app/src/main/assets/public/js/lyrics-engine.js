@@ -1138,10 +1138,13 @@ function renderLyricsView(data, activeToken = getSafePlaybackToken()) {
     return;
   }
 
-  const initialIdx = findActiveLyricIndex(getActivePlaybackCurrentTime() + getSafeLrcOffset());
-  const initialCue = resolvePeekCueAtIndex(data, initialIdx);
-  lastActiveLrcIdx = initialIdx;
-  setPeekLyricState(initialCue.text, initialCue.nextText, initialCue.duration);
+  if (document.body.classList.contains('yms-in-pip') && !document.body.classList.contains('source-youtube')) {
+    const initialIdx = findActiveLyricIndex(getActivePlaybackCurrentTime() + getSafeLrcOffset());
+    const initialCue = resolvePeekCueAtIndex(data, initialIdx);
+    setPeekLyricState(initialCue.text, initialCue.nextText, initialCue.duration);
+  } else {
+    setPeekLyricState(data[0].text, data[1]?.text || '');
+  }
   refreshYouTubePlayerLyrics(true);
 
   const allowWordMode = !!window.isWordSyncEnabled;
