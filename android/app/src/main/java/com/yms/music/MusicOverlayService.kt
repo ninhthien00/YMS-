@@ -72,6 +72,9 @@ class MusicOverlayService : Service() {
             }
 
             OverlayManager.savePersistedState(appCtx, state)
+            if (isRunning && action == ACTION_UPDATE_OVERLAY) {
+                return OverlayManager.showOrUpdate(appCtx, state)
+            }
             val intent = Intent(appCtx, MusicOverlayService::class.java).apply {
                 this.action = action
                 putExtra(EXTRA_STATE_JSON, state.toJSObject().toString())
@@ -90,7 +93,11 @@ class MusicOverlayService : Service() {
                 OverlayManager.removeWindow(appCtx)
                 OverlayManager.OverlayOpResult(
                     success = false,
-                    code = "SERVICE_START_ERROR",
+                    code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t is android.app.ForegroundServiceStartNotAllowedException) {
+                        "FGS_NOT_ALLOWED"
+                    } else {
+                        "SERVICE_START_ERROR"
+                    },
                     message = t.message ?: "Failed to start MusicOverlayService",
                     active = false
                 )
@@ -121,7 +128,9 @@ class MusicOverlayService : Service() {
 
         if (action == ACTION_STOP_OVERLAY) {
             val prevState = OverlayManager.loadPersistedState(applicationContext)
-            ensureForegroundSafely(prevState)
+            if (!foregroundStarted) {
+                ensureForegroundSafely(prevState)
+            }
             val closedState = prevState.copy(
                 active = false,
                 lastAction = "close",
@@ -228,7 +237,14 @@ class MusicOverlayService : Service() {
             }
             foregroundStarted = true
         } catch (t: Throwable) {
-            Logger.error(TAG, "startForeground failed", t)
+            foregroundStarted = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t is android.app.ForegroundServiceStartNotAllowedException) {
+                Logger.error(TAG, "startForeground blocked by OS background policy", t)
+            } else if (t is SecurityException) {
+                Logger.error(TAG, "startForeground rejected due to missing FGS permission/type", t)
+            } else {
+                Logger.error(TAG, "startForeground failed", t)
+            }
         }
     }
 

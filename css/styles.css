@@ -6430,8 +6430,6 @@
       filter: none !important;
       box-shadow: none !important;
     }
-    body.yms-battery-saver .vinyl-disc,
-    body.yms-battery-saver .vinyl-cover-rotor,
     body.yms-battery-saver .eq-bar,
     body.yms-reduced-motion .vinyl-disc,
     body.yms-reduced-motion .vinyl-cover-rotor,
@@ -6454,6 +6452,12 @@
       animation: none !important;
       transition: none !important;
       will-change: auto !important;
+    }
+    body.yms-reduced-motion .is-vinyl.playing .vinyl-arm {
+      transform: translate3d(0, 0, 0) rotate(-27deg);
+    }
+    body.yms-reduced-motion #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm {
+      transform: translate3d(0, 0, 0) rotate(-18deg);
     }
     body.yms-reduced-motion .title-marquee-track {
       transform: none !important;
@@ -6505,6 +6509,12 @@
         animation: none !important;
         transition: none !important;
         will-change: auto !important;
+      }
+      .is-vinyl.playing .vinyl-arm {
+        transform: translate3d(0, 0, 0) rotate(-27deg);
+      }
+      #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm {
+        transform: translate3d(0, 0, 0) rotate(-18deg);
       }
       .title-marquee-track {
         transform: none !important;

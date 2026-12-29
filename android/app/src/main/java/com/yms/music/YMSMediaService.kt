@@ -91,6 +91,18 @@ class YMSMediaService : MediaSessionService() {
 
             PlaybackStateStore.updateState(appCtx, state, "media_service_start_or_update")
 
+            // When the service is already running, PlaybackStateStore notifies MediaSessionManager
+            // directly in-process — avoid redundant startService() IPC and background start races.
+            if (isRunning && action == ACTION_UPDATE_MEDIA) {
+                lastServiceError = ""
+                return MediaServiceOpResult(
+                    success = true,
+                    code = "UPDATED_IN_PROCESS",
+                    message = "YMSMediaService updated via in-process PlaybackStateStore observer.",
+                    running = true
+                )
+            }
+
             val intent = Intent(appCtx, YMSMediaService::class.java).apply {
                 this.action = action
                 putExtra(EXTRA_MEDIA_STATE_JSON, state.toJSObject().toString())
@@ -216,10 +228,11 @@ class YMSMediaService : MediaSessionService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
             val state = PlaybackStateStore.getState(applicationContext)
+            // For native local ExoPlayer playback, setHandleAudioBecomingNoisy(true) already
+            // handles the pause cleanly without double-pausing; only dispatch JS/bridge pause
+            // when WebView/YouTube owns playback or as fallback if ExoPlayer is still playing.
             if (state.source == "local" && NativeLocalAudioEngine.hasLoadedQueue()) {
-                if (NativeLocalAudioEngine.isPlaying()) {
-                    NativeLocalAudioEngine.pause(applicationContext, "service_becoming_noisy")
-                }
+                // ExoPlayer pauses immediately via setHandleAudioBecomingNoisy(true).
             } else if (state.isPlaying) {
                 PlaybackStateStore.dispatchCommand(applicationContext, "becoming_noisy", "pause")
             }
@@ -325,7 +338,8 @@ class YMSMediaService : MediaSessionService() {
             Logger.warn(TAG, "MediaSessionService.onStartCommand warning: ${t.message}")
         }
 
-        val notifSig = "${parsedState.trackId}|${parsedState.title}|${parsedState.artist}|${parsedState.album}|${parsedState.artworkUrl}|${parsedState.source}|${parsedState.isPlaying}|${parsedState.playbackState}|${parsedState.durationMs}"
+        val artKey = "${parsedState.artworkUrl.length}:${parsedState.artworkUrl.hashCode()}"
+        val notifSig = "${parsedState.trackId}|${parsedState.title}|${parsedState.artist}|${parsedState.album}|$artKey|${parsedState.source}|${parsedState.isPlaying}|${parsedState.playbackState}|${parsedState.durationMs}"
         val shouldRefreshNotification = !wasBootstrapped ||
             notifSig != lastNotificationSig ||
             (action == ACTION_START_SERVICE && parsedState.isPlaying)
@@ -370,9 +384,11 @@ class YMSMediaService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val cur = PlaybackStateStore.getState(applicationContext)
-        val localPlaying = cur.source == "local" && NativeLocalAudioEngine.hasLoadedQueue() && NativeLocalAudioEngine.isPlaying()
-        if (localPlaying) {
-            // Native ExoPlayer continues playing local music even if MainActivity is swiped from Recents.
+        val localActive = cur.source == "local" &&
+            NativeLocalAudioEngine.hasLoadedQueue() &&
+            NativeLocalAudioEngine.isPlaybackActiveOrBuffering()
+        if (localActive) {
+            // Native ExoPlayer continues playing/buffering local music even if MainActivity is swiped from Recents.
             PlaybackStateStore.handleWebViewDestroyed(applicationContext, "task_removed_local_bg")
             MusicOverlayService.stop(applicationContext)
             super.onTaskRemoved(rootIntent)

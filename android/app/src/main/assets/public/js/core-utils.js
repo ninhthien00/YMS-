@@ -545,11 +545,51 @@
     if (root.pendingYtAutoSkipTimer) { clearTimeout(root.pendingYtAutoSkipTimer); root.pendingYtAutoSkipTimer = null; }
   };
 
+  root.getSongPrimaryKey = function (song) {
+    if (!song || typeof song !== 'object') return '';
+    return String(song.key || song.fileName || song.uri || '');
+  };
+
+  root.findLocalSongIndexByIdentity = function (songsList, criteria) {
+    if (!Array.isArray(songsList) || !songsList.length || !criteria) return -1;
+    var c = (typeof criteria === 'string') ? { key: criteria, fileName: criteria } : criteria;
+    var key = c.key ? String(c.key) : '';
+    var uri = c.uri ? String(c.uri) : '';
+    var fileName = c.fileName ? String(c.fileName) : '';
+    var allowMissing = !!c.allowMissing;
+    var i, s;
+
+    if (key) {
+      for (i = 0; i < songsList.length; i++) {
+        s = songsList[i];
+        if (!s || (!allowMissing && s.missing)) continue;
+        if (s.key && s.key === key) return i;
+      }
+    }
+    if (uri) {
+      for (i = 0; i < songsList.length; i++) {
+        s = songsList[i];
+        if (!s || (!allowMissing && s.missing)) continue;
+        if (s.uri && s.uri === uri) return i;
+      }
+    }
+    var targetFile = fileName || key;
+    if (targetFile) {
+      for (i = 0; i < songsList.length; i++) {
+        s = songsList[i];
+        if (!s || (!allowMissing && s.missing)) continue;
+        if (s.fileName && s.fileName === targetFile) return i;
+      }
+    }
+    return -1;
+  };
+
   root.bumpPlaybackToken = function () {
     root.cancelPendingAutoSkipTimers();
     root.abortInFlightLyricsRequests();
     root.lrcData = [];
     root.ymsLyricsLoadState = 'loading';
+    root.ymsLyricsTrackKey = '';
     var nextTok = ++root.playbackToken;
     root.ymsLyricsOwnerToken = nextTok;
     if (typeof root.YMSFloatingPiP !== 'undefined' && typeof root.YMSFloatingPiP.onTrackSwitched === 'function') {
@@ -558,13 +598,76 @@
     return nextTok;
   };
 
+  root._ymsActiveCoverState = { trackKey: '', src: '', quality: 0 };
+
+  root.resetActivePlayerCoverState = function () {
+    root._ymsActiveCoverState = { trackKey: '', src: '', quality: 0 };
+  };
+
+  root.applyActivePlayerCover = function (coverSrc, trackKey, opts) {
+    var options = (opts && typeof opts === 'object') ? opts : {};
+    var resolvedSrc = coverSrc ? String(coverSrc) : defaultSvgCover;
+    var resolvedKey = trackKey ? String(trackKey) : '';
+    var isDef = (typeof root.isDefaultCover === 'function') ? !!root.isDefaultCover(resolvedSrc) : (resolvedSrc === defaultSvgCover);
+    var quality = typeof options.quality === 'number'
+      ? options.quality
+      : (isDef ? 0 : ((resolvedSrc.indexOf('data:image/') === 0 || resolvedSrc.indexOf('blob:') === 0) ? 2 : 1));
+    var state = root._ymsActiveCoverState || (root._ymsActiveCoverState = { trackKey: '', src: '', quality: 0 });
+    var sameTrack = !!(resolvedKey && state.trackKey && state.trackKey === resolvedKey);
+
+    if (!options.force && sameTrack) {
+      if (quality === 0 && state.quality > 0) return false;
+      if (quality < state.quality && !options.allowDowngrade) return false;
+      if (state.src === resolvedSrc) return false;
+    }
+
+    var artChanged = (state.src !== resolvedSrc) || (state.trackKey !== resolvedKey);
+    state.trackKey = resolvedKey;
+    state.src = resolvedSrc;
+    state.quality = quality;
+
+    var mainArt = root.artImg || (typeof document !== 'undefined' ? document.getElementById('art-img') : null);
+    var miniArtEl = root.miniArt || (typeof document !== 'undefined' ? document.getElementById('mini-art') : null);
+    var lrcArtEl = root.lrcHeaderArt || (typeof document !== 'undefined' ? document.getElementById('lrc-header-art') : null);
+
+    if (mainArt && mainArt._ymsLastSrc !== resolvedSrc) {
+      mainArt._ymsLastSrc = resolvedSrc;
+      mainArt.src = resolvedSrc;
+    }
+    if (typeof root.setBackdropCover === 'function') {
+      root.setBackdropCover(resolvedSrc);
+    } else if (root.bgBlur && root.bgBlur._ymsLastSrc !== resolvedSrc) {
+      root.bgBlur._ymsLastSrc = resolvedSrc;
+      root.bgBlur.src = resolvedSrc;
+    }
+    if (miniArtEl && miniArtEl._ymsLastSrc !== resolvedSrc) {
+      miniArtEl._ymsLastSrc = resolvedSrc;
+      miniArtEl.src = resolvedSrc;
+    }
+    if (options.updateLyricsHeader !== false && lrcArtEl && lrcArtEl._ymsLastSrc !== resolvedSrc) {
+      lrcArtEl._ymsLastSrc = resolvedSrc;
+      lrcArtEl.src = resolvedSrc;
+    }
+    if (options.applyTheme !== false && artChanged && mainArt && typeof root.applyDynamicTheme === 'function') {
+      root.applyDynamicTheme(mainArt, typeof options.token === 'number' ? options.token : root.playbackToken);
+    }
+    return artChanged;
+  };
+
   root.updateLyricsHeaderInfo = function (titleText, artistText, coverSrc) {
     var tEl = document.getElementById('lrc-header-title');
     var aEl = document.getElementById('lrc-header-artist');
     var imgEl = document.getElementById('lrc-header-art');
-    if (tEl && titleText !== undefined) tEl.innerText = titleText;
-    if (aEl && artistText !== undefined) aEl.innerText = artistText;
-    if (imgEl && coverSrc) imgEl.src = coverSrc;
+    if (tEl && titleText !== undefined && tEl.textContent !== String(titleText)) {
+      tEl.innerText = titleText;
+    }
+    if (aEl && artistText !== undefined && aEl.textContent !== String(artistText)) {
+      aEl.innerText = artistText;
+    }
+    if (imgEl && coverSrc && imgEl._ymsLastSrc !== String(coverSrc)) {
+      imgEl._ymsLastSrc = String(coverSrc);
+      imgEl.src = coverSrc;
+    }
   };
 
   root.setSegmentedActive = function (containerId, val) {
@@ -607,10 +710,15 @@
     }
 
     if (lastAppliedBlurKey !== blurKey) {
+      var prevBlurEffective = root._lastEffectiveBlurPx;
+      root._lastEffectiveBlurPx = effectiveBlur;
       lastAppliedBlurKey = blurKey;
       var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
       var isWebView = typeof document !== 'undefined' && document.body && document.body.classList.contains('is-android-webview');
       var glowBlur = (!isWebView && !batterySaver && tierName === 'high') ? Math.min(12, Math.round(effectiveBlur * 0.25)) : 0;
+      var powerampGlowBlur = (!isWebView && !batterySaver && tierName === 'high')
+        ? (effectiveBlur === 0 ? 0 : Math.max(26, Math.min(46, Math.round(22 + effectiveBlur * 0.42))))
+        : 0;
       var uiGlassBlur = uiBlurDisabled ? 0 : 16;
       // Feathered multi-stop radial orbs don't need an expensive fullscreen Gaussian pass on mid/low Android GPUs
       var dynOrbBlur = (effectiveBlur === 0 || batterySaver || isWebView || tierName !== 'high')
@@ -618,11 +726,12 @@
         : Math.max(10, Math.min(36, Math.round(effectiveBlur * 0.56)));
 
       var docRoot = document.documentElement;
-      docRoot.style.setProperty('--backdrop-blur', effectiveBlur + 'px');
-      docRoot.style.setProperty('--backdrop-scale', scale);
-      docRoot.style.setProperty('--art-glow-blur', glowBlur + 'px');
-      docRoot.style.setProperty('--glass-ui-blur', uiGlassBlur + 'px');
-      docRoot.style.setProperty('--dyn-bg-blur', dynOrbBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--backdrop-blur', effectiveBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--backdrop-scale', scale);
+      setRootCssVarIfChanged(docRoot, '--art-glow-blur', glowBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--poweramp-glow-blur', powerampGlowBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--glass-ui-blur', uiGlassBlur + 'px');
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-blur', dynOrbBlur + 'px');
 
       var bgBlurEl = document.getElementById('bg-blur');
       if (bgBlurEl && bgBlurEl.classList.contains('no-blur') !== (effectiveBlur === 0)) {
@@ -631,7 +740,7 @@
       if (document.body && document.body.classList.contains('no-ui-blur') !== !!uiBlurDisabled) {
         document.body.classList.toggle('no-ui-blur', !!uiBlurDisabled);
       }
-      if (root._lastRawBackdropCover && typeof root.setBackdropCover === 'function') {
+      if (prevBlurEffective !== effectiveBlur && root._lastRawBackdropCover && typeof root.setBackdropCover === 'function') {
         root.setBackdropCover(root._lastRawBackdropCover);
       }
     }
@@ -721,6 +830,17 @@
     }
   };
 
+  var _rootCssVarCache = Object.create(null);
+  function setRootCssVarIfChanged(docRoot, propName, nextVal) {
+    if (!docRoot || !docRoot.style || !propName) return false;
+    var valStr = String(nextVal);
+    if (_rootCssVarCache[propName] === valStr) return false;
+    _rootCssVarCache[propName] = valStr;
+    docRoot.style.setProperty(propName, valStr);
+    return true;
+  }
+  root.setRootCssVarIfChanged = setRootCssVarIfChanged;
+
   root.applyBackgroundSettingsToDOM = function () {
     if (typeof document === 'undefined') return;
     var docRoot = document.documentElement;
@@ -743,11 +863,11 @@
     var wantAmoledGrad = !!root.amoledGradientEnabled;
 
     if (docRoot && docRoot.style) {
-      docRoot.style.setProperty('--bg-grad-strength', (gradInt / 100).toFixed(3));
+      setRootCssVarIfChanged(docRoot, '--bg-grad-strength', (gradInt / 100).toFixed(3));
       if (gradMode === 'custom') {
         var rgbStr = hexToRgbTuple(gradHex);
-        docRoot.style.setProperty('--bg-grad-rgb', rgbStr);
-        docRoot.style.setProperty('--bg-grad-secondary-rgb', rgbStr);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-rgb', rgbStr);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-secondary-rgb', rgbStr);
       } else {
         var useArtworkGrad = !!(root.artworkPalette && Array.isArray(root.artworkPalette.primary) && (root.isDynamicArtEnabled || (isAmoled && wantAmoledGrad)));
         var autoPrimary = useArtworkGrad
@@ -756,8 +876,8 @@
         var autoSecondary = (useArtworkGrad && Array.isArray(root.artworkPalette.secondary))
           ? root.artworkPalette.secondary.join(', ')
           : 'var(--cover-secondary-rgb, var(--primary-rgb))';
-        docRoot.style.setProperty('--bg-grad-rgb', autoPrimary);
-        docRoot.style.setProperty('--bg-grad-secondary-rgb', autoSecondary);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-rgb', autoPrimary);
+        setRootCssVarIfChanged(docRoot, '--bg-grad-secondary-rgb', autoSecondary);
       }
       var intRatio = bgInt / 100;
       var imgOpacity = bgInt <= 0 ? '0' : Math.min(1, 0.25 + intRatio * 0.78).toFixed(3);
@@ -766,13 +886,13 @@
       var dynStageOpacity = bgInt <= 0
         ? '0'
         : Math.min(0.88, (0.16 + dynVisRatio * 0.56) * (0.42 + intRatio * 0.58)).toFixed(3);
-      docRoot.style.setProperty('--bg-intensity-ratio', intRatio.toFixed(3));
-      docRoot.style.setProperty('--bg-img-opacity', imgOpacity);
-      docRoot.style.setProperty('--bg-img-brightness', imgBrightness);
-      docRoot.style.setProperty('--bg-saturation', (bgSat / 100).toFixed(2));
-      docRoot.style.setProperty('--dyn-bg-speed', dynSpeed.toFixed(2));
-      docRoot.style.setProperty('--dyn-bg-visibility', dynVisRatio.toFixed(3));
-      docRoot.style.setProperty('--dyn-bg-opacity', dynStageOpacity);
+      setRootCssVarIfChanged(docRoot, '--bg-intensity-ratio', intRatio.toFixed(3));
+      setRootCssVarIfChanged(docRoot, '--bg-img-opacity', imgOpacity);
+      setRootCssVarIfChanged(docRoot, '--bg-img-brightness', imgBrightness);
+      setRootCssVarIfChanged(docRoot, '--bg-saturation', (bgSat / 100).toFixed(2));
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-speed', dynSpeed.toFixed(2));
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-visibility', dynVisRatio.toFixed(3));
+      setRootCssVarIfChanged(docRoot, '--dyn-bg-opacity', dynStageOpacity);
     }
 
     if (body) {
@@ -1227,11 +1347,27 @@
     var bgEl = root.bgBlur || document.getElementById('bg-blur');
     if (!bgEl) return;
     var rawSrc = coverSrc ? String(coverSrc) : '';
+
+    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+    var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
+    var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
+    var cacheKey = rawSrc ? (compactBackdropSrcKey(rawSrc) + '|' + blurPx) : '';
+
+    if (rawSrc &&
+        root._lastRawBackdropCover === rawSrc &&
+        bgEl._ymsRawCover === rawSrc &&
+        root._lastBackdropBakeKey === cacheKey &&
+        (bgEl.classList.contains('is-preblurred') || blurPx <= 0 || bgEl._ymsLoadingBakeKey === cacheKey || bgEl.classList.contains('blur-fallback-lite') || (typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-amoled')))) {
+      syncBackgroundPreviewImages(rawSrc);
+      return;
+    }
+
     root._lastRawBackdropCover = rawSrc;
     syncBackgroundPreviewImages(rawSrc);
 
     if (!rawSrc) {
       bgEl._ymsRawCover = '';
+      bgEl._ymsLoadingBakeKey = '';
       root._lastBackdropBakeKey = '';
       bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
       bgEl.removeAttribute('src');
@@ -1240,37 +1376,39 @@
 
     if (typeof document !== 'undefined' && document.body && document.body.classList.contains('theme-amoled')) {
       bgEl._ymsRawCover = rawSrc;
-      root._lastBackdropBakeKey = '';
+      bgEl._ymsLoadingBakeKey = '';
+      root._lastBackdropBakeKey = cacheKey;
       return;
     }
 
-    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
-    var capPx = perfProf ? perfProf.backdropBlurCapPx : 90;
-    var blurPx = Math.min(typeof root.blurIntensity === 'number' ? root.blurIntensity : 56, capPx);
-
     if (blurPx <= 0) {
       bgEl._ymsRawCover = rawSrc;
-      root._lastBackdropBakeKey = '';
+      bgEl._ymsLoadingBakeKey = '';
+      root._lastBackdropBakeKey = cacheKey;
       bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
       if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
       return;
     }
 
-    var cacheKey = compactBackdropSrcKey(rawSrc) + '|' + blurPx;
     root._lastBackdropBakeKey = cacheKey;
     if (_backdropBakeCache.has(cacheKey)) {
       var cachedUrl = _backdropBakeCache.get(cacheKey);
+      _backdropBakeCache.delete(cacheKey);
+      _backdropBakeCache.set(cacheKey, cachedUrl);
       bgEl._ymsRawCover = rawSrc;
+      bgEl._ymsLoadingBakeKey = '';
       bgEl.classList.remove('blur-fallback-lite');
       bgEl.classList.add('is-preblurred');
       if (bgEl.src !== cachedUrl) bgEl.src = cachedUrl;
       return;
     }
 
-    var sameCoverPreblurred = bgEl._ymsRawCover === rawSrc && bgEl.classList.contains('is-preblurred') && !!bgEl.src;
+    var hasPreblurredBackdrop = bgEl.classList.contains('is-preblurred') && !!bgEl.getAttribute('src');
     bgEl._ymsRawCover = rawSrc;
-    if (!sameCoverPreblurred) {
-      bgEl.classList.remove('is-preblurred', 'blur-fallback-lite');
+    bgEl._ymsLoadingBakeKey = cacheKey;
+    if (!hasPreblurredBackdrop) {
+      bgEl.classList.remove('is-preblurred');
+      bgEl.classList.add('blur-fallback-lite');
       if (bgEl.src !== rawSrc) bgEl.src = rawSrc;
     }
 
@@ -1281,6 +1419,7 @@
     loader.onerror = function () {
       loader.onload = null;
       loader.onerror = null;
+      bgEl._ymsLoadingBakeKey = '';
       if (root._lastRawBackdropCover !== rawSrc || root._lastBackdropBakeKey !== cacheKey) return;
       var activeBg = root.bgBlur || document.getElementById('bg-blur');
       if (activeBg && !activeBg.classList.contains('is-preblurred')) {
@@ -1290,6 +1429,7 @@
     loader.onload = function () {
       loader.onload = null;
       loader.onerror = null;
+      bgEl._ymsLoadingBakeKey = '';
       if (root._lastRawBackdropCover !== rawSrc || root._lastBackdropBakeKey !== cacheKey) return;
       try {
         if (!_backdropDownCanvas) {
@@ -1322,7 +1462,7 @@
 
         var bakedUrl = _backdropBakeCanvas.toDataURL('image/jpeg', 0.85);
         if (bakedUrl && bakedUrl.indexOf('data:image/') === 0) {
-          if (_backdropBakeCache.size >= 6) {
+          if (_backdropBakeCache.size >= 32) {
             var firstKey = _backdropBakeCache.keys().next().value;
             if (firstKey !== undefined) _backdropBakeCache.delete(firstKey);
           }
@@ -1494,6 +1634,9 @@
     };
   };
 
+  var _ytDockHasMeasured = false;
+  var _ytDockMeasuredKey = '';
+
   root.updateYouTubeDockGeometry = function () {
     var dock = document.getElementById('yt-player-dock');
     var tabPlayer = document.getElementById('tab-player');
@@ -1503,19 +1646,27 @@
     var vw = window.innerWidth || document.documentElement.clientWidth || 360;
     var vh = window.innerHeight || document.documentElement.clientHeight || 640;
 
-    var sideInset = vw >= 768 ? 32 : 18;
-    var centerY = vh * 0.36;
-    var availW = Math.max(160, vw - sideInset * 2);
-    var availH = Math.max(90, vh * 0.34);
-
     var isYtBelowLyrics = (typeof document !== 'undefined' && document.body && document.body.classList.contains('source-youtube'))
       && root.playerLayout !== 'half-vinyl';
     var ytFz = (typeof root.ytLyricsFontSize === 'number' && isFinite(root.ytLyricsFontSize))
       ? Math.max(12, Math.min(24, root.ytLyricsFontSize))
       : 16;
 
+    var playerVisible = !!(stage && tabPlayer && tabPlayer.offsetHeight > 0);
+    if (!playerVisible && _ytDockHasMeasured) {
+      var curViewportKey = vw + 'x' + vh + ':' + (isYtBelowLyrics ? '1' : '0') + ':' + ytFz;
+      if (_ytDockMeasuredKey === curViewportKey || !_ytDockMeasuredKey.startsWith('0x0')) {
+        return;
+      }
+    }
+
+    var sideInset = vw >= 768 ? 32 : 18;
+    var centerY = vh * 0.36;
+    var availW = Math.max(160, vw - sideInset * 2);
+    var availH = Math.max(90, vh * 0.34);
+
     var stageBox = null;
-    if (stage && tabPlayer && tabPlayer.offsetHeight > 0) {
+    if (playerVisible) {
       var box = root.getUntransformedLayoutRect(stage);
       if (box.width > 40 && box.height > 40) {
         stageBox = box;
@@ -1550,17 +1701,22 @@
       centerY = stageBox.top + topInStage + videoH * 0.5;
       var lrcRelTop = Math.round(topInStage + videoH + lrcGap);
       var lrcMaxH = Math.max(34, Math.round(stageBox.height - lrcRelTop - 2));
-      docRoot.style.setProperty('--yt-lrc-rel-top', lrcRelTop + 'px');
-      docRoot.style.setProperty('--yt-lrc-max-h', lrcMaxH + 'px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-rel-top', lrcRelTop + 'px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-max-h', lrcMaxH + 'px');
     } else if (isYtBelowLyrics) {
       centerY = vh * 0.30;
-      docRoot.style.setProperty('--yt-lrc-rel-top', Math.round(videoH + 14) + 'px');
-      docRoot.style.setProperty('--yt-lrc-max-h', '64px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-rel-top', Math.round(videoH + 14) + 'px');
+      setRootCssVarIfChanged(docRoot, '--yt-lrc-max-h', '64px');
     }
 
-    docRoot.style.setProperty('--yt-dock-top', centerY.toFixed(1) + 'px');
-    docRoot.style.setProperty('--yt-dock-w', videoW + 'px');
-    docRoot.style.setProperty('--yt-dock-h', videoH + 'px');
+    setRootCssVarIfChanged(docRoot, '--yt-dock-top', centerY.toFixed(1) + 'px');
+    setRootCssVarIfChanged(docRoot, '--yt-dock-w', videoW + 'px');
+    setRootCssVarIfChanged(docRoot, '--yt-dock-h', videoH + 'px');
+
+    if (stageBox) {
+      _ytDockHasMeasured = true;
+      _ytDockMeasuredKey = vw + 'x' + vh + ':' + (isYtBelowLyrics ? '1' : '0') + ':' + ytFz;
+    }
   };
 
   root.setPlayerLayout = function (layout, silent) {
@@ -1607,6 +1763,9 @@
       requestAnimationFrame(function () {
         root.updateYouTubeDockGeometry();
         if (typeof root.refreshPeekLyricMarquee === 'function') root.refreshPeekLyricMarquee();
+        if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
+          root.YMSVinylRotation.sync();
+        }
       });
     }
     if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
@@ -1638,8 +1797,11 @@
     if (root.btnRepeat) root.btnRepeat.classList.toggle('active', root.repeatMode > 0);
     if (typeof root.syncPlayerMoreMenuState === 'function') root.syncPlayerMoreMenuState();
 
+    var hasNativeAudioCap = !!(root.YMSNativeBridge && typeof root.YMSNativeBridge.isAvailable === 'function' && root.YMSNativeBridge.isAvailable());
     [root.artImg, root.miniArt, root.lrcHeaderArt].filter(Boolean).forEach(function (img) {
-      img.src = defaultSvgCover;
+      if (!hasNativeAudioCap && (!img.getAttribute('src') || img.getAttribute('src') === '')) {
+        img.src = defaultSvgCover;
+      }
       img.onerror = function () { this.onerror = null; this.src = defaultSvgCover; };
     });
     if (root.bgBlur) {
@@ -1648,7 +1810,9 @@
         if (typeof root.setBackdropCover === 'function') root.setBackdropCover(defaultSvgCover);
         else this.src = defaultSvgCover;
       };
-      root.setBackdropCover(defaultSvgCover);
+      if (!hasNativeAudioCap && (!root.bgBlur.getAttribute('src') || root.bgBlur.getAttribute('src') === '')) {
+        root.setBackdropCover(defaultSvgCover);
+      }
     }
 
     var dynArtEl = document.getElementById('toggle-dynamic-art');
@@ -1742,5 +1906,259 @@
       URL.revokeObjectURL(objUrl);
     }, 4000);
     return { savedToFolder: false, fileHandle: null };
+  };
+
+  /* ==========================================================================
+     YMSDiag — Toggleable Background/Resume State Diagnostic Logger
+     - OFF by default in Release mode (zero logging/allocation overhead when off)
+     - Tracks correlationId-tagged Step A->B->C->D resume cycles, listener counts,
+       engine init counts, dropped stale callbacks, and native ring-buffer logs
+     ========================================================================== */
+  var DIAG_STORAGE_KEY = 'yms_diag_enabled';
+  var DIAG_MAX_ENTRIES = 200;
+  var DIAG_MAX_CYCLES = 40;
+  var diagSeq = 0;
+  var diagEntries = [];
+  var diagCycles = [];
+  var diagListeners = Object.create(null);
+  var diagMetrics = {
+    engineInitCount: 0,
+    resumesAttempted: 0,
+    resumesCoalesced: 0,
+    resumesCompleted: 0,
+    droppedStaleCount: 0,
+    localRestoreBlockedCount: 0
+  };
+  var diagEnabledCached = null;
+
+  function readDiagEnabled() {
+    if (diagEnabledCached !== null) return diagEnabledCached;
+    try {
+      diagEnabledCached = (root.safeGetStorage(DIAG_STORAGE_KEY, 'false') === 'true');
+    } catch (_e) {
+      diagEnabledCached = false;
+    }
+    return diagEnabledCached;
+  }
+
+  function trimRing(arr, maxLen) {
+    while (arr.length > maxLen) arr.shift();
+  }
+
+  function getActiveDiagContext() {
+    var nb = root.NativeAudioBridgeState || null;
+    var upc = root.UnifiedPlaybackController || null;
+    var q = (upc && typeof upc.getQueueState === 'function') ? upc.getQueueState() : null;
+    var curSong = (typeof root.curIndex === 'number' && root.curIndex >= 0 && Array.isArray(root.allSongs))
+      ? root.allSongs[root.curIndex]
+      : null;
+    var ytTrack = (root.YouTubeEngine && typeof root.YouTubeEngine.getCurrentTrack === 'function')
+      ? root.YouTubeEngine.getCurrentTrack()
+      : null;
+    var activeSource = (upc && typeof upc.getActiveSource === 'function') ? upc.getActiveSource() : 'unknown';
+    var trackId = (activeSource === 'youtube')
+      ? (ytTrack && ytTrack.videoId ? ('yt:' + ytTrack.videoId) : '')
+      : (nb && nb.usingNative && nb.trackKey ? nb.trackKey : (curSong ? (curSong.key || curSong.fileName || '') : ''));
+    return {
+      source: activeSource,
+      trackId: String(trackId || ''),
+      queueIndex: q && typeof q.index === 'number' ? q.index : -1,
+      trackGeneration: nb ? Number(nb.trackGeneration || 0) : 0,
+      usingNative: !!(nb && nb.usingNative)
+    };
+  }
+
+  function syncNativeDiagState(enabled) {
+    var bridge = root.YMSNativeBridge;
+    if (bridge && typeof bridge.setDiagnosticsEnabled === 'function') {
+      Promise.resolve(bridge.setDiagnosticsEnabled(!!enabled)).catch(function () {});
+    }
+  }
+
+  root.YMSDiag = {
+    isEnabled: function () {
+      return readDiagEnabled();
+    },
+    setEnabled: function (enabled, opts) {
+      var next = !!enabled;
+      diagEnabledCached = next;
+      try { root.safeSetStorage(DIAG_STORAGE_KEY, next ? 'true' : 'false'); } catch (_e) {}
+      if (!next && !(opts && opts.keepLogs)) {
+        diagEntries.length = 0;
+        diagCycles.length = 0;
+      }
+      syncNativeDiagState(next);
+      return next;
+    },
+    syncNativeSetting: function () {
+      syncNativeDiagState(readDiagEnabled());
+    },
+    registerListener: function (listenerId) {
+      if (!listenerId) return;
+      diagListeners[String(listenerId)] = (diagListeners[String(listenerId)] || 0) + 1;
+    },
+    unregisterListener: function (listenerId) {
+      if (!listenerId || !diagListeners[String(listenerId)]) return;
+      diagListeners[String(listenerId)] = Math.max(0, diagListeners[String(listenerId)] - 1);
+      if (diagListeners[String(listenerId)] === 0) delete diagListeners[String(listenerId)];
+    },
+    getListenerCount: function () {
+      var total = 0;
+      var keys = Object.keys(diagListeners);
+      for (var i = 0; i < keys.length; i++) total += diagListeners[keys[i]];
+      return total;
+    },
+    recordEngineInit: function (engineName) {
+      diagMetrics.engineInitCount += 1;
+      if (!readDiagEnabled()) return;
+      this.log('', 'engine_init', { engine: String(engineName || 'audio'), engineInitCount: diagMetrics.engineInitCount });
+    },
+    bumpMetric: function (name, delta) {
+      var d = typeof delta === 'number' ? delta : 1;
+      diagMetrics[name] = (diagMetrics[name] || 0) + d;
+    },
+    beginResumeCycle: function (source) {
+      diagMetrics.resumesAttempted += 1;
+      if (!readDiagEnabled()) return '';
+      diagSeq += 1;
+      var cid = 'r' + Date.now().toString(36) + '_' + diagSeq;
+      var snapCtx = getActiveDiagContext();
+      var cycle = {
+        correlationId: cid,
+        source: String(source || 'unknown'),
+        startedAt: Date.now(),
+        finishedAt: 0,
+        durationMs: 0,
+        coalescedSources: [],
+        trackIdBefore: snapCtx.trackId,
+        trackIdAfter: snapCtx.trackId,
+        queueIndexBefore: snapCtx.queueIndex,
+        queueIndexAfter: snapCtx.queueIndex,
+        trackGenerationBefore: snapCtx.trackGeneration,
+        trackGenerationAfter: snapCtx.trackGeneration,
+        listenerCount: this.getListenerCount(),
+        engineInitCount: diagMetrics.engineInitCount,
+        droppedStale: 0
+      };
+      diagCycles.push(cycle);
+      trimRing(diagCycles, DIAG_MAX_CYCLES);
+      this.log(cid, 'step_a_begin', {
+        source: cycle.source,
+        trackIdBefore: cycle.trackIdBefore,
+        queueIndex: cycle.queueIndexBefore,
+        trackGeneration: cycle.trackGenerationBefore,
+        listenerCount: cycle.listenerCount,
+        engineInitCount: cycle.engineInitCount
+      });
+      return cid;
+    },
+    noteCoalescedTrigger: function (correlationId, extraSource) {
+      diagMetrics.resumesCoalesced += 1;
+      if (!readDiagEnabled()) return;
+      if (correlationId) {
+        for (var i = diagCycles.length - 1; i >= 0; i--) {
+          if (diagCycles[i].correlationId === correlationId) {
+            diagCycles[i].coalescedSources.push(String(extraSource || 'unknown'));
+            break;
+          }
+        }
+      }
+      this.log(correlationId || '', 'step_a_coalesced', { source: String(extraSource || 'unknown') });
+    },
+    log: function (correlationId, phase, data) {
+      if (!readDiagEnabled()) return;
+      var entry = {
+        ts: Date.now(),
+        iso: new Date().toISOString(),
+        correlationId: String(correlationId || ''),
+        phase: String(phase || 'info'),
+        data: data || null
+      };
+      diagEntries.push(entry);
+      trimRing(diagEntries, DIAG_MAX_ENTRIES);
+    },
+    recordDrop: function (correlationId, reason, detail) {
+      diagMetrics.droppedStaleCount += 1;
+      if (!readDiagEnabled()) return;
+      if (correlationId) {
+        for (var i = diagCycles.length - 1; i >= 0; i--) {
+          if (diagCycles[i].correlationId === correlationId) {
+            diagCycles[i].droppedStale += 1;
+            break;
+          }
+        }
+      }
+      this.log(correlationId || '', 'drop_stale', {
+        reason: String(reason || 'stale'),
+        detail: detail || null,
+        droppedStaleCount: diagMetrics.droppedStaleCount
+      });
+    },
+    finishResumeCycle: function (correlationId, summary) {
+      diagMetrics.resumesCompleted += 1;
+      if (!readDiagEnabled()) return;
+      var ctxNow = getActiveDiagContext();
+      var now = Date.now();
+      var sum = summary || {};
+      var cycle = null;
+      for (var i = diagCycles.length - 1; i >= 0; i--) {
+        if (diagCycles[i].correlationId === correlationId) {
+          cycle = diagCycles[i];
+          break;
+        }
+      }
+      if (cycle) {
+        cycle.finishedAt = now;
+        cycle.durationMs = Math.max(0, now - cycle.startedAt);
+        cycle.trackIdAfter = sum.trackIdAfter !== undefined ? String(sum.trackIdAfter) : ctxNow.trackId;
+        cycle.queueIndexAfter = typeof sum.queueIndex === 'number' ? sum.queueIndex : ctxNow.queueIndex;
+        cycle.trackGenerationAfter = typeof sum.trackGeneration === 'number' ? sum.trackGeneration : ctxNow.trackGeneration;
+      }
+      this.log(correlationId || '', 'step_d_complete', {
+        durationMs: cycle ? cycle.durationMs : 0,
+        trackIdAfter: cycle ? cycle.trackIdAfter : ctxNow.trackId,
+        queueIndex: cycle ? cycle.queueIndexAfter : ctxNow.queueIndex,
+        trackGeneration: cycle ? cycle.trackGenerationAfter : ctxNow.trackGeneration,
+        listenerCount: this.getListenerCount(),
+        droppedStaleCount: diagMetrics.droppedStaleCount
+      });
+    },
+    getReport: function () {
+      return {
+        enabled: readDiagEnabled(),
+        metrics: Object.assign({}, diagMetrics, {
+          listenerCount: this.getListenerCount(),
+          listeners: Object.assign({}, diagListeners)
+        }),
+        cycles: diagCycles.slice(),
+        entries: diagEntries.slice()
+      };
+    },
+    exportCombinedReport: async function () {
+      var report = this.getReport();
+      var nativeLogs = [];
+      var bridge = root.YMSNativeBridge;
+      if (bridge && typeof bridge.isAvailable === 'function' && bridge.isAvailable() && typeof bridge.getDiagnosticLogs === 'function') {
+        try {
+          var res = await bridge.getDiagnosticLogs();
+          if (res && res.available && Array.isArray(res.logs)) nativeLogs = res.logs;
+        } catch (_e) {}
+      }
+      report.nativeLogs = nativeLogs;
+      return report;
+    },
+    exportText: function () {
+      return JSON.stringify(this.getReport(), null, 2);
+    },
+    clear: function () {
+      diagEntries.length = 0;
+      diagCycles.length = 0;
+      diagMetrics.droppedStaleCount = 0;
+      diagMetrics.localRestoreBlockedCount = 0;
+      var bridge = root.YMSNativeBridge;
+      if (bridge && typeof bridge.clearDiagnosticLogs === 'function') {
+        Promise.resolve(bridge.clearDiagnosticLogs()).catch(function () {});
+      }
+    }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

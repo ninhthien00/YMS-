@@ -1763,6 +1763,9 @@
       requestAnimationFrame(function () {
         root.updateYouTubeDockGeometry();
         if (typeof root.refreshPeekLyricMarquee === 'function') root.refreshPeekLyricMarquee();
+        if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
+          root.YMSVinylRotation.sync();
+        }
       });
     }
     if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {

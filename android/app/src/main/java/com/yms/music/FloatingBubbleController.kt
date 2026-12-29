@@ -21,9 +21,9 @@ class FloatingBubbleController(context: Context) {
         private const val KEY_STATE_JSON = "overlay_state_json"
 
         const val BUBBLE_SIZE_DP = 56
-        const val EXPANDED_WIDTH_DP = 292
-        const val EXPANDED_MIN_HEIGHT_DP = 104
-        const val EXPANDED_LYRICS_HEIGHT_DP = 166
+        const val EXPANDED_WIDTH_DP = 320
+        const val EXPANDED_MIN_HEIGHT_DP = 96
+        const val EXPANDED_LYRICS_HEIGHT_DP = 104
         const val EDGE_MARGIN_DP = 8
         const val VERTICAL_SAFE_MARGIN_DP = 12
         const val LONG_PRESS_RESTORE_MS = 1500L

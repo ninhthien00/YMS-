@@ -24,6 +24,7 @@
       --backdrop-blur: 56px;
       --backdrop-scale: 1.24;
       --art-glow-blur: 20px;
+      --poweramp-glow-blur: 34px;
       --glass-ui-blur: 16px;
       --player-cover-scale: 1;
       --waveform-height-scale: 1;
@@ -166,7 +167,7 @@
       filter: blur(var(--dyn-bg-blur, 34px)) saturate(var(--bg-saturation, 1.05));
       transform: translate3d(0, 0, 0);
       contain: strict;
-      transition: opacity 0.38s ease, visibility 0.38s ease;
+      transition: none;
     }
     body.perf-tier-low .dyn-bg-stage,
     body.perf-tier-medium .dyn-bg-stage,
@@ -324,7 +325,7 @@
           rgba(var(--bg-grad-secondary-rgb, var(--bg-grad-rgb, var(--primary-rgb))), calc(0.20 * var(--bg-grad-strength, 0.32))) 0%,
           rgba(0, 0, 0, 0.22) 58%,
           rgba(0, 0, 0, 0.68) 100%);
-      transition: opacity 0.28s ease;
+      transition: none;
     }
     body.theme-light .bg-gradient-overlay {
       background:
@@ -376,6 +377,7 @@
     body.bg-out-of-scope .bg-gradient-overlay {
       opacity: 0 !important;
       visibility: hidden !important;
+      pointer-events: none !important;
     }
     body:not(.bg-grad-lists-enabled).on-folders-tab .bg-gradient-overlay,
     body:not(.bg-grad-lists-enabled).on-youtube-tab .bg-gradient-overlay {
@@ -383,16 +385,16 @@
     }
 
     .app-container {
-      position: relative; z-index: 1; display: flex; flex-direction: column; height: 100dvh;
+      position: relative; z-index: 2; display: flex; flex-direction: column; height: 100dvh;
       background: transparent;
       padding-top: var(--safe-top);
       padding-bottom: calc(76px + var(--safe-bottom));
     }
     body.bg-out-of-scope .app-container {
-      background: var(--bg) !important;
+      background: var(--bg);
     }
 
-    /* Tab Layering */
+    /* Tab Layering: crisp zero-flicker activation in Android WebView */
     .tab-content {
       flex: 1; min-height: 0; display: none; padding: 10px 18px;
       overflow-y: auto; overflow-x: hidden;
@@ -400,15 +402,13 @@
       overscroll-behavior-y: contain;
       -webkit-overflow-scrolling: touch;
     }
-    .tab-content.active {
-      display: flex; flex-direction: column;
-      animation: tabFadeIn 0.24s var(--ease-out-expo) forwards;
-    }
-    .tab-content.active.slide-from-right {
-      animation: tabSlideFromRight 0.26s var(--ease-out-expo) forwards;
-    }
+    .tab-content.active,
+    .tab-content.active.slide-from-right,
     .tab-content.active.slide-from-left {
-      animation: tabSlideFromLeft 0.26s var(--ease-out-expo) forwards;
+      display: flex; flex-direction: column;
+      animation: none;
+      opacity: 1;
+      transform: none;
     }
     #tab-player.active {
       justify-content: space-between;
@@ -418,7 +418,8 @@
     }
     #tab-lyrics.active,
     #tab-settings.active {
-      animation: tabStaticFadeIn 0.16s ease-out forwards;
+      animation: none;
+      opacity: 1;
       transform: translate3d(0, 0, 0);
     }
     #tab-lyrics.active {
@@ -426,7 +427,7 @@
       padding-bottom: 10px;
     }
     @keyframes tabStaticFadeIn {
-      from { opacity: 0; }
+      from { opacity: 1; }
       to { opacity: 1; }
     }
     body.has-mini-player #tab-lyrics.active {
@@ -440,15 +441,15 @@
     body.has-mini-player.has-multiselect-bar #tab-folders { padding-bottom: calc(256px + var(--safe-bottom)); }
 
     @keyframes tabFadeIn {
-      from { opacity: 0; transform: translate3d(0, 6px, 0); }
+      from { opacity: 1; transform: none; }
       to { opacity: 1; transform: none; }
     }
     @keyframes tabSlideFromRight {
-      from { opacity: 0; transform: translate3d(22px, 0, 0); }
+      from { opacity: 1; transform: none; }
       to { opacity: 1; transform: none; }
     }
     @keyframes tabSlideFromLeft {
-      from { opacity: 0; transform: translate3d(-22px, 0, 0); }
+      from { opacity: 1; transform: none; }
       to { opacity: 1; transform: none; }
     }
     #tab-player.layout-transitioning .art-wrapper,
@@ -531,6 +532,73 @@
     @keyframes ambientBreathe {
       0% { transform: scale(0.96); opacity: 0.62; }
       100% { transform: scale(1.04); opacity: 0.92; }
+    }
+
+    /* Poweramp-only behind-cover Ambient Glow: wider diffused Gaussian halo with smooth falloff */
+    body.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      width: 146%;
+      height: 146%;
+      border-radius: 50%;
+      background:
+        radial-gradient(
+          circle closest-side at 50% 49%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.40 * var(--vinyl-glow-intensity, 1))) 0%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.31 * var(--vinyl-glow-intensity, 1))) 46%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.19 * var(--vinyl-glow-intensity, 1))) 62%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.105 * var(--vinyl-glow-intensity, 1))) 74%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), calc(0.045 * var(--vinyl-glow-intensity, 1))) 85%,
+          rgba(var(--cover-primary-rgb, var(--primary-rgb)), 0.014) 93%,
+          transparent 100%
+        ),
+        radial-gradient(
+          circle closest-side at 54% 55%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), calc(0.18 * var(--vinyl-glow-intensity, 1))) 0%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), calc(0.095 * var(--vinyl-glow-intensity, 1))) 56%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), calc(0.032 * var(--vinyl-glow-intensity, 1))) 78%,
+          rgba(var(--cover-secondary-rgb, var(--primary-rgb)), 0.008) 91%,
+          transparent 100%
+        );
+      opacity: 0.36;
+      filter: blur(var(--poweramp-glow-blur, 34px));
+      transform: translate3d(0, 0, 0) scale(0.97);
+      transition: opacity 0.48s ease, transform 0.56s var(--ease-out-expo);
+      contain: layout style;
+    }
+    body.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.66;
+      animation: powerampAmbientBreathe 4.8s infinite alternate ease-in-out;
+    }
+    body.on-player-tab.player-mode-poweramp:not(.yms-reduced-motion):not(.yms-battery-saver):not(.perf-tier-low):not(.perf-tier-medium):not(.is-android-webview) #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      will-change: transform, opacity;
+    }
+    body.theme-amoled.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      opacity: 0.30;
+    }
+    body.theme-amoled.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.56;
+      animation-name: powerampAmbientBreatheSubtle;
+    }
+    body.theme-light.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      opacity: 0.28;
+    }
+    body.theme-light.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.48;
+      animation-name: powerampAmbientBreatheSubtle;
+    }
+    body.player-mode-poweramp.is-android-webview #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      filter: none;
+      opacity: 0.34;
+    }
+    body.player-mode-poweramp.is-android-webview #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.56;
+    }
+    @keyframes powerampAmbientBreathe {
+      0% { transform: translate3d(0, 0, 0) scale(0.975); opacity: 0.56; }
+      100% { transform: translate3d(0, 0, 0) scale(1.025); opacity: 0.70; }
+    }
+    @keyframes powerampAmbientBreatheSubtle {
+      0% { transform: translate3d(0, 0, 0) scale(0.975); opacity: 0.44; }
+      100% { transform: translate3d(0, 0, 0) scale(1.02); opacity: 0.58; }
     }
     .is-vinyl .art-glow {
       border-radius: 50%;
@@ -3249,32 +3317,31 @@
       width: var(--yt-dock-w, min(calc(100vw - 36px), 640px));
       height: var(--yt-dock-h, calc(min(calc(100vw - 36px), 640px) * 9 / 16));
       aspect-ratio: 16 / 9;
-      transform: translate3d(-50%, -50%, 0) scale(0.96);
+      transform: translate3d(-50%, -50%, 0);
       border-radius: 18px;
       background: #000000;
       overflow: hidden;
       display: none;
       opacity: 0.004;
       pointer-events: none;
-      z-index: 1;
-      transition:
-        opacity 0.26s ease,
-        transform 0.34s var(--ease-out-expo),
-        width 0.28s var(--ease-out-expo),
-        height 0.28s var(--ease-out-expo),
-        top 0.28s var(--ease-out-expo);
+      z-index: -1;
+      transition: none;
     }
     body.source-youtube .yt-player-dock {
       display: block;
     }
-    body.source-youtube.on-player-tab .yt-player-dock {
-      will-change: transform, opacity;
+    body.source-youtube:not(.on-player-tab):not(.yms-in-pip) .yt-player-dock,
+    body.source-youtube.player-mode-half-vinyl:not(.yms-in-pip) .yt-player-dock {
+      transform: translate3d(-200vw, -200vh, 0);
+      opacity: 0.002;
+      pointer-events: none;
+      z-index: -1;
     }
     /* Poweramp & Full-Vinyl modes on Player tab: show uncropped 16:9 video centered */
     body.source-youtube.on-player-tab:not(.player-mode-half-vinyl) .yt-player-dock {
       opacity: 1;
       pointer-events: auto;
-      transform: translate3d(-50%, -50%, 0) scale(1);
+      transform: translate3d(-50%, -50%, 0);
       z-index: 18;
       border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow: 0 18px 44px var(--shadow-color);
@@ -3284,10 +3351,10 @@
       pointer-events: none;
     }
     /* Half-Vinyl mode: hide video player visually, show cropped thumbnail inside vinyl disc */
-    body.source-youtube.player-mode-half-vinyl .yt-player-dock {
-      opacity: 0.004;
+    body.source-youtube.player-mode-half-vinyl:not(.yms-in-pip) .yt-player-dock {
+      opacity: 0.002;
       pointer-events: none;
-      z-index: 1;
+      z-index: -1;
     }
     /* Below-Video YouTube Lyrics (Poweramp & Normal Vinyl modes only; zero card/border/bg/blur) */
     .yt-player-lyrics {
@@ -3827,22 +3894,20 @@
        POWERAMP-STYLE PLAYLIST HUB, DETAIL, BATCH SELECT & DRAG-DROP
        ============================================================ */
     @keyframes paSlideInRight {
-      from { opacity: 0; transform: translate3d(24px, 0, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 1; transform: none; }
+      to { opacity: 1; transform: none; }
     }
     @keyframes paSlideInLeft {
-      from { opacity: 0; transform: translate3d(-24px, 0, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 1; transform: none; }
+      to { opacity: 1; transform: none; }
     }
     @keyframes paCardStagger {
-      from { opacity: 0; transform: translate3d(0, 10px, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 1; transform: none; }
+      to { opacity: 1; transform: none; }
     }
-    .pa-view-enter-right {
-      animation: paSlideInRight 0.22s var(--ease-out-expo) both;
-    }
+    .pa-view-enter-right,
     .pa-view-enter-left {
-      animation: paSlideInLeft 0.22s var(--ease-out-expo) both;
+      animation: none;
     }
 
     /* Library Shared Toolbar & Search Wrap */
@@ -3908,7 +3973,6 @@
       display: none;
       align-items: center;
       margin-bottom: 10px;
-      animation: paCardStagger 0.16s var(--ease-out-expo) both;
     }
     .pa-search-wrap.open { display: flex; }
     .pa-search-wrap .search-bar {
@@ -4813,8 +4877,6 @@
       gap: 11px;
       cursor: pointer;
       contain: layout style;
-      animation: paCardStagger 0.22s var(--ease-out-expo) backwards;
-      animation-delay: calc(min(var(--stagger-i, 0), 12) * 16ms);
       transition: transform 0.15s var(--ease-spring), background-color 0.18s ease, border-color 0.18s ease;
     }
     .pa-cat-card:active {
@@ -5000,7 +5062,8 @@
     }
     .yt-subtab-pane.active {
       display: flex;
-      animation: tabFadeIn 0.2s var(--ease-out-expo) forwards;
+      animation: none;
+      opacity: 1;
     }
     .yt-header-account-pill {
       display: inline-flex;
@@ -6259,6 +6322,10 @@
       filter: none !important;
       opacity: 0.2 !important;
     }
+    body.perf-tier-medium.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow {
+      opacity: 0.34 !important;
+      transform: translate3d(0, 0, 0) scale(1) !important;
+    }
     body.perf-tier-medium .is-vinyl .art-glow,
     body.perf-tier-medium .is-vinyl .art-glow.playing {
       opacity: 0.48 !important;
@@ -6268,6 +6335,9 @@
     body.perf-tier-medium .art-glow.playing {
       animation: none !important;
       opacity: 0.24 !important;
+    }
+    body.perf-tier-medium.player-mode-poweramp #tab-player:not(.layout-half-vinyl) .art-wrapper:not(.is-vinyl) > .art-glow.playing {
+      opacity: 0.44 !important;
     }
     body.perf-tier-medium #tonearm-pivot-base,
     body.perf-tier-medium #tonearm-moving-assembly g[filter] {
@@ -6360,8 +6430,6 @@
       filter: none !important;
       box-shadow: none !important;
     }
-    body.yms-battery-saver .vinyl-disc,
-    body.yms-battery-saver .vinyl-cover-rotor,
     body.yms-battery-saver .eq-bar,
     body.yms-reduced-motion .vinyl-disc,
     body.yms-reduced-motion .vinyl-cover-rotor,
@@ -6384,6 +6452,12 @@
       animation: none !important;
       transition: none !important;
       will-change: auto !important;
+    }
+    body.yms-reduced-motion .is-vinyl.playing .vinyl-arm {
+      transform: translate3d(0, 0, 0) rotate(-27deg);
+    }
+    body.yms-reduced-motion #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm {
+      transform: translate3d(0, 0, 0) rotate(-18deg);
     }
     body.yms-reduced-motion .title-marquee-track {
       transform: none !important;
@@ -6435,6 +6509,12 @@
         animation: none !important;
         transition: none !important;
         will-change: auto !important;
+      }
+      .is-vinyl.playing .vinyl-arm {
+        transform: translate3d(0, 0, 0) rotate(-27deg);
+      }
+      #tab-player.layout-half-vinyl .art-wrapper.playing .vinyl-arm {
+        transform: translate3d(0, 0, 0) rotate(-18deg);
       }
       .title-marquee-track {
         transform: none !important;

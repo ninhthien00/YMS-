@@ -76,6 +76,8 @@ object MediaSessionManager {
     @Volatile
     private var observerRegistered: Boolean = false
 
+    private val artworkLock = Any()
+
     @Volatile
     private var lastLoadedArtworkKey: String = ""
 
@@ -83,7 +85,12 @@ object MediaSessionManager {
     private var loadingArtworkKey: String = ""
 
     @Volatile
+    private var artworkRequestSeq: Long = 0L
+
+    @Volatile
     private var cachedArtworkBytes: ByteArray? = null
+
+    private const val MAX_REMOTE_ARTWORK_BYTES = 4 * 1024 * 1024 // 4 MB cap
 
     @Volatile
     private var lastInvalidatedMetaSig: String = ""
@@ -146,6 +153,7 @@ object MediaSessionManager {
     private val unifiedObserver = object : PlaybackStateStore.StateObserver {
         override fun onUnifiedStateChanged(state: PlaybackStateStore.UnifiedPlaybackState, reason: String) {
             if (activeSessionMode == "exo") {
+                appContextRef?.let { refreshCustomLayout(it) }
                 return
             }
             if (state.hasTrack) {
@@ -268,6 +276,9 @@ object MediaSessionManager {
                 activeSessionMode = "exo"
                 activeSession.setPlayer(exoSessionPlayer)
             } else {
+                if (NativeLocalAudioEngine.isPlaying()) {
+                    NativeLocalAudioEngine.pause(appCtx, "session_switch_to_bridge")
+                }
                 val bridge = bridgePlayer ?: YmsBridgePlayer().also { bridgePlayer = it }
                 activeSessionMode = "bridge"
                 activeSession.setPlayer(bridge)
@@ -419,28 +430,54 @@ object MediaSessionManager {
     private fun maybeLoadArtworkAsync(rawUrl: String) {
         val clean = rawUrl.trim()
         if (clean.isBlank() || clean.startsWith("data:image/svg", ignoreCase = true) || clean.startsWith("blob:", ignoreCase = true)) {
-            if (lastLoadedArtworkKey.isNotEmpty() || cachedArtworkBytes != null) {
+            val changed = synchronized(artworkLock) {
+                val had = lastLoadedArtworkKey.isNotEmpty() || cachedArtworkBytes != null || loadingArtworkKey.isNotEmpty()
+                artworkRequestSeq += 1L
                 lastLoadedArtworkKey = ""
                 loadingArtworkKey = ""
                 cachedArtworkBytes = null
-                postPlayerInvalidate()
+                had
             }
+            if (changed) postPlayerInvalidate()
             return
         }
-        if (clean == lastLoadedArtworkKey || clean == loadingArtworkKey) {
-            return
+        val reqSeq = synchronized(artworkLock) {
+            if (clean == lastLoadedArtworkKey || clean == loadingArtworkKey) {
+                return
+            }
+            loadingArtworkKey = clean
+            artworkRequestSeq += 1L
+            artworkRequestSeq
         }
-        loadingArtworkKey = clean
         artworkExecutor.execute {
             val bytes = decodeOrFetchArtworkBytes(clean)
-            val currentArt = PlaybackStateStore.getState(appContextRef).artworkUrl.trim()
-            if (loadingArtworkKey == clean || currentArt == clean) {
-                lastLoadedArtworkKey = clean
-                loadingArtworkKey = ""
-                cachedArtworkBytes = bytes
+            val accepted = synchronized(artworkLock) {
+                if (reqSeq != artworkRequestSeq || loadingArtworkKey != clean) {
+                    false
+                } else {
+                    lastLoadedArtworkKey = clean
+                    loadingArtworkKey = ""
+                    cachedArtworkBytes = bytes
+                    true
+                }
+            }
+            if (accepted) {
                 postPlayerInvalidate()
             }
         }
+    }
+
+    private fun readStreamBounded(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (total < maxBytes) {
+            val read = input.read(buf, 0, minOf(buf.size, maxBytes - total))
+            if (read <= 0) break
+            out.write(buf, 0, read)
+            total += read
+        }
+        return if (total >= maxBytes) null else out.toByteArray()
     }
 
     private fun decodeOrFetchArtworkBytes(urlStr: String): ByteArray? {
@@ -462,8 +499,13 @@ object MediaSessionManager {
                 }
                 try {
                     if (conn.responseCode in 200..299) {
-                        val rawBytes = conn.inputStream.use { it.readBytes() }
-                        decodeScaledBitmap(rawBytes)
+                        val contentLen = conn.contentLengthLong
+                        if (contentLen > MAX_REMOTE_ARTWORK_BYTES) {
+                            null
+                        } else {
+                            val rawBytes = conn.inputStream.use { readStreamBounded(it, MAX_REMOTE_ARTWORK_BYTES) }
+                            if (rawBytes != null) decodeScaledBitmap(rawBytes) else null
+                        }
                     } else {
                         null
                     }
@@ -652,10 +694,10 @@ object MediaSessionManager {
                 .setMediaItem(MediaItem.Builder().setMediaId("yms_virtual_next").build())
                 .build()
 
-            val resolvedPlayerState = if (snap.playbackState == "buffering" && !snap.isPlaying) {
-                Player.STATE_BUFFERING
-            } else {
-                Player.STATE_READY
+            val resolvedPlayerState = when {
+                (snap.playbackState == "buffering" || snap.playbackState == "loading") && !snap.isPlaying -> Player.STATE_BUFFERING
+                (snap.playbackState == "stopped" || snap.playbackState == "idle" || snap.playbackState == "error") && !snap.isPlaying -> Player.STATE_IDLE
+                else -> Player.STATE_READY
             }
 
             return State.Builder()

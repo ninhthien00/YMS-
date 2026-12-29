@@ -360,9 +360,12 @@ object PlaybackStateStore {
                     if (durMs > 0L) posMs.coerceAtMost(durMs) else posMs
                 }
                 val finalPlaybackState = when {
-                    !(hasTrack || nativeLocalAuthoritative) -> "idle"
-                    nativeLocalAuthoritative -> if (finalIsPlaying) "playing" else "paused"
+                    !(hasTrack || nativeLocalAuthoritative) -> if (rawPlaybackState == "error") "error" else if (rawPlaybackState == "stopped") "stopped" else "idle"
+                    nativeLocalAuthoritative -> NativeLocalAudioEngine.getCurrentPlaybackState()
+                    rawPlaybackState == "loading" && !finalIsPlaying -> "loading"
                     rawPlaybackState == "buffering" && !finalIsPlaying -> "buffering"
+                    rawPlaybackState == "stopped" && !finalIsPlaying -> "stopped"
+                    rawPlaybackState == "error" && !finalIsPlaying -> "error"
                     finalIsPlaying -> "playing"
                     else -> "paused"
                 }
@@ -388,8 +391,8 @@ object PlaybackStateStore {
                     repeatMode = if (nativeLocalAuthoritative) base.repeatMode else repeatMode,
                     queueIndex = if (nativeLocalAuthoritative) base.queueIndex else queueIndex,
                     queueSize = if (nativeLocalAuthoritative) base.queueSize else queueSize,
-                    playlistId = playlistId.ifBlank { base.playlistId },
-                    queueTitle = queueTitle.ifBlank { base.queueTitle },
+                    playlistId = if (source == base.source && nativeLocalAuthoritative) playlistId.ifBlank { base.playlistId } else playlistId,
+                    queueTitle = if (source == base.source && nativeLocalAuthoritative) queueTitle.ifBlank { base.queueTitle } else queueTitle,
                     nativeEngineActive = if (nativeLocalAuthoritative) true else incomingNativeFlag,
                     trackGeneration = if (nativeLocalAuthoritative) maxOf(base.trackGeneration, nextTrackGen) else nextTrackGen,
                     stateVersion = nextVer,
@@ -793,13 +796,16 @@ object PlaybackStateStore {
             reason
         )
         val current = getState(appCtx)
+        val isTaskRemoved = reason.contains("task_removed", ignoreCase = true)
+        val nativeActive = NativeLocalAudioEngine.isPlaybackActiveOrBuffering()
         val preserveNativeLocal = current.source == "local" &&
             NativeLocalAudioEngine.hasLoadedQueue() &&
-            NativeLocalAudioEngine.isPlaying()
+            (nativeActive || (!isTaskRemoved && YMSMediaService.isRunning))
         if (preserveNativeLocal) {
             clearPendingCommands()
             val liveNative = current.copy(
-                isPlaying = true,
+                isPlaying = NativeLocalAudioEngine.isPlaying(),
+                playbackState = NativeLocalAudioEngine.getCurrentPlaybackState(),
                 nativeEngineActive = true,
                 stateVersion = current.stateVersion + 1L,
                 lastAction = reason,
@@ -864,8 +870,17 @@ object PlaybackStateStore {
         }
 
         val curSnapshot = getState(appCtx)
+        val cmdSeq = synchronized(pendingCommandLock) {
+            nextCommandSeq++
+        }
+        latestDispatchedCommandSeq = cmdSeq
+        lastCommandDispatchedElapsedMs = SystemClock.elapsedRealtime()
+
         val useNativeLocalEngine = curSnapshot.source == "local" && NativeLocalAudioEngine.hasLoadedQueue()
         if (useNativeLocalEngine) {
+            synchronized(lock) {
+                currentState = currentState.copy(commandSeq = cmdSeq, lastAction = normalized)
+            }
             when (normalized) {
                 "play" -> NativeLocalAudioEngine.play(appCtx)
                 "pause" -> NativeLocalAudioEngine.pause(appCtx, "command_pause:$source")
@@ -885,12 +900,6 @@ object PlaybackStateStore {
             }
             return true
         }
-
-        val cmdSeq = synchronized(pendingCommandLock) {
-            nextCommandSeq++
-        }
-        latestDispatchedCommandSeq = cmdSeq
-        lastCommandDispatchedElapsedMs = SystemClock.elapsedRealtime()
 
         if (normalized == "stop") {
             val stoppedState = handleUserStop(appCtx, "stop_command")

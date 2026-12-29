@@ -747,6 +747,7 @@ window.scheduleEqStorageFlush = scheduleEqStorageFlush;
    ========================================== */
 const YMSVinylRotation = (() => {
   const SPIN_PERIOD_MS = 26000;
+  const WAAPI_WATCHDOG_MS = 450;
   let phaseMs = 0;
   let discAnim = null;
   let discElRef = null;
@@ -755,6 +756,11 @@ const YMSVinylRotation = (() => {
   let lastPlayingFlag = false;
   let fallbackRunning = false;
   let fallbackStartedAtMs = 0;
+  let forceCssFallback = false;
+  let waapiWatchTimer = null;
+  let waapiWatchStartTime = null;
+  let waapiWatchStartPerf = 0;
+  let lastSyncedShouldSpin = false;
 
   function normPhase(ms) {
     const n = Number(ms);
@@ -768,13 +774,22 @@ const YMSVinylRotation = (() => {
       : Date.now();
   }
 
+  function clearWaapiWatchdog() {
+    if (waapiWatchTimer !== null) {
+      clearTimeout(waapiWatchTimer);
+      waapiWatchTimer = null;
+    }
+    waapiWatchStartTime = null;
+    waapiWatchStartPerf = 0;
+  }
+
   function supportsWaapi(el) {
-    return !!(el && typeof el.animate === 'function');
+    return !forceCssFallback && !!(el && typeof el.animate === 'function');
   }
 
   function ensureWaapiAnim(el, existingAnim, existingRef) {
     if (!supportsWaapi(el)) return null;
-    if (existingAnim && existingRef === el && existingAnim.effect && existingAnim.playState !== 'finished') {
+    if (existingAnim && existingRef === el && existingAnim.effect && existingAnim.playState !== 'finished' && existingAnim.playState !== 'idle') {
       return existingAnim;
     }
     if (existingAnim) {
@@ -788,7 +803,21 @@ const YMSVinylRotation = (() => {
       anim.pause();
       return anim;
     } catch (e) {
+      forceCssFallback = true;
       return null;
+    }
+  }
+
+  function cancelWaapiAnims() {
+    if (discAnim) {
+      try { discAnim.cancel(); } catch (e) {}
+      discAnim = null;
+      discElRef = null;
+    }
+    if (coverAnim) {
+      try { coverAnim.cancel(); } catch (e) {}
+      coverAnim = null;
+      coverElRef = null;
     }
   }
 
@@ -798,21 +827,25 @@ const YMSVinylRotation = (() => {
     if (el.style && el.style.animationDelay) el.style.animationDelay = '';
   }
 
-  function applyCssFallback(el, running) {
+  function applyCssFallback(el, running, targetPhaseMs) {
     if (!el) return;
-    el.classList.add('is-spin-fallback');
-    el.classList.toggle('is-spin-running', !!running);
-    if (!running && el.style) {
-      el.style.animationDelay = `-${phaseMs.toFixed(1)}ms`;
+    const p = normPhase(targetPhaseMs !== undefined ? targetPhaseMs : phaseMs);
+    const wasFallback = el.classList.contains('is-spin-fallback');
+    if (!wasFallback) {
+      el.classList.add('is-spin-fallback');
+      if (el.style) el.style.animationDelay = `-${p.toFixed(1)}ms`;
+    } else if (!running && el.style) {
+      el.style.animationDelay = `-${p.toFixed(1)}ms`;
     }
+    el.classList.toggle('is-spin-running', !!running);
   }
 
   function captureLivePhase() {
-    if (discAnim && discAnim.playState === 'running' && typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime)) {
+    if (!forceCssFallback && discAnim && discAnim.playState === 'running' && typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime)) {
       phaseMs = normPhase(discAnim.currentTime);
       return;
     }
-    if (coverAnim && coverAnim.playState === 'running' && typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime)) {
+    if (!forceCssFallback && coverAnim && coverAnim.playState === 'running' && typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime)) {
       phaseMs = normPhase(coverAnim.currentTime);
       return;
     }
@@ -821,6 +854,41 @@ const YMSVinylRotation = (() => {
       phaseMs = normPhase(phaseMs + Math.max(0, now - fallbackStartedAtMs));
       fallbackStartedAtMs = now;
     }
+  }
+
+  function scheduleWaapiWatchdog(discEl) {
+    if (forceCssFallback || !discEl || !discAnim) {
+      clearWaapiWatchdog();
+      return;
+    }
+    if (waapiWatchTimer !== null) return;
+    const t0 = (typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime))
+      ? Number(discAnim.currentTime)
+      : null;
+    waapiWatchStartTime = t0;
+    waapiWatchStartPerf = getPerfNow();
+    waapiWatchTimer = setTimeout(() => {
+      waapiWatchTimer = null;
+      if (forceCssFallback || !lastSyncedShouldSpin || document.hidden) return;
+      if (!discAnim) {
+        forceCssFallback = true;
+        sync();
+        return;
+      }
+      const state = discAnim.playState;
+      const t1 = (typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime))
+        ? Number(discAnim.currentTime)
+        : null;
+      const elapsed = Math.max(0, getPerfNow() - waapiWatchStartPerf);
+      const advanced = (t0 !== null && t1 !== null) ? (t1 - t0) : 0;
+      const stalled = state !== 'running' || (elapsed >= WAAPI_WATCHDOG_MS - 40 && t1 === null) || (t0 !== null && t1 !== null && Math.abs(advanced) < 16);
+      if (stalled) {
+        phaseMs = normPhase(phaseMs + elapsed);
+        forceCssFallback = true;
+        cancelWaapiAnims();
+        sync();
+      }
+    }, WAAPI_WATCHDOG_MS);
   }
 
   function sync(explicitPlaying = undefined) {
@@ -834,24 +902,32 @@ const YMSVinylRotation = (() => {
       lastPlayingFlag = !!(az && az.classList.contains('playing'));
     }
 
-    const discEl = document.querySelector('#art-touch-zone .vinyl-disc');
+    const tabPlayerEl = document.getElementById('tab-player');
+    const artZoneEl = document.getElementById('art-touch-zone');
+    const discEl = artZoneEl ? artZoneEl.querySelector('.vinyl-disc') : document.querySelector('#art-touch-zone .vinyl-disc');
     const coverEl = document.getElementById('vinyl-cover-rotor');
     const layout = typeof window.playerLayout === 'string' && window.playerLayout ? window.playerLayout : 'poweramp';
+    const domVinylMode = !!(
+      (artZoneEl && artZoneEl.classList.contains('is-vinyl')) ||
+      (tabPlayerEl && tabPlayerEl.classList.contains('layout-half-vinyl'))
+    );
     const inPip = document.body.classList.contains('yms-in-pip');
-    const isVinylMode = !inPip && (layout === 'vinyl' || layout === 'half-vinyl');
-    const onPlayerTab = document.body.classList.contains('on-player-tab');
+    const isVinylMode = !inPip && (layout === 'vinyl' || layout === 'half-vinyl' || domVinylMode);
+    const onPlayerTab = document.body.classList.contains('on-player-tab') || !!(tabPlayerEl && tabPlayerEl.classList.contains('active'));
     const coverRotateOn = window.isVinylCoverRotateEnabled !== false;
     const perfProf = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? window.YMSPerf.getProfile() : null;
-    const isLowPerf = document.body.classList.contains('perf-tier-low') || (perfProf && perfProf.tier === 'low');
     const reducedMotion = !!(perfProf ? perfProf.reducedMotion : document.body.classList.contains('yms-reduced-motion'));
-    const batterySaver = !!(perfProf ? perfProf.batterySaver : document.body.classList.contains('yms-battery-saver'));
 
-    const shouldSpinDisc = isVinylMode && lastPlayingFlag && onPlayerTab && !document.hidden && !isLowPerf && !reducedMotion && !batterySaver;
+    // Keep vinyl spinning smoothly on all performance tiers and battery/data saver modes;
+    // only pause off-tab, when hidden, in PiP, or when system reduced-motion is active.
+    const shouldSpinDisc = isVinylMode && lastPlayingFlag && onPlayerTab && !document.hidden && !reducedMotion;
     const shouldSpinCover = shouldSpinDisc && coverRotateOn;
+    lastSyncedShouldSpin = shouldSpinDisc;
 
     captureLivePhase();
 
     if (!isVinylMode) {
+      clearWaapiWatchdog();
       fallbackRunning = false;
       fallbackStartedAtMs = 0;
       if (discEl) {
@@ -876,27 +952,44 @@ const YMSVinylRotation = (() => {
       return;
     }
 
+    const useWaapi = !forceCssFallback && supportsWaapi(discEl);
+
     // 1. Sync vinyl disc (which contains .vinyl-svg-text curved text, sharing identical angle)
     if (discEl) {
       discEl.classList.toggle('is-spin-active', shouldSpinDisc);
-      if (supportsWaapi(discEl)) {
+      if (useWaapi) {
         clearCssFallback(discEl);
         discAnim = ensureWaapiAnim(discEl, discAnim, discElRef);
         discElRef = discEl;
         if (discAnim) {
           if (shouldSpinDisc) {
-            if (discAnim.playbackRate !== 1) discAnim.playbackRate = 1;
-            if (discAnim.playState !== 'running') {
-              try { discAnim.currentTime = phaseMs; } catch (e) {}
-              discAnim.play();
+            try {
+              if (discAnim.playbackRate !== 1) discAnim.playbackRate = 1;
+              if (discAnim.playState !== 'running') {
+                try { discAnim.currentTime = phaseMs; } catch (e) {}
+                discAnim.play();
+              }
+              scheduleWaapiWatchdog(discEl);
+            } catch (e) {
+              forceCssFallback = true;
+              cancelWaapiAnims();
+              applyCssFallback(discEl, true, phaseMs);
             }
           } else {
-            if (discAnim.playState !== 'paused') discAnim.pause();
-            try { discAnim.currentTime = phaseMs; } catch (e) {}
+            clearWaapiWatchdog();
+            try {
+              if (discAnim.playState !== 'paused') discAnim.pause();
+              try { discAnim.currentTime = phaseMs; } catch (e) {}
+            } catch (e) {}
           }
+        } else {
+          clearWaapiWatchdog();
+          applyCssFallback(discEl, shouldSpinDisc, phaseMs);
         }
       } else {
-        applyCssFallback(discEl, shouldSpinDisc);
+        clearWaapiWatchdog();
+        cancelWaapiAnims();
+        applyCssFallback(discEl, shouldSpinDisc, phaseMs);
       }
     }
 
@@ -912,7 +1005,7 @@ const YMSVinylRotation = (() => {
         }
       } else {
         coverEl.classList.toggle('is-spin-active', shouldSpinCover);
-        if (supportsWaapi(coverEl)) {
+        if (!forceCssFallback && useWaapi && supportsWaapi(coverEl)) {
           clearCssFallback(coverEl);
           coverAnim = ensureWaapiAnim(coverEl, coverAnim, coverElRef);
           coverElRef = coverEl;
@@ -921,28 +1014,37 @@ const YMSVinylRotation = (() => {
               ? normPhase(discAnim.currentTime)
               : phaseMs;
             if (shouldSpinCover) {
-              if (coverAnim.playbackRate !== 1) coverAnim.playbackRate = 1;
-              const curCoverPhase = (typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime))
-                ? normPhase(coverAnim.currentTime)
-                : -1;
-              const drift = Math.abs(curCoverPhase - liveDiscPhase);
-              const circularDrift = Math.min(drift, SPIN_PERIOD_MS - drift);
-              if (coverAnim.playState !== 'running' || circularDrift > 12) {
-                try { coverAnim.currentTime = liveDiscPhase; } catch (e) {}
+              try {
+                if (coverAnim.playbackRate !== 1) coverAnim.playbackRate = 1;
+                const curCoverPhase = (typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime))
+                  ? normPhase(coverAnim.currentTime)
+                  : -1;
+                const drift = Math.abs(curCoverPhase - liveDiscPhase);
+                const circularDrift = Math.min(drift, SPIN_PERIOD_MS - drift);
+                if (coverAnim.playState !== 'running' || circularDrift > 12) {
+                  try { coverAnim.currentTime = liveDiscPhase; } catch (e) {}
+                }
+                if (coverAnim.playState !== 'running') coverAnim.play();
+              } catch (e) {
+                applyCssFallback(coverEl, true, liveDiscPhase);
               }
-              if (coverAnim.playState !== 'running') coverAnim.play();
             } else {
-              if (coverAnim.playState !== 'paused') coverAnim.pause();
-              try { coverAnim.currentTime = liveDiscPhase; } catch (e) {}
+              try {
+                if (coverAnim.playState !== 'paused') coverAnim.pause();
+                try { coverAnim.currentTime = liveDiscPhase; } catch (e) {}
+              } catch (e) {}
             }
+          } else {
+            applyCssFallback(coverEl, shouldSpinCover, phaseMs);
           }
         } else {
-          applyCssFallback(coverEl, shouldSpinCover);
+          applyCssFallback(coverEl, shouldSpinCover, phaseMs);
         }
       }
     }
 
-    if (shouldSpinDisc && (!discEl || !supportsWaapi(discEl))) {
+    const usingFallbackNow = forceCssFallback || !discEl || !useWaapi || !discAnim;
+    if (shouldSpinDisc && usingFallbackNow) {
       if (!fallbackRunning) {
         fallbackRunning = true;
         fallbackStartedAtMs = getPerfNow();
@@ -955,20 +1057,21 @@ const YMSVinylRotation = (() => {
 
   function getState() {
     captureLivePhase();
-    const livePhase = (discAnim && typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime))
+    const livePhase = (!forceCssFallback && discAnim && typeof discAnim.currentTime === 'number' && isFinite(discAnim.currentTime))
       ? normPhase(discAnim.currentTime)
       : phaseMs;
-    const coverPhase = (coverAnim && typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime))
+    const coverPhase = (!forceCssFallback && coverAnim && typeof coverAnim.currentTime === 'number' && isFinite(coverAnim.currentTime))
       ? normPhase(coverAnim.currentTime)
-      : 0;
+      : (fallbackRunning ? livePhase : 0);
     return {
       periodMs: SPIN_PERIOD_MS,
       phaseMs: livePhase,
       angleDeg: (livePhase / SPIN_PERIOD_MS) * 360,
-      discPlayState: discAnim ? discAnim.playState : (fallbackRunning ? 'running' : 'paused'),
+      discPlayState: (!forceCssFallback && discAnim) ? discAnim.playState : (fallbackRunning ? 'running' : 'paused'),
       coverEnabled: window.isVinylCoverRotateEnabled !== false,
-      coverPlayState: coverAnim ? coverAnim.playState : 'cancelled',
-      coverAngleDeg: coverAnim ? ((coverPhase / SPIN_PERIOD_MS) * 360) : 0
+      coverPlayState: (!forceCssFallback && coverAnim) ? coverAnim.playState : (fallbackRunning && window.isVinylCoverRotateEnabled !== false ? 'running' : 'paused'),
+      coverAngleDeg: (!forceCssFallback && coverAnim) ? ((coverPhase / SPIN_PERIOD_MS) * 360) : (fallbackRunning ? ((livePhase / SPIN_PERIOD_MS) * 360) : 0),
+      mode: forceCssFallback ? 'css-fallback' : 'waapi'
     };
   }
 

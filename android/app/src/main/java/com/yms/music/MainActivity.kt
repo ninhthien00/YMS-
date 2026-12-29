@@ -644,7 +644,7 @@ class MainActivity : BridgeActivity() {
                 YMSMediaService.isRunning
             val keepNativeLocalAlive = (cur.source == "local" &&
                 NativeLocalAudioEngine.hasLoadedQueue() &&
-                NativeLocalAudioEngine.isPlaying()) || pausedLocalReclaimed
+                NativeLocalAudioEngine.isPlaybackActiveOrBuffering()) || pausedLocalReclaimed
 
             PlaybackStateStore.updateActivityLifecycle(
                 PlaybackStateStore.ActivityLifecyclePhase.DESTROYED,

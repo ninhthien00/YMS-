@@ -419,14 +419,17 @@ class YMSNativePlugin : Plugin() {
             NativeLocalAudioEngine.removeEventListener(it)
         }
         nativeEngineEventListener = null
-        if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase == PlaybackStateStore.WebViewLifecyclePhase.DESTROYED) {
-            PlaybackStateStore.setCommandDispatcher(null)
-        }
-        unifiedCommandDispatcher = null
-        OverlayManager.setActionListener(null)
-        PipManager.setListener(null)
-        if (activePluginRef?.get() === this) {
+        val isActiveOwner = activePluginRef?.get() === this
+        if (isActiveOwner) {
+            if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase == PlaybackStateStore.WebViewLifecyclePhase.DESTROYED) {
+                PlaybackStateStore.setCommandDispatcher(null)
+            }
+            unifiedCommandDispatcher = null
+            OverlayManager.setActionListener(null)
+            PipManager.setListener(null)
             activePluginRef = null
+        } else {
+            unifiedCommandDispatcher = null
         }
         try {
             scanExecutor.shutdownNow()
@@ -1058,16 +1061,27 @@ class YMSNativePlugin : Plugin() {
     fun updateMediaState(call: PluginCall) {
         val ctx = context.applicationContext
         val state = PlaybackStateStore.updateFromJSObject(ctx, call.data, "update_media_state")
-        val op = if (YMSMediaService.isRunning || state.isPlaying) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                YMSMediaService.startOrUpdate(ctx, state, YMSMediaService.ACTION_UPDATE_MEDIA).also {
-                    if (it.success) MediaControllerManager.connect(ctx)
+        val op = when {
+            YMSMediaService.isRunning -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    // Already running: YMSMediaService.startOrUpdate updates in-process without spawning an Intent.
+                    YMSMediaService.startOrUpdate(ctx, state, YMSMediaService.ACTION_UPDATE_MEDIA)
+                } else {
+                    YMSMediaService.MediaServiceOpResult(false, CODE_UNSUPPORTED_ANDROID, "Requires Android 8.0+", false)
                 }
-            } else {
-                YMSMediaService.MediaServiceOpResult(false, CODE_UNSUPPORTED_ANDROID, "Requires Android 8.0+", false)
             }
-        } else {
-            YMSMediaService.MediaServiceOpResult(true, "STATE_SYNCED", "Unified playback state synchronized.", false)
+            state.isPlaying -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    YMSMediaService.startOrUpdate(ctx, state, YMSMediaService.ACTION_START_SERVICE).also {
+                        if (it.success) MediaControllerManager.connect(ctx)
+                    }
+                } else {
+                    YMSMediaService.MediaServiceOpResult(false, CODE_UNSUPPORTED_ANDROID, "Requires Android 8.0+", false)
+                }
+            }
+            else -> {
+                YMSMediaService.MediaServiceOpResult(true, "STATE_SYNCED", "Unified playback state synchronized.", false)
+            }
         }
         call.resolve(JSObject().apply {
             put("available", true)

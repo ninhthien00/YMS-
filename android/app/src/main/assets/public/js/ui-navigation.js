@@ -309,34 +309,55 @@ function checkTitleMarquee(titleText) {
     : (titleEl ? (titleEl.textContent || '') : '');
 
   if (titleEl && container) {
-    if (titleEl.textContent !== resolvedTitle) titleEl.textContent = resolvedTitle;
-    resetMainTitleMarquee(container, trackEl, cloneEl);
-
     const reducedMotion = !!(document.body && document.body.classList.contains('yms-reduced-motion'));
     const isHidden = !!(typeof document !== 'undefined' && document.hidden);
     const inPiP = !!(document.body && document.body.classList.contains('yms-in-pip'));
     const containerW = container.clientWidth || container.offsetWidth || 0;
-    const titleW = Math.max(titleEl.scrollWidth || 0, titleEl.offsetWidth || 0);
+    const prev = container._ymsMarqueeState;
+    const alreadySynced = prev &&
+      prev.title === resolvedTitle &&
+      prev.width === containerW &&
+      prev.reducedMotion === reducedMotion &&
+      prev.inPiP === inPiP &&
+      titleEl.textContent === resolvedTitle &&
+      (!prev.overflow || (trackEl && trackEl.classList.contains('scroll-marquee')));
 
-    if (!reducedMotion && !isHidden && !inPiP && containerW > 0 && titleW > containerW + 2) {
-      const gapPx = 44;
-      const shiftPx = Math.ceil(titleW + gapPx);
-      const durSec = Math.max(8.0, Math.min(28.0, (shiftPx / 28) / 0.72));
-      if (trackEl) {
+    if (!alreadySynced) {
+      if (titleEl.textContent !== resolvedTitle) titleEl.textContent = resolvedTitle;
+      resetMainTitleMarquee(container, trackEl, cloneEl);
+
+      const titleW = Math.max(titleEl.scrollWidth || 0, titleEl.offsetWidth || 0);
+      const isOverflow = !reducedMotion && !isHidden && !inPiP && containerW > 0 && titleW > containerW + 2;
+      if (isOverflow && trackEl) {
+        const gapPx = 44;
+        const shiftPx = Math.ceil(titleW + gapPx);
+        const durSec = Math.max(8.0, Math.min(28.0, (shiftPx / 28) / 0.72));
         if (cloneEl) cloneEl.textContent = resolvedTitle;
         trackEl.style.setProperty('--title-marquee-shift', `${shiftPx}px`);
         trackEl.style.setProperty('--title-marquee-dur', `${durSec.toFixed(2)}s`);
         trackEl.classList.add('scroll-marquee');
         container.classList.add('is-overflowing');
       }
+      container._ymsMarqueeState = {
+        title: resolvedTitle,
+        width: containerW,
+        reducedMotion,
+        inPiP,
+        overflow: isOverflow
+      };
     }
   }
   if (miniTitleEl && miniWrapper) {
-    miniTitleEl.innerText = resolvedTitle;
-    miniTitleEl.classList.remove('scroll-marquee');
-    if (miniTitleEl.offsetWidth > miniWrapper.offsetWidth) {
-      miniTitleEl.innerText = `${resolvedTitle}   •   ${resolvedTitle}   •   `;
-      miniTitleEl.classList.add('scroll-marquee');
+    const wrapW = miniWrapper.offsetWidth || 0;
+    if (miniTitleEl._ymsRawTitle !== resolvedTitle || miniTitleEl._ymsWrapWidth !== wrapW) {
+      miniTitleEl.innerText = resolvedTitle;
+      miniTitleEl.classList.remove('scroll-marquee');
+      if (wrapW > 0 && miniTitleEl.offsetWidth > wrapW) {
+        miniTitleEl.innerText = `${resolvedTitle}   •   ${resolvedTitle}   •   `;
+        miniTitleEl.classList.add('scroll-marquee');
+      }
+      miniTitleEl._ymsRawTitle = resolvedTitle;
+      miniTitleEl._ymsWrapWidth = wrapW;
     }
   }
 }
@@ -500,17 +521,26 @@ function calibrateOrbColor(r, g, b, roleIdx = 0) {
   return hslToRgb(h, s, l);
 }
 
+function _setRootVarCached(rootEl, name, val) {
+  if (typeof setRootCssVarIfChanged === 'function') {
+    setRootCssVarIfChanged(rootEl, name, val);
+  } else if (rootEl && rootEl.style) {
+    rootEl.style.setProperty(name, String(val));
+  }
+}
+
 function updateDynamicBgStage(orbs, immediate = false) {
   if (typeof document === 'undefined') return;
   const safeOrbs = Array.isArray(orbs) && orbs.length >= 4
     ? orbs.slice(0, 4)
     : DEFAULT_MUTED_PALETTE.orbs;
   const signature = safeOrbs.map(c => c.join(',')).join('|');
+  if (signature === _lastDynStageSignature) return;
 
   const docRoot = document.documentElement;
   if (docRoot && docRoot.style) {
     for (let i = 0; i < 4; i++) {
-      docRoot.style.setProperty(`--dyn-bg-c${i + 1}`, safeOrbs[i].join(', '));
+      _setRootVarCached(docRoot, `--dyn-bg-c${i + 1}`, safeOrbs[i].join(', '));
     }
   }
 
@@ -520,7 +550,6 @@ function updateDynamicBgStage(orbs, immediate = false) {
   const layerB = stage.querySelector('.dyn-bg-layer-b');
   if (!layerA || !layerB) return;
 
-  if (signature === _lastDynStageSignature) return;
   _lastDynStageSignature = signature;
 
   const applyColorsToLayer = (layer) => {
@@ -597,8 +626,8 @@ function applyCachedDynamicPalette(pal) {
 
   const root = document.documentElement;
   if (root && root.style) {
-    root.style.setProperty('--cover-primary-rgb', `${r}, ${g}, ${b}`);
-    root.style.setProperty('--cover-secondary-rgb', `${secR}, ${secG}, ${secB}`);
+    _setRootVarCached(root, '--cover-primary-rgb', `${r}, ${g}, ${b}`);
+    _setRootVarCached(root, '--cover-secondary-rgb', `${secR}, ${secG}, ${secB}`);
 
     const maxC = Math.max(r, g, b);
     const minC = Math.min(r, g, b);
@@ -606,14 +635,14 @@ function applyCachedDynamicPalette(pal) {
     const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
     const lumWeight = 1 - Math.abs(lum - 0.52) * 0.45;
     const glowIntensity = Math.max(0.78, Math.min(1.14, 0.80 + sat * 0.26 + lumWeight * 0.08));
-    root.style.setProperty('--vinyl-glow-intensity', glowIntensity.toFixed(3));
+    _setRootVarCached(root, '--vinyl-glow-intensity', glowIntensity.toFixed(3));
   }
 
   if (isDynamicArtEnabled && isStandardDark) {
-    root.style.setProperty('--primary', `rgb(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]})`);
-    root.style.setProperty('--primary-rgb', `${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}`);
-    root.style.setProperty('--on-primary', calibrated.onPrimary);
-    root.style.setProperty('--primary-container', `rgba(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}, 0.24)`);
+    _setRootVarCached(root, '--primary', `rgb(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]})`);
+    _setRootVarCached(root, '--primary-rgb', `${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}`);
+    _setRootVarCached(root, '--on-primary', calibrated.onPrimary);
+    _setRootVarCached(root, '--primary-container', `rgba(${uiRgb[0]}, ${uiRgb[1]}, ${uiRgb[2]}, 0.24)`);
   }
 
   const orbColors = Array.isArray(pal.orbs) && pal.orbs.length >= 4
@@ -675,7 +704,6 @@ function setTab(name, el, opts = {}) {
     navItems[i].classList.remove('active');
   }
   if (targetTab) {
-    if (slideDirClass) targetTab.classList.add(slideDirClass);
     targetTab.classList.add('active');
   }
   if (el) el.classList.add('active');
@@ -736,9 +764,17 @@ function setTab(name, el, opts = {}) {
       checkTitleMarquee();
     }
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
-  } else if (name === 'folders' && window._libNeedsPlayingHighlightSync && typeof updateLibraryNowPlayingState === 'function') {
-    window._libNeedsPlayingHighlightSync = false;
-    updateLibraryNowPlayingState();
+  } else if (name === 'folders') {
+    const songListEl = document.getElementById('song-list');
+    const needsRender = !!window._libViewDirty || (songListEl && songListEl.children.length === 0 && (typeof allSongs !== 'undefined' && allSongs.length > 0));
+    if (needsRender && typeof renderLibraryView === 'function') {
+      window._libViewDirty = false;
+      window._libNeedsPlayingHighlightSync = false;
+      renderLibraryView();
+    } else if (window._libNeedsPlayingHighlightSync && typeof updateLibraryNowPlayingState === 'function') {
+      window._libNeedsPlayingHighlightSync = false;
+      updateLibraryNowPlayingState();
+    }
   } else if (name === 'settings' && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
     YMSSettings.refreshAll();
   } else if (name === 'youtube' && typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.onTabActivated === 'function') {
@@ -758,10 +794,14 @@ function updateMiniPlayerVisibility() {
   if (!miniEl) return;
   const activeEl = getUiTabContents().find(t => t.classList.contains('active'));
   const activeId = activeEl ? activeEl.id : 'tab-player';
-  const hasActiveTrack = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.hasActiveTrack()) || (typeof curIndex === 'number' && curIndex !== -1);
+  const hasActiveTrack = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.hasActiveTrack()) ||
+    (typeof curIndex === 'number' && curIndex !== -1) ||
+    !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.trackKey);
   const showMini = (hasActiveTrack && activeId !== 'tab-player');
-  miniEl.classList.toggle('visible', showMini);
-  document.body.classList.toggle('has-mini-player', showMini);
+  if (miniEl.classList.contains('visible') !== showMini) miniEl.classList.toggle('visible', showMini);
+  if (document.body && document.body.classList.contains('has-mini-player') !== showMini) {
+    document.body.classList.toggle('has-mini-player', showMini);
+  }
 }
 
 let _dynamicThemeCanvas = null;
@@ -1334,8 +1374,13 @@ let lastMediaSessionTrackKey = '';
 let lastMediaSessionPosUpdate = 0;
 
 function isAppPlayingNow() {
+  const activeSrc = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getActiveSource === 'function')
+    ? UnifiedPlaybackController.getActiveSource()
+    : 'local';
   const ytPlaying = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.isYouTubePlaying());
-  return (typeof audio !== 'undefined' && audio ? !audio.paused : false) || ytPlaying;
+  const nativeLocalPlaying = activeSrc !== 'youtube' &&
+    !!(window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.isPlaying);
+  return nativeLocalPlaying || (typeof audio !== 'undefined' && audio ? !audio.paused : false) || ytPlaying;
 }
 
 function getCurrentUnifiedTrackSnapshot() {
@@ -1365,8 +1410,12 @@ function getCurrentUnifiedTrackSnapshot() {
     const nativeArt = (typeof getCachedNativeArtworkForSong === 'function') ? getCachedNativeArtworkForSong(s) : '';
     const nonSvgDomArt = (!String(domArt).startsWith('blob:') && !String(domArt).startsWith('data:image/svg')) ? domArt : '';
     const fallbackNativeArt = nativeArt || nonSvgDomArt || (s.uri && String(s.uri).startsWith('content://') ? String(s.uri) : '');
-    const dur = (typeof audio !== 'undefined' && audio && isFinite(audio.duration)) ? audio.duration : (s.duration || 0);
-    const pos = (typeof audio !== 'undefined' && audio && isFinite(audio.currentTime)) ? audio.currentTime : 0;
+    const dur = (typeof getActivePlaybackDuration === 'function')
+      ? Number(getActivePlaybackDuration() || 0)
+      : ((typeof audio !== 'undefined' && audio && isFinite(audio.duration)) ? audio.duration : (s.duration || 0));
+    const pos = (typeof getActivePlaybackCurrentTime === 'function')
+      ? Number(getActivePlaybackCurrentTime() || 0)
+      : ((typeof audio !== 'undefined' && audio && isFinite(audio.currentTime)) ? audio.currentTime : 0);
     return {
       key: s.key || s.fileName,
       source: 'local',
@@ -1496,9 +1545,14 @@ function syncWebViewMediaSession(isPlaying, forceMetadata = false) {
 
   if ('setPositionState' in navigator.mediaSession && snap.duration > 0) {
     try {
+      const rate = (snap.source === 'youtube' && typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getPlaybackRate === 'function')
+        ? Number(YouTubeEngine.getPlaybackRate() || 1.0)
+        : ((typeof audio !== 'undefined' && audio && Number.isFinite(audio.playbackRate) && audio.playbackRate > 0)
+          ? Number(audio.playbackRate)
+          : 1.0);
       navigator.mediaSession.setPositionState({
         duration: snap.duration,
-        playbackRate: 1.0,
+        playbackRate: Math.min(3.0, Math.max(0.25, rate)),
         position: Math.max(0, Math.min(snap.duration, snap.position))
       });
     } catch (e) {}
@@ -1554,6 +1608,7 @@ function registerMediaSessionHandlers() {
 
 let playbackUIHooksInstalled = false;
 let _mediaSessionTimer = null;
+let _lastSyncedSessionDuration = -1;
 function registerPlaybackUIHooks() {
   if (playbackUIHooksInstalled) return;
   playbackUIHooksInstalled = true;
@@ -1561,9 +1616,12 @@ function registerPlaybackUIHooks() {
   if (typeof window.syncPlaybackUI === 'function' && !window.syncPlaybackUI.__ymsWebViewHooked) {
     const _origSyncPlaybackUI = window.syncPlaybackUI;
     window.syncPlaybackUI = function(isPlaying) {
-      _origSyncPlaybackUI(isPlaying);
-      syncWebViewMediaSession(isPlaying, true);
+      const changed = _origSyncPlaybackUI(isPlaying);
       updateWakeLockForPlayback(isPlaying);
+      if (changed !== false && !window._ymsApplyingNativeSnapshot) {
+        syncWebViewMediaSession(isPlaying, true);
+      }
+      return changed;
     };
     window.syncPlaybackUI.__ymsWebViewHooked = true;
   }
@@ -1574,8 +1632,24 @@ function registerPlaybackUIHooks() {
     const inNativeAndroid = isCapacitorAndroidMediaActive();
     const inPip = document.body.classList.contains('yms-in-pip');
     if (document.hidden && !inNativeAndroid && !inPip) return;
+    const snap = getCurrentUnifiedTrackSnapshot();
+    const usingNativeExo = inNativeAndroid &&
+      snap &&
+      snap.source === 'local' &&
+      typeof window !== 'undefined' &&
+      window.NativeAudioBridgeState &&
+      window.NativeAudioBridgeState.usingNative;
+    // Native Media3 MediaSessionManager already drives Notification, Lockscreen & Seekbar for local ExoPlayer.
+    if (usingNativeExo) return;
+    const durChanged = !!(snap && snap.duration > 0 && Math.abs(snap.duration - _lastSyncedSessionDuration) > 0.5);
+    if (durChanged) {
+      _lastSyncedSessionDuration = snap.duration;
+      lastMediaSessionPosUpdate = Date.now();
+      syncWebViewMediaSession(true, true);
+      return;
+    }
     const now = Date.now();
-    const minIntervalMs = (inNativeAndroid && !document.hidden && !inPip) ? 8000 : 950;
+    const minIntervalMs = (inNativeAndroid && !document.hidden && !inPip) ? 2500 : 950;
     if (now - lastMediaSessionPosUpdate >= minIntervalMs) {
       lastMediaSessionPosUpdate = now;
       syncWebViewMediaSession(true, false);
@@ -1623,7 +1697,14 @@ function setWebViewWakeLockEnabled(enabled) {
 
 window.onHeadsetDisconnected = window.onAudioBecomingNoisy = function() {
   if (!wvHeadsetPauseEnabled) return;
-  if (isAppPlayingNow()) {
+  const nativeWasPlaying = !!(window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative && window.NativeAudioBridgeState.isPlaying);
+  if (isAppPlayingNow() || nativeWasPlaying) {
+    if (nativeWasPlaying && window.NativeAudioBridgeState) {
+      window.NativeAudioBridgeState.isPlaying = false;
+      if (window.YMSNativeBridge && typeof window.YMSNativeBridge.sendMediaCommand === 'function') {
+        window.YMSNativeBridge.sendMediaCommand('pause').catch(() => {});
+      }
+    }
     if (typeof audio !== 'undefined' && audio && !audio.paused) audio.pause();
     if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
     if (typeof syncPlaybackUI === 'function') syncPlaybackUI(false);
@@ -1694,18 +1775,24 @@ function initWebViewAudioDevicesAndUnlock() {
     window.handleAndroidBack(true);
   });
 
-  document.addEventListener('visibilitychange', () => {
-    const isHidden = !!document.hidden;
-    if (document.body) document.body.classList.toggle('app-hidden', isHidden);
-    if (isHidden) {
-      if (typeof savePlaybackStateNow === 'function') savePlaybackStateNow();
-    } else {
-      if (document.body && document.body.classList.contains('on-player-tab')) {
-        checkTitleMarquee();
+  if (!window.YMSResumeCoordinator) {
+    document.addEventListener('visibilitychange', () => {
+      const isHidden = !!document.hidden;
+      if (document.body) document.body.classList.toggle('app-hidden', isHidden);
+      if (isHidden) {
+        if (typeof savePlaybackStateNow === 'function') savePlaybackStateNow();
+      } else {
+        if (document.body && document.body.classList.contains('on-player-tab')) {
+          checkTitleMarquee();
+        }
+        if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee();
       }
-      if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee();
+    });
+    if (typeof savePlaybackStateNow === 'function') {
+      window.addEventListener('pagehide', savePlaybackStateNow);
+      window.addEventListener('beforeunload', savePlaybackStateNow);
     }
-  });
+  }
 
   if (!window.__ymsTitleMarqueeResizeBound) {
     window.__ymsTitleMarqueeResizeBound = true;
@@ -1714,15 +1801,19 @@ function initWebViewAudioDevicesAndUnlock() {
         checkTitleMarquee();
       }
     }, { passive: true });
-  }
-
-  if (typeof savePlaybackStateNow === 'function') {
-    window.addEventListener('pagehide', savePlaybackStateNow);
-    window.addEventListener('beforeunload', savePlaybackStateNow);
+    if (window.YMSDiag) window.YMSDiag.registerListener('ui:resize');
   }
 }
 
 window.onNativeMediaCommand = function(cmd) {
+  if (cmd && typeof cmd === 'object') {
+    const act = String(cmd.action || cmd.command || '').trim().toLowerCase();
+    if ((act === 'seek' || act === 'seekto') && Number.isFinite(Number(cmd.position))) {
+      if (typeof seekActivePlayback === 'function') seekActivePlayback(Number(cmd.position));
+      return;
+    }
+    cmd = act;
+  }
   const c = String(cmd || '').trim().toLowerCase();
   if (!c) return;
   if (c === 'play') { if (!isAppPlayingNow() && typeof togglePlay === 'function') togglePlay(); }
@@ -1730,8 +1821,16 @@ window.onNativeMediaCommand = function(cmd) {
   else if (c === 'toggle' || c === 'playpause') { if (typeof togglePlay === 'function') togglePlay(); }
   else if (c === 'next') { if (typeof playNext === 'function') playNext(); }
   else if (c === 'prev' || c === 'previous') { if (typeof playPrev === 'function') playPrev(); }
+  else if (c === 'shuffle') { if (typeof toggleShuffle === 'function') toggleShuffle(); }
+  else if (c === 'repeat') { if (typeof toggleRepeat === 'function') toggleRepeat(); }
   else if (c === 'fav' || c === 'favorite') { if (typeof toggleFavorite === 'function') toggleFavorite(); }
   else if (c === 'stop') {
+    if (window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative) {
+      window.NativeAudioBridgeState.isPlaying = false;
+      if (window.YMSNativeBridge && typeof window.YMSNativeBridge.sendMediaCommand === 'function') {
+        window.YMSNativeBridge.sendMediaCommand('stop').catch(() => {});
+      }
+    }
     if (typeof audio !== 'undefined' && audio && !audio.paused) audio.pause();
     if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
     if (typeof syncPlaybackUI === 'function') syncPlaybackUI(false);
@@ -1742,6 +1841,10 @@ window.onNativeMediaCommand = function(cmd) {
 };
 
 window.onWebViewPause = function() {
+  if (window.YMSResumeCoordinator && typeof window.YMSResumeCoordinator.handlePause === 'function') {
+    window.YMSResumeCoordinator.handlePause('webview_pause');
+    return;
+  }
   if (document.body) document.body.classList.add('app-hidden');
   if (typeof stopVisualizerLoop === 'function') stopVisualizerLoop(true);
   if (typeof stopPlaybackSyncLoop === 'function') stopPlaybackSyncLoop();
@@ -1749,9 +1852,16 @@ window.onWebViewPause = function() {
 };
 
 window.onWebViewResume = function() {
+  if (window.YMSResumeCoordinator && typeof window.YMSResumeCoordinator.handleResume === 'function') {
+    window.YMSResumeCoordinator.handleResume('webview_resume');
+    return;
+  }
   if (document.body) document.body.classList.remove('app-hidden');
   updateNetworkBadge();
   if (typeof updateYouTubeOfflineBanner === 'function') updateYouTubeOfflineBanner();
+  if (typeof window.reconcileWithNativePlaybackState === 'function') {
+    window.reconcileWithNativePlaybackState('webview_resume');
+  }
   if (typeof shouldRunVisualizer === 'function' && shouldRunVisualizer() && typeof startVisualizerLoop === 'function') {
     startVisualizerLoop();
   }
@@ -1776,8 +1886,18 @@ window.onWebViewLowMemory = function() {
       }
     }
   }
+  if (document.hidden && typeof isAppPlayingNow === 'function' && !isAppPlayingNow() &&
+      typeof activeHqCoverBlobUrl !== 'undefined' && activeHqCoverBlobUrl && String(activeHqCoverBlobUrl).startsWith('blob:')) {
+    try { URL.revokeObjectURL(activeHqCoverBlobUrl); } catch (e) {}
+    activeHqCoverBlobUrl = null;
+    window.activeHqCoverBlobUrl = null;
+  }
   if (typeof coverThumbCache !== 'undefined' && coverThumbCache) coverThumbCache.clear();
   if (typeof pendingCoverQueue !== 'undefined' && pendingCoverQueue) pendingCoverQueue.clear();
+  _allSongsLookupCache = new Map();
+  _allSongsLookupLen = -1;
+  _allSongsLookupFirstKey = '';
+  _allSongsLookupLastKey = '';
   if (Array.isArray(allSongs)) {
     for (let i = 0; i < allSongs.length; i++) {
       const s = allSongs[i];
@@ -2381,6 +2501,37 @@ const YMS_DELEGATED_ACTIONS = {
   importYmsBackupJson: (el) => { if (typeof importYmsBackupJson === 'function' && el.files) importYmsBackupJson(el.files[0]); },
   clearAllData: () => { if (typeof clearAllData === 'function') clearAllData(); },
   openWebViewBridgeSpecModal: () => { if (typeof openWebViewBridgeSpecModal === 'function') openWebViewBridgeSpecModal(); },
+  setDiagnosticLoggerEnabled: (el) => {
+    const next = !!(el && el.checked);
+    if (window.YMSDiag && typeof window.YMSDiag.setEnabled === 'function') {
+      window.YMSDiag.setEnabled(next);
+    }
+    if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
+      YMSSettings.refreshAll();
+    }
+    if (typeof showToast === 'function') {
+      showToast(next ? 'Đã bật nhật ký chẩn đoán đồng bộ' : 'Đã tắt nhật ký chẩn đoán');
+    }
+  },
+  copyDiagnosticLogs: async () => {
+    if (!window.YMSDiag || typeof window.YMSDiag.exportCombinedReport !== 'function') return;
+    try {
+      const report = await window.YMSDiag.exportCombinedReport();
+      const text = JSON.stringify(report, null, 2);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        if (typeof showToast === 'function') showToast('Đã sao chép nhật ký chẩn đoán');
+      } else {
+        if (typeof showToast === 'function') showToast('Không thể truy cập clipboard — xem window.YMSDiag.getReport()');
+      }
+    } catch (_e) {
+      if (typeof showToast === 'function') showToast('Không thể sao chép nhật ký');
+    }
+  },
+  clearDiagnosticLogs: () => {
+    if (window.YMSDiag && typeof window.YMSDiag.clear === 'function') window.YMSDiag.clear();
+    if (typeof showToast === 'function') showToast('Đã xóa nhật ký chẩn đoán');
+  },
 
   // YouTube Music
   openYouTubeAccountSheet: () => { if (typeof openYouTubeAccountSheet === 'function') openYouTubeAccountSheet(); },

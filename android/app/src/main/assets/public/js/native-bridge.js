@@ -515,8 +515,12 @@
     syncUnifiedPlaybackState: function (payload, options) {
       return invokeNative('syncUnifiedPlaybackState', normalizePayload(payload), options);
     },
-    getUnifiedPlaybackState: function (options) {
-      return invokeNative('getUnifiedPlaybackState', {}, options);
+    getUnifiedPlaybackState: function (payloadOrOptions, maybeOptions) {
+      var raw = normalizePayload(payloadOrOptions);
+      if (!maybeOptions && (Object.prototype.hasOwnProperty.call(raw, 'timeoutMs') || Object.prototype.hasOwnProperty.call(raw, 'strict'))) {
+        return invokeNative('getUnifiedPlaybackState', {}, raw);
+      }
+      return invokeNative('getUnifiedPlaybackState', raw, maybeOptions);
     },
     startMediaService: function (payload, options) {
       return invokeNative('startMediaService', normalizePayload(payload), Object.assign({ minSdk: ANDROID_API_REQUIREMENTS.mediaService }, options || {}));
@@ -539,6 +543,62 @@
     },
     getNativeStatus: function (options) {
       return invokeNative('getNativeStatus', {}, options);
+    },
+
+    /* Native Local Audio Engine (Media3 ExoPlayer) */
+    nativeLoadQueueAndPlay: function (payload, options) {
+      return invokeNative('nativeLoadQueueAndPlay', normalizePayload(payload), Object.assign({ timeoutMs: 12000 }, options || {}));
+    },
+    nativePlayIndex: function (payload, options) {
+      return invokeNative('nativePlayIndex', normalizePayload(payload), options);
+    },
+    nativeUpdateQueue: function (payload, options) {
+      return invokeNative('nativeUpdateQueue', normalizePayload(payload), Object.assign({ timeoutMs: 12000 }, options || {}));
+    },
+    nativeSetPlaybackModes: function (payload, options) {
+      return invokeNative('nativeSetPlaybackModes', normalizePayload(payload), options);
+    },
+    nativeSyncEqualizer: function (payload, options) {
+      return invokeNative('nativeSyncEqualizer', normalizePayload(payload), options);
+    },
+    nativeSetSleepTimer: function (payload, options) {
+      var raw = (typeof payload === 'string') ? { mode: payload } : normalizePayload(payload);
+      return invokeNative('nativeSetSleepTimer', raw, options);
+    },
+    nativeSwitchToExternalSource: function (payload, options) {
+      var raw = (typeof payload === 'string') ? { source: payload } : normalizePayload(payload);
+      return invokeNative('nativeSwitchToExternalSource', raw, options);
+    },
+    nativeGetPlaybackSnapshot: function (payloadOrOptions, maybeOptions) {
+      var raw = normalizePayload(payloadOrOptions);
+      if (!maybeOptions && (Object.prototype.hasOwnProperty.call(raw, 'timeoutMs') || Object.prototype.hasOwnProperty.call(raw, 'strict'))) {
+        return invokeNative('nativeGetPlaybackSnapshot', {}, raw);
+      }
+      return invokeNative('nativeGetPlaybackSnapshot', raw, maybeOptions);
+    },
+    setDiagnosticsEnabled: function (enabled, options) {
+      return invokeNative('setDiagnosticsEnabled', { enabled: !!enabled }, options);
+    },
+    getDiagnosticLogs: function (options) {
+      return invokeNative('getDiagnosticLogs', {}, options);
+    },
+    clearDiagnosticLogs: function (options) {
+      return invokeNative('clearDiagnosticLogs', {}, options);
+    },
+    nativePlay: function (options) {
+      return api.sendMediaCommand('play', options);
+    },
+    nativePause: function (options) {
+      return api.sendMediaCommand('pause', options);
+    },
+    nativeStop: function (options) {
+      return api.sendMediaCommand('stop', options);
+    },
+    onNativePlaybackStateChanged: function (cb) {
+      return api.addListener('nativePlaybackStateChanged', cb);
+    },
+    onNativePlaybackError: function (cb) {
+      return api.addListener('nativePlaybackError', cb);
     },
 
     /* MediaStore, SAF Storage, Lazy Hydration & URI Playback */
