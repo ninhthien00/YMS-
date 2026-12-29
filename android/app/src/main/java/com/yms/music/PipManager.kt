@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference
 /**
  * Coordinates Android Native Picture-in-Picture (Activity.enterPictureInPictureMode + PictureInPictureParams)
  * independently from Floating Overlay (WindowManager).
- * - Configures safe aspect ratios (16:9 YouTube, 4:3 Local card, or clamped custom ratio).
+ * - Configures safe aspect ratios (16:9 YouTube, 3:2 Local card, or clamped custom ratio).
  * - Syncs song metadata (Android 13+ title/subtitle) and RemoteAction transport buttons (Prev, Play/Pause, Next).
  * - Supports Android 12–16 (API 31–36) seamless resize, auto-enter, and API 35+ transition state callbacks.
  * - Enforces mutual exclusion with MusicOverlayService / OverlayManager without replacing Overlay.
@@ -340,7 +340,7 @@ object PipManager {
 
     /**
      * Android strictly rejects aspect ratios outside [1/2.39, 2.39/1].
-     * Defaults: 16:9 for YouTube video source, 4:3 for Local Music card.
+     * Defaults: 16:9 for YouTube video source, 3:2 for Local Music card.
      */
     fun resolveSafeAspectRatio(state: PipState): Rational {
         if (state.aspectWidth > 0 && state.aspectHeight > 0) {
@@ -357,7 +357,7 @@ object PipManager {
         return if (state.source == "youtube") {
             Rational(16, 9)
         } else {
-            Rational(4, 3)
+            Rational(3, 2)
         }
     }
 

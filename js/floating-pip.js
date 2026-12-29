@@ -99,7 +99,7 @@
           const raw = JSON.parse(safeGetStorage(SETTINGS_KEY, 'null'));
           if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
           return {
-            enabled: raw.enabled === true,
+            enabled: false,
             defaultState: raw.defaultState === 'expanded' ? 'expanded' : 'bubble',
             showLyrics: raw.showLyrics !== false,
             lyricsAnimation: raw.lyricsAnimation !== false,
@@ -558,41 +558,15 @@
           });
 
           const overlayNowGranted = report.items.overlay.state === PERM_STATE.GRANTED;
-          if (!overlayNowGranted && settings.enabled) {
-            // Keep Floating Mode unactivated whenever Overlay permission is missing
+          if (settings.enabled) {
             settings.enabled = false;
             saveSettings();
           }
-
-          if (overlayNowGranted && pendingEnableAfterOverlayGrant) {
-            pendingEnableAfterOverlayGrant = false;
-            awaitingReturnFromOverlaySettings = false;
-            pendingOverlayReturnWarning = false;
-            settings.enabled = true;
-            saveSettings();
-            closeOverlayPermissionModal(false);
-            if (!opts.suppressUiSync) syncSettingsUI({ skipPermissionCheck: true });
-            showOverlayToastOnce('Đã cấp quyền Overlay — Floating Mode đã được kích hoạt');
-            return report;
-          }
+          pendingEnableAfterOverlayGrant = false;
+          awaitingReturnFromOverlaySettings = false;
+          pendingOverlayReturnWarning = false;
 
           if (!opts.suppressUiSync) syncSettingsUI({ skipPermissionCheck: true });
-
-          const modalEl = document.getElementById('fpip-overlay-permission-modal');
-          if (modalEl && modalEl.classList.contains('active')) {
-            renderOverlayPermissionModal(report);
-          }
-
-          if (opts.fromResume && (awaitingReturnFromOverlaySettings || pendingOverlayReturnWarning)) {
-            awaitingReturnFromOverlaySettings = false;
-            pendingOverlayReturnWarning = false;
-            if (overlayNowGranted) {
-              showOverlayToastOnce('Đã cấp quyền Hiển thị trên ứng dụng khác (Settings.canDrawOverlays = true)');
-            } else if (!prevOverlayGranted && report.items.overlay.state === PERM_STATE.NOT_GRANTED) {
-              pendingEnableAfterOverlayGrant = false;
-              showOverlayToastOnce('Chưa cấp quyền Overlay — Floating Mode giữ nguyên chưa kích hoạt');
-            }
-          }
           return report;
         } catch (e) {
           return checkAllPermissions({ ...opts, skipNativeAsync: true });
@@ -1790,8 +1764,8 @@
         const lyricWin = getSyncedLyricWindow(curr, snap.key || '');
         const hasTrack = hasAnyTrackLoaded();
         const isYt = snap.source === 'youtube';
-        const aspectRatio = isYt ? { width: 16, height: 9 } : { width: 4, height: 3 };
-        const autoEnter = !!(systemPipEnabled && !settings.enabled && hasTrack);
+        const aspectRatio = isYt ? { width: 16, height: 9 } : { width: 3, height: 2 };
+        const autoEnter = !!(systemPipEnabled && hasTrack);
         const artUrl = (snap.coverUrl && !String(snap.coverUrl).startsWith('data:image/svg')) ? String(snap.coverUrl) : '';
 
         return {
@@ -1850,8 +1824,8 @@
         const artUrl = (rawArt && !String(rawArt).startsWith('data:image/svg') && !String(rawArt).startsWith('blob:')) ? String(rawArt) : '';
         const album = snap.album || 'YMS Music';
         const lyricWin = getSyncedLyricWindow(curr, snap.key || '');
-        const aspectRatio = isYt ? { width: 16, height: 9 } : { width: 4, height: 3 };
-        const autoEnter = !!(systemPipEnabled && !settings.enabled && hasTrack);
+        const aspectRatio = isYt ? { width: 16, height: 9 } : { width: 3, height: 2 };
+        const autoEnter = !!(systemPipEnabled && hasTrack);
         const posMs = Math.max(0, Math.round(curr * 1000));
         const durMs = Math.max(0, Math.round(dur * 1000));
 
@@ -2170,11 +2144,41 @@
         syncSettingsUI({ skipPermissionCheck: true });
         syncSystemPipParams(true);
         if (typeof showToast === 'function') {
-          showToast(settings.enabled
-            ? 'Đã bật Android System PiP (Floating Overlay vẫn được ưu tiên khi rời app)'
-            : 'Đã bật Android System PiP');
+          showToast('Đã bật Android System PiP');
         }
         return true;
+      }
+
+      let pipMarqueeResizeRaf = 0;
+
+      function syncSystemPipLyricsClass() {
+        if (typeof document !== 'undefined' && document.body) {
+          document.body.classList.toggle('yms-pip-hide-lyrics', !settings.showLyrics);
+        }
+      }
+
+      function syncSystemPipProgressBar() {
+        if (typeof document === 'undefined') return;
+        const fillEl = document.getElementById('yms-pip-progress-fill');
+        if (!fillEl) return;
+        const curr = (typeof getActivePlaybackCurrentTime === 'function') ? Number(getActivePlaybackCurrentTime() || 0) : 0;
+        const dur = (typeof getActivePlaybackDuration === 'function') ? Number(getActivePlaybackDuration() || 0) : 0;
+        const ratio = (dur > 0 && isFinite(curr) && isFinite(dur)) ? clamp(0, curr / dur, 1) : 0;
+        fillEl.style.setProperty('--pip-progress', ratio.toFixed(4));
+      }
+
+      function scheduleSystemPipMarqueeRefresh() {
+        if (pipMarqueeResizeRaf) return;
+        pipMarqueeResizeRaf = requestAnimationFrame(() => {
+          pipMarqueeResizeRaf = 0;
+          if (typeof document !== 'undefined' && document.body &&
+              document.body.classList.contains('yms-in-pip') &&
+              !document.body.classList.contains('source-youtube') &&
+              settings.showLyrics &&
+              typeof refreshPeekLyricMarquee === 'function') {
+            refreshPeekLyricMarquee();
+          }
+        });
       }
 
       function onNativePipModeChanged(isInPip, meta = {}) {
@@ -2183,6 +2187,7 @@
         if (typeof document !== 'undefined' && document.body) {
           document.body.classList.toggle('yms-in-pip', inPip);
         }
+        syncSystemPipLyricsClass();
 
         if (inPip) {
           if (!prePipAppSnapshot) {
@@ -2196,7 +2201,9 @@
           isActive = true;
           try {
             if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+            syncSystemPipProgressBar();
             if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
+            scheduleSystemPipMarqueeRefresh();
           } catch (e) {}
           syncSystemPipParams(true);
           startSyncLoop();
@@ -2231,6 +2238,7 @@
         } catch (e) {}
         try {
           if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+          if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee();
           if (typeof updateMiniPlayerVisibility === 'function') updateMiniPlayerVisibility();
           if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(150);
         } catch (e) {}
@@ -2273,35 +2281,7 @@
           }
         }
 
-        // 1. Custom Floating Overlay requires SYSTEM_ALERT_WINDOW (overlayGranted) and unlocked interactive screen
-        if (settings.enabled && caps.hasCapacitorOverlay && caps.overlayGranted && nativeScreenInteractive && !document.body.classList.contains('yms-in-pip')) {
-          try {
-            const capPlugin = getCapacitorNativePlugin();
-            const res = await capPlugin.startFloating(buildNativePayload(true));
-            if (res && res.success && res.active) {
-              activeBackend = 'native-overlay';
-              isActive = true;
-              pendingOverlayReturnWarning = false;
-              syncSystemPipParams(true);
-              startSyncLoop();
-              return true;
-            }
-          } catch (e) {}
-        }
-
-        if (settings.enabled && caps.hasNativeOverlay && !caps.hasCapacitorOverlay && caps.overlayGranted) {
-          try {
-            const b = getBridge();
-            b.showFloatingPip(JSON.stringify(buildNativePayload(true)));
-            activeBackend = 'native-overlay';
-            isActive = true;
-            pendingOverlayReturnWarning = false;
-            startSyncLoop();
-            return true;
-          } catch (e) {}
-        }
-
-        // 2. Native Android System PiP (separate from Overlay; handled natively on Activity lifecycle)
+        // Custom Floating Overlay is disabled; System PiP is the sole mobile PiP surface.
         if (systemPipEnabled && caps.hasCapacitorSystemPip && caps.pipSupported) {
           try {
             await syncSystemPipParams(true);
@@ -2486,6 +2466,7 @@
           } else if (activeBackend === 'native-system-pip') {
             try {
               if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(false);
+              syncSystemPipProgressBar();
             } catch (e) {}
             syncSystemPipParams(false);
           }
@@ -2637,12 +2618,11 @@
 
         renderOverlayGuideCard(report);
 
-        const items = [report.items.overlay, report.items.pip, report.items.background, report.items.battery];
+        const items = [report.items.pip, report.items.background, report.items.battery];
         const grantedCount = items.filter(i => i.state === PERM_STATE.GRANTED).length;
         const missingItems = items.filter(i => i.state === PERM_STATE.NOT_GRANTED);
 
         const shortNameMap = {
-          overlay: 'Hiển thị nổi (Overlay)',
           pip: 'Thu nhỏ (PiP)',
           background: 'Chạy nền (ColorOS)',
           battery: 'Không giới hạn pin'
@@ -2654,10 +2634,10 @@
           if (report.env.bridgePresent) {
             if (missingItems.length > 0) {
               nextEnvLimited = true;
-              nextEnvText = `! ${grantedCount}/4 sẵn sàng`;
+              nextEnvText = `! ${grantedCount}/3 sẵn sàng`;
             } else {
               nextEnvLimited = false;
-              nextEnvText = `✓ ${grantedCount}/4 sẵn sàng`;
+              nextEnvText = `✓ ${grantedCount}/3 sẵn sàng`;
             }
           } else if (report.env.hasDocPip) {
             nextEnvLimited = false;
@@ -2680,11 +2660,11 @@
           } else if (missingItems.length > 0) {
             nextWarn = true;
             nextSumText = `Thiếu ${missingItems.length} quyền: ${missingItems.map(m => shortNameMap[m.id] || m.name.split(' (')[0]).join(', ')}.`;
-          } else if (grantedCount === 4) {
+          } else if (grantedCount === 3) {
             nextOk = true;
-            nextSumText = 'Đầy đủ 4 quyền (Overlay, PiP, Chạy nền, Pin).';
+            nextSumText = 'Đầy đủ 3 quyền (PiP, Chạy nền, Pin).';
           } else {
-            nextSumText = `Sẵn sàng ${grantedCount}/4 quyền khả dụng.`;
+            nextSumText = `Sẵn sàng ${grantedCount}/3 quyền khả dụng.`;
           }
           toggleClassIfChanged(summaryEl, 'is-warn', nextWarn);
           toggleClassIfChanged(summaryEl, 'is-ok', nextOk);
@@ -2781,6 +2761,7 @@
           setSegmentedActive('seg-fpip-default-state', settings.defaultState);
           setSegmentedActive('seg-fpip-anim-style', settings.animationStyle);
         }
+        syncSystemPipLyricsClass();
         updateFloatingModeStatusUI(permissionReport);
         updateSystemPipStatusUI(permissionReport);
         if (!opts.skipPermissionCheck) {
@@ -2947,10 +2928,13 @@
         else if (key === 'restorePlaybackState') settings.restorePlaybackState = !!val;
 
         saveSettings();
+        syncSystemPipLyricsClass();
         syncSettingsUI({ skipPermissionCheck: true });
 
         if (isActive) {
-          if (activeBackend === 'native-overlay') pushNativeIncrementalUpdate(true);
+          if (activeBackend === 'native-system-pip') {
+            scheduleSystemPipMarqueeRefresh();
+          } else if (activeBackend === 'native-overlay') pushNativeIncrementalUpdate(true);
           else if (activeBackend === 'document-pip' && docPipApi) docPipApi.render(true);
         }
       }
@@ -3597,6 +3581,11 @@
             installNativeListener();
             if (hasCapacitorNativeAvailable()) refreshNativePermissionsAsync({ interactive: false, source: 'dom-ready' });
           }, { once: true });
+        }
+        if (typeof window !== 'undefined') {
+          window.addEventListener('resize', () => {
+            scheduleSystemPipMarqueeRefresh();
+          }, { passive: true });
         }
 
         // Live state propagation across all external surfaces via single unified state hub

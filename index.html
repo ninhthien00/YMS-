@@ -239,6 +239,9 @@
           </div>
         </div>
       </div>
+      <div id="yms-pip-progress" class="yms-pip-progress" aria-hidden="true">
+        <div id="yms-pip-progress-fill" class="yms-pip-progress-fill"></div>
+      </div>
     </div>
 
     <!-- TAB 2: LYRICS (CLEAN, RESPONSIVE, 120HZ SINGLE-COORDINATE SYNC) -->
@@ -902,98 +905,27 @@
               </div>
             </div>
 
-            <div class="settings-section-label" data-i18n="grp_floating_pip">Cửa sổ nổi &amp; PiP</div>
+            <div class="settings-section-label" data-i18n="grp_floating_pip">System PiP</div>
             <div class="settings-section-surface">
-              <div class="set-row inline" id="set-row-fpip-enabled">
-                <div class="set-row-text">
-                  <div class="set-row-title-row">
-                    <div class="setting-label" data-i18n="fpip_enable">Chế độ cửa sổ nổi</div>
-                    <span id="fpip-enable-status-pill" class="fpip-state-badge state-not-granted">Chưa kích hoạt</span>
-                  </div>
-                  <div class="set-row-sub" data-i18n="fpip_enable_sub">Bong bóng nổi kèm lời bài hát khi thoát khỏi ứng dụng</div>
-                </div>
-                <label class="switch"><input type="checkbox" id="toggle-fpip-enabled" data-change-action="fpipUpdateSetting" data-param="enabled"><span class="slider"></span></label>
-              </div>
-
-              <div id="fpip-sub-group" class="fpip-sub-group set-progressive-hidden" hidden>
-                <div class="set-row inline" id="set-row-fpip-lyrics">
-                  <div class="set-row-text">
-                    <div class="setting-label" data-i18n="fpip_show_lyrics">Hiển thị lời bài hát</div>
-                    <div class="set-row-sub" data-i18n="fpip_show_lyrics_sub">Hiện lời đồng bộ khi mở rộng bong bóng nổi</div>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="toggle-fpip-lyrics" checked="" data-change-action="fpipUpdateSetting" data-param="showLyrics"><span class="slider"></span></label>
-                </div>
-
-                <div class="set-row inline" id="set-row-fpip-lyric-anim">
-                  <div class="set-row-text">
-                    <div class="setting-label" data-i18n="fpip_lyrics_anim">Hiệu ứng lời nổi</div>
-                    <div class="set-row-sub" data-i18n="fpip_lyrics_anim_sub">Chuyển dòng mượt mà trên cửa sổ nổi</div>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="toggle-fpip-lyric-anim" checked="" data-change-action="fpipUpdateSetting" data-param="lyricsAnimation"><span class="slider"></span></label>
-                </div>
-
-                <div class="set-row" id="set-row-fpip-anim-style">
-                  <div>
-                    <span class="setting-label" data-i18n="fpip_anim_style">Kiểu hiệu ứng chữ</span>
-                    <div class="set-row-sub" data-i18n="fpip_anim_style_sub">Chọn kiểu chuyển tiếp khi đổi sang câu lời tiếp theo</div>
-                  </div>
-                  <div class="segmented-group" id="seg-fpip-anim-style">
-                    <button type="button" class="seg-btn active" data-val="fade" data-action="fpipUpdateSettingVal" data-param="animationStyle:fade">Mờ dần</button>
-                    <button type="button" class="seg-btn" data-val="slide" data-action="fpipUpdateSettingVal" data-param="animationStyle:slide">Trượt dòng</button>
-                    <button type="button" class="seg-btn" data-val="highlight" data-action="fpipUpdateSettingVal" data-param="animationStyle:highlight">Tô sáng</button>
-                  </div>
-                </div>
-
-                <div class="set-row" id="set-row-fpip-default-state">
-                  <div>
-                    <span class="setting-label" data-i18n="fpip_default_state">Trạng thái mặc định</span>
-                    <div class="set-row-sub" data-i18n="fpip_default_state_sub">Kích thước hiển thị ban đầu khi bật cửa sổ nổi</div>
-                  </div>
-                  <div class="segmented-group" id="seg-fpip-default-state">
-                    <button type="button" class="seg-btn active" data-val="bubble" data-action="fpipUpdateSettingVal" data-param="defaultState:bubble">Bong bóng</button>
-                    <button type="button" class="seg-btn" data-val="expanded" data-action="fpipUpdateSettingVal" data-param="defaultState:expanded">Mở rộng</button>
-                  </div>
-                </div>
-
-                <div class="set-row inline" id="set-row-fpip-autosnap">
-                  <div class="set-row-text">
-                    <div class="setting-label" data-i18n="fpip_auto_snap">Tự bám cạnh màn hình</div>
-                    <div class="set-row-sub" data-i18n="fpip_auto_snap_sub">Tự hít vào mép màn hình khi thả bong bóng</div>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="toggle-fpip-autosnap" checked="" data-change-action="fpipUpdateSetting" data-param="autoSnap"><span class="slider"></span></label>
-                </div>
-
-                <div class="set-row inline" id="set-row-fpip-restore">
-                  <div class="set-row-text">
-                    <div class="setting-label" data-i18n="fpip_restore_state">Khôi phục trạng thái phát</div>
-                    <div class="set-row-sub" data-i18n="fpip_restore_state_sub">Giữ lại màn hình và tiến trình khi quay lại ứng dụng</div>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="toggle-fpip-restore" checked="" data-change-action="fpipUpdateSetting" data-param="restorePlaybackState"><span class="slider"></span></label>
-                </div>
-
-                <div class="set-row" id="set-row-fpip-cap">
-                  <div class="set-row-head-inline">
-                    <span class="setting-label">Trạng thái cửa sổ nổi</span>
-                    <span id="fpip-cap-badge" class="fpip-cap-pill">Đang kiểm tra</span>
-                  </div>
-                  <div id="fpip-cap-desc" class="set-row-sub">Kiểm tra hỗ trợ cửa sổ nổi trên thiết bị...</div>
-                  <div id="fpip-cap-actions" class="set-action-pair" style="display:none;">
-                    <button type="button" id="btn-fpip-grant-overlay" class="btn-tool fpip-perm-action-btn" style="display:none;" data-action="fpipRequestOverlayPermission">Cấp quyền nổi</button>
-                    <button type="button" id="btn-fpip-enter-syspip" class="btn-tool active fpip-perm-action-btn" style="display:none;" data-action="fpipEnterSystemPipNow">Mở cửa sổ PiP</button>
-                    <button type="button" id="btn-fpip-launch-external" class="btn-tool active fpip-perm-action-btn" style="display:none;" data-action="fpipLaunchExternalDocPiP">Mở PiP ngoài</button>
-                  </div>
-                </div>
-              </div>
-
               <div class="set-row inline" id="set-row-syspip">
                 <div class="set-row-text">
                   <div class="set-row-title-row">
                     <div class="setting-label" data-i18n="fpip_system_pip">Thu nhỏ cửa sổ (PiP)</div>
                     <span id="fpip-syspip-status-pill" class="fpip-state-badge state-not-granted">Chưa bật</span>
                   </div>
-                  <div class="set-row-sub" data-i18n="fpip_system_pip_sub">Thu gọn trình phát Android PiP khi thoát app nếu cửa sổ nổi đang tắt</div>
+                  <div class="set-row-sub" data-i18n="fpip_system_pip_sub">Tự thu nhỏ khi rời ứng dụng; dùng khung và nút gốc của Android</div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-fpip-system-pip" data-change-action="fpipToggleSystemPip"><span class="slider"></span></label>
+              </div>
+
+              <div id="syspip-sub-group" class="fpip-sub-group set-progressive-hidden" hidden>
+                <div class="set-row inline" id="set-row-fpip-lyrics">
+                  <div class="set-row-text">
+                    <div class="setting-label" data-i18n="fpip_show_lyrics">Hiển thị lời bài hát</div>
+                    <div class="set-row-sub" data-i18n="fpip_show_lyrics_sub">Hiện 1 dòng lời chạy ngang trong cửa sổ PiP nhạc local</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="toggle-fpip-lyrics" checked="" data-change-action="fpipUpdateSetting" data-param="showLyrics"><span class="slider"></span></label>
+                </div>
               </div>
             </div>
           </div>
@@ -1818,7 +1750,7 @@ window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
 
     <div class="coloros-guide-scroll">
       <div class="coloros-note-box">
-        <strong>Phân biệt 2 chế độ PiP:</strong> Android <strong>System PiP</strong> (<code>enterPictureInPictureMode</code>) thu nhỏ toàn bộ cửa sổ YMS khi ẩn app và <strong>không cần</strong> quyền <em>Display over other apps</em>. Quyền <em>Display over other apps</em> chỉ bắt buộc khi dùng <strong>Custom Floating Overlay</strong> (bong bóng nổi kèm lyric trên app khác).
+        <strong>Android System PiP:</strong> YMS chỉ sử dụng khung Picture-in-Picture có sẵn của Android (<code>enterPictureInPictureMode</code>) và <strong>không cần</strong> quyền <em>Display over other apps</em>. Bạn chỉ cần đảm bảo quyền <strong>Ảnh trong ảnh (Picture-in-picture)</strong> và hoạt động nền đang bật.
       </div>
 
       <div class="coloros-step-item">
@@ -1832,8 +1764,8 @@ window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
       <div class="coloros-step-item">
         <div class="coloros-step-num">2</div>
         <div>
-          <div class="coloros-step-title">Bật Display over other apps (Hiển thị trên ứng dụng khác)</div>
-          <div class="coloros-step-desc">Trong App Info → mở <strong>Quyền (Permissions)</strong> hoặc tìm <strong>Hiển thị trên ứng dụng khác (Display over other apps)</strong> → gạt Bật cho YMS. Trên một số bản ColorOS, hãy bật thêm <strong>Cửa sổ nổi (Floating windows)</strong> và <strong>Cửa sổ bật lên trong nền (Background pop-ups)</strong>.</div>
+          <div class="coloros-step-title">Kiểm tra quyền Ảnh trong ảnh (Picture-in-picture)</div>
+          <div class="coloros-step-desc">Trong App Info → mở mục <strong>Ảnh trong ảnh (Picture-in-picture)</strong> và đảm bảo công tắc đang ở trạng thái <strong>Cho phép</strong>.</div>
         </div>
       </div>
 
@@ -1878,53 +1810,6 @@ window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
       <button type="button" class="btn-tool fpip-perm-action-btn" style="flex:1;" data-action="fpipOpenAppSettings">Mở App Info</button>
       <button type="button" class="btn-tool fpip-perm-action-btn" style="flex:1;" data-action="fpipRecheckPermissions" data-param="guide-modal">Recheck</button>
       <button type="button" class="btn-tool active fpip-perm-action-btn" style="flex:1;" data-action="closeAllOverlays">Đóng</button>
-    </div>
-  </div>
-
-  <!-- FLOATING MODE OVERLAY PERMISSION PROMPT MODAL -->
-  <div id="fpip-overlay-permission-modal" class="modal-dialog" style="max-width:440px;">
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
-      <div style="min-width:0; flex:1;">
-        <div class="fpip-perm-subpath" id="fpip-modal-overlay-subpath">YMS · Floating Mode</div>
-        <h3 style="margin:2px 0 0 0; font-weight:800; font-size:17px;">Cần quyền Hiển thị trên ứng dụng khác</h3>
-      </div>
-      <span id="fpip-modal-overlay-badge" class="fpip-state-badge state-not-granted" role="status">! Chưa cấp</span>
-    </div>
-
-    <div class="coloros-guide-scroll" style="max-height:54vh;">
-      <div id="fpip-modal-overlay-desc" class="fpip-perm-summary is-warn">
-        Để bật Floating Mode, YMS cần quyền Hiển thị trên ứng dụng khác (<code>SYSTEM_ALERT_WINDOW</code>). Nếu bạn từ chối, Floating Mode vẫn ở trạng thái chưa kích hoạt và mọi tính năng nghe nhạc vẫn hoạt động bình thường.
-      </div>
-
-      <div id="fpip-modal-overlay-steps" style="display:flex; flex-direction:column; gap:8px;">
-        <div class="coloros-step-item">
-          <div class="coloros-step-num">1</div>
-          <div>
-            <div class="coloros-step-title">Nhấn "Mở Cài đặt Overlay" bên dưới</div>
-            <div class="coloros-step-desc">YMS chỉ mở trang cài đặt chính thức của Android khi bạn xác nhận nút này.</div>
-          </div>
-        </div>
-        <div class="coloros-step-item">
-          <div class="coloros-step-num">2</div>
-          <div>
-            <div class="coloros-step-title">Bật quyền cho YMS trên ColorOS / Android</div>
-            <div class="coloros-step-desc">Chọn <strong>YMS</strong> trong danh sách và gạt bật <strong>Cho phép hiển thị trên ứng dụng khác</strong> (nếu cần, mở <strong>App Info → Quyền</strong>).</div>
-          </div>
-        </div>
-        <div class="coloros-step-item">
-          <div class="coloros-step-num">3</div>
-          <div>
-            <div class="coloros-step-title">Quay lại YMS để tiếp tục</div>
-            <div class="coloros-step-desc">Khi quay lại ứng dụng, YMS tự kiểm tra lại <code>Settings.canDrawOverlays()</code> và tự động kích hoạt Floating Mode nếu đã được cấp quyền.</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
-      <button type="button" id="btn-fpip-modal-decline" class="btn-tool fpip-perm-action-btn" style="flex:1;" data-action="fpipDeclineOverlayPrompt">Để sau</button>
-      <button type="button" id="btn-fpip-modal-appinfo" class="btn-tool fpip-perm-action-btn" data-action="fpipOpenAppSettings">App Info</button>
-      <button type="button" id="btn-fpip-modal-open-settings" class="btn-tool active fpip-perm-action-btn" style="flex:1.4;" data-action="fpipOpenOverlaySettingsFromPrompt">Mở Cài đặt Overlay</button>
     </div>
   </div>
 

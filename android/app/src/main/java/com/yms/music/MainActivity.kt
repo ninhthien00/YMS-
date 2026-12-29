@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +33,7 @@ class MainActivity : BridgeActivity() {
         private const val TAG = "YMSMainActivity"
         private const val RENDER_RECOVERY_COOLDOWN_MS = 30_000L
         private const val BACKGROUND_SUSPEND_DELAY_MS = 350L
+        private const val DARK_BASE_COLOR_HEX = "#0B0A10"
 
         @Volatile
         private var lastRenderRecoveryElapsedMs: Long = 0L
@@ -107,6 +110,7 @@ class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(YMSNativePlugin::class.java)
         super.onCreate(savedInstanceState)
+        applyDarkTransitionSurface()
         YMSNativePlugin.handleIncomingIntent(intent)
 
         PlaybackStateStore.updateActivityLifecycle(
@@ -185,6 +189,7 @@ class MainActivity : BridgeActivity() {
         settings.mediaPlaybackRequiresUserGesture = false
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
+        webView.setBackgroundColor(Color.parseColor(DARK_BASE_COLOR_HEX))
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
         if (!webViewListenerAttached) {
@@ -495,11 +500,21 @@ class MainActivity : BridgeActivity() {
             lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
         if (isInPictureInPictureMode) {
+            applyDarkTransitionSurface()
             keepWebViewAlive("pip_mode", force = true)
         }
         syncWebViewPipPresentation(isInPictureInPictureMode)
         PipManager.onActivityPipModeChanged(applicationContext, isInPictureInPictureMode, appVisibleAfterExit)
         syncWebViewBackgroundTimersForState()
+    }
+
+    private fun applyDarkTransitionSurface() {
+        try {
+            val bg = Color.parseColor(DARK_BASE_COLOR_HEX)
+            window?.setBackgroundDrawable(ColorDrawable(bg))
+            window?.decorView?.setBackgroundColor(bg)
+            bridge?.webView?.setBackgroundColor(bg)
+        } catch (_: Throwable) {}
     }
 
     override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {

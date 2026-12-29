@@ -241,7 +241,7 @@ var YMSSettings = (() => {
 
   const GROUPS = {
     appearance: { vi: 'Giao diện & Âm thanh', en: 'Appearance & Audio' },
-    lyrics: { vi: 'Lời bài hát & Cửa sổ nổi', en: 'Lyrics & Floating Window' },
+    lyrics: { vi: 'Lời bài hát & System PiP', en: 'Lyrics & System PiP' },
     sources: { vi: 'Tài khoản & Nguồn nhạc', en: 'Accounts & Sources' },
     system: { vi: 'Hệ thống & Sao lưu', en: 'System & Backup' }
   };
@@ -260,13 +260,12 @@ var YMSSettings = (() => {
     return false;
   }
 
-  function isFloatingModeEnabled() {
-    if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.getSettings === 'function') {
-      const st = window.YMSFloatingPiP.getSettings();
-      if (st && typeof st.enabled === 'boolean') return st.enabled;
+  function isSystemPipEnabled() {
+    if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.isSystemPipEnabled === 'function') {
+      return !!window.YMSFloatingPiP.isSystemPipEnabled();
     }
-    const chk = document.getElementById('toggle-fpip-enabled');
-    return !!(chk && chk.checked);
+    const chk = document.getElementById('toggle-fpip-system-pip');
+    return !!(chk && chk.checked) || safeGetStorage('yms_system_pip_v1', '0') === '1';
   }
 
   function isEqFeatureEnabled() {
@@ -344,14 +343,8 @@ var YMSSettings = (() => {
     { id: 'yt-lrc-fontsize', group: 'lyrics', rowId: 'set-row-yt-lrc-fontsize', vi: 'Cỡ chữ lời dưới video YouTube', en: 'YouTube Lyrics Font Size', keywords: 'youtube lyrics co chu font size nho lon' },
     { id: 'yt-lrc-offset', group: 'lyrics', rowId: 'set-row-yt-lrc-offset', vi: 'Vị trí ngang lời dưới video YouTube (Ox)', en: 'YouTube Lyrics Horizontal Offset (X)', keywords: 'youtube lyrics vi tri ngang ox offset trai phai' },
     { id: 'yt-lrc-offset-y', group: 'lyrics', rowId: 'set-row-yt-lrc-offset-y', vi: 'Vị trí dọc lời dưới video YouTube (Oy)', en: 'YouTube Lyrics Vertical Offset (Y)', keywords: 'youtube lyrics vi tri doc oy offset len xuong' },
-    { id: 'fpip-enabled', group: 'lyrics', rowId: 'set-row-fpip-enabled', vi: 'Chế độ cửa sổ nổi', en: 'Floating Window Mode', toggleId: 'toggle-fpip-enabled', keywords: 'floating bubble cua so noi bong bong overlay' },
-    { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời bài hát nổi', en: 'Show Floating Lyrics', toggleId: 'toggle-fpip-lyrics', isVisible: isFloatingModeEnabled, keywords: 'floating lyrics bong bong noi' },
-    { id: 'fpip-anim', group: 'lyrics', rowId: 'set-row-fpip-lyric-anim', vi: 'Hiệu ứng lời nổi', en: 'Floating Lyrics Animation', toggleId: 'toggle-fpip-lyric-anim', isVisible: isFloatingModeEnabled, keywords: 'floating lyric animation chuyen dong' },
-    { id: 'fpip-style', group: 'lyrics', rowId: 'set-row-fpip-anim-style', vi: 'Kiểu hiệu ứng chữ nổi', en: 'Floating Text Animation Style', isVisible: isFloatingModeEnabled, keywords: 'mo dan truot dong to sang fade slide highlight' },
-    { id: 'fpip-default-state', group: 'lyrics', rowId: 'set-row-fpip-default-state', vi: 'Trạng thái mặc định cửa sổ nổi', en: 'Floating Default State', isVisible: isFloatingModeEnabled, keywords: 'trang thai mac dinh bong bong mo rong bubble expanded' },
-    { id: 'fpip-autosnap', group: 'lyrics', rowId: 'set-row-fpip-autosnap', vi: 'Tự bám cạnh màn hình', en: 'Auto Snap to Edge', toggleId: 'toggle-fpip-autosnap', isVisible: isFloatingModeEnabled, keywords: 'auto snap bam canh bong bong' },
-    { id: 'fpip-restore', group: 'lyrics', rowId: 'set-row-fpip-restore', vi: 'Khôi phục trạng thái phát', en: 'Restore Playback State', toggleId: 'toggle-fpip-restore', isVisible: isFloatingModeEnabled, keywords: 'restore playback state khoi phuc' },
-    { id: 'sys-pip', group: 'lyrics', rowId: 'set-row-syspip', vi: 'Thu nhỏ cửa sổ (PiP)', en: 'Minimize Window (PiP)', toggleId: 'toggle-fpip-system-pip', keywords: 'pip picture in picture thu nho android' },
+    { id: 'sys-pip', group: 'lyrics', rowId: 'set-row-syspip', vi: 'Thu nhỏ cửa sổ (PiP)', en: 'Minimize Window (PiP)', toggleId: 'toggle-fpip-system-pip', keywords: 'pip picture in picture thu nho android system' },
+    { id: 'fpip-lyrics', group: 'lyrics', rowId: 'set-row-fpip-lyrics', vi: 'Hiển thị lời bài hát trong PiP', en: 'Show Lyrics in PiP', toggleId: 'toggle-fpip-lyrics', isVisible: isSystemPipEnabled, keywords: 'pip lyrics loi bai hat thu nho' },
 
     { id: 'yt-account', group: 'sources', rowId: 'set-row-yt-account', vi: 'Tài khoản Google / YouTube Music', en: 'Google Account / YouTube Music', keywords: 'google oauth account dang nhap dang xuat tai khoan youtube' },
     { id: 'yt-sync', group: 'sources', rowId: 'set-row-yt-sync', vi: 'Đồng bộ thư viện YouTube', en: 'Sync YouTube Library', keywords: 'youtube dong bo sync playlist liked' },
@@ -371,7 +364,7 @@ var YMSSettings = (() => {
     { id: 'wv-mediasession', group: 'system', rowId: 'set-row-wv-mediasession', vi: 'Điều khiển màn hình khóa & Thông báo', en: 'Lock Screen & Media Notification', toggleId: 'toggle-wv-mediasession', keywords: 'mediasession thong bao notification man hinh khoa' },
     { id: 'wv-headset', group: 'system', rowId: 'set-row-wv-headset', vi: 'Tạm dừng khi rút tai nghe', en: 'Pause on Headset Disconnect', toggleId: 'toggle-wv-headset', keywords: 'tai nghe bluetooth tam dung pause disconnect' },
     { id: 'wv-wakelock', group: 'system', rowId: 'set-row-wv-wakelock', vi: 'Giữ sáng màn hình khi phát', en: 'Keep Screen On While Playing', toggleId: 'toggle-wv-wakelock', keywords: 'wake lock giu sang man hinh' },
-    { id: 'sys-perms', group: 'system', rowId: 'fpip-permission-setup', vi: 'Quyền hệ thống, Overlay & Pin (ColorOS)', en: 'System Permissions, Overlay & Battery', keywords: 'quyen permission overlay pin battery background coloros oneplus app info' },
+    { id: 'sys-perms', group: 'system', rowId: 'fpip-permission-setup', vi: 'Quyền hệ thống, PiP & Pin (ColorOS)', en: 'System Permissions, PiP & Battery', keywords: 'quyen permission pip pin battery background coloros oneplus app info' },
     { id: 'backup', group: 'system', rowId: 'set-row-backup', vi: 'Sao lưu & Khôi phục JSON', en: 'Backup & Restore JSON', keywords: 'sao luu backup restore json xuat nhap du lieu' },
     { id: 'clear-all', group: 'system', rowId: 'set-row-clear-all', vi: 'Xóa dữ liệu & Đặt lại ứng dụng', en: 'Clear All Data & Reset', keywords: 'xoa du lieu dat lai clear reset thu vien' },
     { id: 'app-version', group: 'system', rowId: 'set-row-version', vi: 'Phiên bản ứng dụng', en: 'App Version', keywords: 'phien ban version yms thong tin' },
@@ -415,8 +408,8 @@ var YMSSettings = (() => {
   }
 
   function syncProgressiveSettingGroups() {
-    const fpipOn = isFloatingModeEnabled();
-    setElementProgressiveHidden(document.getElementById('fpip-sub-group'), !fpipOn);
+    const sysPipOn = isSystemPipEnabled();
+    setElementProgressiveHidden(document.getElementById('syspip-sub-group'), !sysPipOn);
 
     const quotaExceeded = isQuotaExceeded();
     setElementProgressiveHidden(document.getElementById('set-row-yt-quota'), !quotaExceeded);
@@ -1010,10 +1003,10 @@ var YMSSettings = (() => {
       const modeTxt = (typeof isLyricAnimEnabled === 'boolean' && isLyricAnimEnabled) ? 'Spotify Lyric' : (lang === 'en' ? 'Standard' : 'Lời thường');
       const spdVal = (typeof lyricAnimSpeed === 'number' && isFinite(lyricAnimSpeed)) ? Math.max(0.5, Math.min(2.0, Math.round(lyricAnimSpeed * 20) / 20)) : 1.0;
       const spdTag = Math.abs(spdVal - 1.0) > 0.01 ? ` · ${(Math.round(spdVal * 100) % 10 === 0 ? spdVal.toFixed(1) : spdVal.toFixed(2))}x` : '';
-      const floatTxt = isFloatingModeEnabled()
-        ? (lang === 'en' ? 'Floating On' : 'Cửa sổ nổi bật')
-        : (lang === 'en' ? 'Floating Off' : 'Cửa sổ nổi tắt');
-      setTextIfChanged(lrcSum, `${modeTxt} · ${currentFontSize || 20}px${spdTag} · ${floatTxt}`);
+      const pipTxt = isSystemPipEnabled()
+        ? (lang === 'en' ? 'PiP On' : 'PiP bật')
+        : (lang === 'en' ? 'PiP Off' : 'PiP tắt');
+      setTextIfChanged(lrcSum, `${modeTxt} · ${currentFontSize || 20}px${spdTag} · ${pipTxt}`);
     }
 
     // Accounts & Music Sources summary + detail rows

@@ -272,6 +272,13 @@ function createTimedAbortSignal(parentCtrl, timeoutMs = 9000) {
   };
 }
 
+function isSystemPipLocalPeekVisible() {
+  if (typeof document === 'undefined' || !document.body) return false;
+  return document.body.classList.contains('yms-in-pip') &&
+    !document.body.classList.contains('source-youtube') &&
+    !document.body.classList.contains('yms-pip-hide-lyrics');
+}
+
 function isHalfVinylPeekVisible() {
   if (typeof document === 'undefined' || !document.body) return false;
   if (document.body.classList.contains('yms-in-pip') || document.hidden) return false;
@@ -284,6 +291,7 @@ function resetPeekMarqueeAnimation(marqueeEl, cloneEl) {
   marqueeEl.classList.remove('is-marquee', 'has-marquee');
   marqueeEl.style.removeProperty('--peek-marquee-shift');
   marqueeEl.style.removeProperty('--peek-marquee-dur');
+  if (cachedPeekTextEl) cachedPeekTextEl.classList.remove('is-overflowing');
   if (cloneEl && cloneEl.textContent !== '') cloneEl.textContent = '';
 }
 
@@ -300,7 +308,8 @@ function refreshPeekLyricMarquee() {
   const trackEl = cachedPeekTrackEl;
   if (!marqueeEl || !primaryEl || !trackEl) return false;
 
-  if (!isHalfVinylPeekVisible()) {
+  const inSystemPip = isSystemPipLocalPeekVisible();
+  if (!inSystemPip && !isHalfVinylPeekVisible()) {
     resetPeekMarqueeAnimation(marqueeEl, cloneEl);
     return false;
   }
@@ -316,7 +325,7 @@ function refreshPeekLyricMarquee() {
   if (primaryEl.textContent !== rawText) primaryEl.textContent = rawText;
 
   const perfCfg = getLyricsPerfConfig();
-  if (perfCfg.reducedMotion || document.hidden) {
+  if (perfCfg.reducedMotion || (!inSystemPip && document.hidden)) {
     resetPeekMarqueeAnimation(marqueeEl, cloneEl);
     return false;
   }
@@ -328,10 +337,10 @@ function refreshPeekLyricMarquee() {
     return false;
   }
 
-  const gapPx = 48;
+  const gapPx = inSystemPip ? 36 : 48;
   const shiftPx = Math.ceil(primaryWidth + gapPx);
-  // Continuous slow scroll (~26px/s during 66% moving segment) with built-in pause before & after
-  const durSec = Math.max(7.5, Math.min(28, (shiftPx / 26) / 0.66));
+  const scrollSpeed = inSystemPip ? 30 : 26;
+  const durSec = Math.max(inSystemPip ? 5.5 : 7.5, Math.min(28, (shiftPx / scrollSpeed) / 0.66));
   const durStr = durSec.toFixed(2) + 's';
   const shiftStr = shiftPx + 'px';
 
@@ -340,6 +349,7 @@ function refreshPeekLyricMarquee() {
   }
   marqueeEl.style.setProperty('--peek-marquee-shift', shiftStr);
   marqueeEl.style.setProperty('--peek-marquee-dur', durStr);
+  if (cachedPeekTextEl) cachedPeekTextEl.classList.add('is-overflowing');
   if (!marqueeEl.classList.contains('is-marquee')) {
     marqueeEl.classList.add('is-marquee', 'has-marquee');
   }
@@ -382,7 +392,7 @@ function setPeekLyricState(txt, nextTxt = '') {
     el.textContent = curStr;
   }
 
-  const inSystemPip = document.body.classList.contains('yms-in-pip');
+  const inSystemPip = isSystemPipLocalPeekVisible();
   const isHalfVinylVisible = isHalfVinylPeekVisible();
   if (!inSystemPip && !isHalfVinylVisible) return;
 
@@ -399,16 +409,16 @@ function setPeekLyricState(txt, nextTxt = '') {
     ghostEl.textContent = '';
   }
 
-  if (!perfCfg.reducedMotion && !document.hidden) {
+  if (!perfCfg.reducedMotion && (inSystemPip || !document.hidden)) {
     peekEnterAltToggle = !peekEnterAltToggle;
     const enterCls = peekEnterAltToggle ? 'lyric-enter' : 'lyric-enter-alt';
     const leaveCls = peekEnterAltToggle ? 'lyric-leave' : 'lyric-leave-alt';
-    if (ghostEl && isHalfVinylVisible && prevStr && prevStr !== curStr) {
+    if (ghostEl && isHalfVinylVisible && !inSystemPip && prevStr && prevStr !== curStr) {
       ghostEl.textContent = prevStr;
     }
     el.classList.add(enterCls);
-    if (nextEl && nxtStr) nextEl.classList.add(enterCls);
-    if (ghostEl && isHalfVinylVisible && ghostEl.textContent) {
+    if (nextEl && nxtStr && !inSystemPip) nextEl.classList.add(enterCls);
+    if (ghostEl && isHalfVinylVisible && !inSystemPip && ghostEl.textContent) {
       ghostEl.classList.add(leaveCls);
       peekGhostTimer = setTimeout(() => {
         peekGhostTimer = null;
@@ -418,7 +428,7 @@ function setPeekLyricState(txt, nextTxt = '') {
     }
   }
 
-  if (isHalfVinylVisible) {
+  if (isHalfVinylVisible || inSystemPip) {
     refreshPeekLyricMarquee();
   }
 }

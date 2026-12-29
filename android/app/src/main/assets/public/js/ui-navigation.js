@@ -1044,7 +1044,6 @@ const YMS_OVERLAY_IDS = [
   'yms-confirm-modal',
   'webview-bridge-modal',
   'coloros-pip-guide-modal',
-  'fpip-overlay-permission-modal',
   'playlist-picker-modal',
   'playlist-context-sheet',
   'playlist-editor-modal',
@@ -1237,9 +1236,6 @@ function togglePlayerMoreMenu() {
 }
 
 function closeAllOverlays(fromPopState = false) {
-  const fpipModalEl = document.getElementById('fpip-overlay-permission-modal');
-  const wasFpipModalActive = !!(fpipModalEl && fpipModalEl.classList.contains('active'));
-
   closePlayerMoreMenu({ fromPopState, skipHistorySync: true });
 
   YMS_OVERLAY_IDS.forEach(id => {
@@ -1253,10 +1249,6 @@ function closeAllOverlays(fromPopState = false) {
     el.classList.remove('active');
     if (el.classList.contains('bottom-sheet')) el.style.transform = '';
   });
-
-  if (wasFpipModalActive && typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.handleOverlayModalDismissed === 'function') {
-    window.YMSFloatingPiP.handleOverlayModalDismissed();
-  }
 
   if (fromPopState) {
     overlayHistoryCount = 0;
@@ -1915,14 +1907,9 @@ window.handleAndroidBack = function(fromPopState = false) {
   // 1 & 2. Overlays: Bottom Sheet & Dialog / Popup
   // If a Dialog is layered over a Bottom Sheet (e.g. Sign-Out confirm over YT Account Sheet), close only the Dialog first
   if (activeDialogs.length > 0 && activeSheets.length > 0) {
-    let dismissedFpip = false;
     activeDialogs.forEach(d => {
-      if (d.id === 'fpip-overlay-permission-modal') dismissedFpip = true;
       d.classList.remove('active');
     });
-    if (dismissedFpip && typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.handleOverlayModalDismissed === 'function') {
-      window.YMSFloatingPiP.handleOverlayModalDismissed();
-    }
     return true;
   }
   if (activeSheets.length > 0) {
