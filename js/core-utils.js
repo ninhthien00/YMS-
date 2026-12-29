@@ -800,7 +800,7 @@
     var isAmoled = !!(body && body.classList.contains('theme-amoled'));
     var amoledBlocked = isAmoled && !root.amoledGradientEnabled;
     var outOfScope = !!(body && body.classList.contains('bg-out-of-scope'));
-    var docHidden = !!(document.hidden) || !!(body && body.classList.contains('app-hidden'));
+    var docHidden = !!(document.hidden);
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     var reducedMotion = !!(perfProf ? perfProf.reducedMotion : (body && body.classList.contains('yms-reduced-motion')));
     var batterySaver = !!(perfProf ? perfProf.batterySaver : (body && body.classList.contains('yms-battery-saver')));
@@ -1908,38 +1908,23 @@
   /* ==========================================================================
      YMSDiag — Toggleable Background/Resume State Diagnostic Logger
      - OFF by default in Release mode (zero logging/allocation overhead when off)
-     - Tracks resumeSessionId / correlationId cycles with full subsystem state
-     - Automatically flags anomalies (concurrent resumes, duplicate RAF/sync loops,
-       duplicate listeners, premature READY, stale overwrites, excessive canvas
-       resizes, playback/UI mismatches, timeouts) without per-frame logging
+     - Tracks correlationId-tagged Step A->B->C->D resume cycles, listener counts,
+       engine init counts, dropped stale callbacks, and native ring-buffer logs
      ========================================================================== */
   var DIAG_STORAGE_KEY = 'yms_diag_enabled';
-  var DIAG_MAX_ENTRIES = 240;
+  var DIAG_MAX_ENTRIES = 200;
   var DIAG_MAX_CYCLES = 40;
-  var DIAG_MAX_ANOMALIES = 80;
-  var DIAG_RESIZE_BURST_WINDOW_MS = 2000;
-  var DIAG_RESIZE_BURST_THRESHOLD = 4;
-
   var diagSeq = 0;
   var diagEntries = [];
   var diagCycles = [];
-  var diagAnomalies = [];
   var diagListeners = Object.create(null);
-  var diagActiveSessions = Object.create(null);
-  var diagLoopStates = {
-    visualizer_raf: false,
-    playback_sync: false
-  };
-  var diagResizeTimestamps = [];
   var diagMetrics = {
     engineInitCount: 0,
     resumesAttempted: 0,
     resumesCoalesced: 0,
     resumesCompleted: 0,
     droppedStaleCount: 0,
-    localRestoreBlockedCount: 0,
-    anomalyCount: 0,
-    canvasResizeCount: 0
+    localRestoreBlockedCount: 0
   };
   var diagEnabledCached = null;
 
@@ -1955,10 +1940,6 @@
 
   function trimRing(arr, maxLen) {
     while (arr.length > maxLen) arr.shift();
-  }
-
-  function getActiveSessionCount() {
-    return Object.keys(diagActiveSessions).length;
   }
 
   function getActiveDiagContext() {
@@ -1984,80 +1965,6 @@
     };
   }
 
-  function captureSubsystemSnapshot(overrides) {
-    var ov = overrides || {};
-    var nb = root.NativeAudioBridgeState || null;
-    var ctxNow = getActiveDiagContext();
-    var vizRunning = !!diagLoopStates.visualizer_raf;
-    var syncRunning = !!diagLoopStates.playback_sync;
-    var vinyl = null;
-    try {
-      if (root.YMSVinylRotation && typeof root.YMSVinylRotation.getState === 'function') {
-        var vs = root.YMSVinylRotation.getState();
-        vinyl = {
-          discPlayState: vs.discPlayState,
-          coverPlayState: vs.coverPlayState,
-          phaseMs: Math.round(Number(vs.phaseMs || 0))
-        };
-      }
-    } catch (_e) {}
-    var hwTier = 'unknown';
-    try {
-      if (root.YMSPerf && typeof root.YMSPerf.getTier === 'function') {
-        hwTier = String(root.YMSPerf.getTier() || 'unknown');
-      }
-    } catch (_e) {}
-    var isPlayingNow = false;
-    try {
-      isPlayingNow = (typeof root.isAppPlayingNow === 'function') ? !!root.isAppPlayingNow() : !!(nb && nb.isPlaying);
-    } catch (_e) {}
-    var lyricsTab = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('tab-lyrics') : null;
-    return {
-      activityState: ov.activityState || (typeof document !== 'undefined' && document.hidden ? 'BACKGROUND' : 'FOREGROUND'),
-      webViewState: ov.webViewState || (typeof document !== 'undefined' && document.body && document.body.classList.contains('app-hidden') ? 'HIDDEN' : 'VISIBLE'),
-      playbackState: ov.playbackState || {
-        source: ctxNow.source,
-        trackId: ctxNow.trackId,
-        isPlaying: isPlayingNow,
-        usingNative: ctxNow.usingNative
-      },
-      visualizerState: ov.visualizerState || {
-        running: vizRunning,
-        style: String(root.visualizerStyle || 'unknown')
-      },
-      vinylState: ov.vinylState || vinyl,
-      lyricsState: ov.lyricsState || {
-        tabActive: !!(lyricsTab && lyricsTab.classList && lyricsTab.classList.contains('active')),
-        syncLoopRunning: syncRunning,
-        lineCount: Array.isArray(root.lrcData) ? root.lrcData.length : 0
-      },
-      hardwareTier: ov.hardwareTier || hwTier
-    };
-  }
-
-  function recordAnomalyInternal(code, detail, correlationId) {
-    diagMetrics.anomalyCount += 1;
-    var anomaly = {
-      ts: Date.now(),
-      code: String(code || 'unknown_anomaly'),
-      correlationId: String(correlationId || ''),
-      detail: detail || null
-    };
-    if (readDiagEnabled()) {
-      diagAnomalies.push(anomaly);
-      trimRing(diagAnomalies, DIAG_MAX_ANOMALIES);
-      diagEntries.push({
-        ts: anomaly.ts,
-        iso: new Date(anomaly.ts).toISOString(),
-        correlationId: anomaly.correlationId,
-        phase: 'anomaly:' + anomaly.code,
-        data: anomaly.detail
-      });
-      trimRing(diagEntries, DIAG_MAX_ENTRIES);
-    }
-    return anomaly;
-  }
-
   function syncNativeDiagState(enabled) {
     var bridge = root.YMSNativeBridge;
     if (bridge && typeof bridge.setDiagnosticsEnabled === 'function') {
@@ -2076,7 +1983,6 @@
       if (!next && !(opts && opts.keepLogs)) {
         diagEntries.length = 0;
         diagCycles.length = 0;
-        diagAnomalies.length = 0;
       }
       syncNativeDiagState(next);
       return next;
@@ -2086,12 +1992,7 @@
     },
     registerListener: function (listenerId) {
       if (!listenerId) return;
-      var key = String(listenerId);
-      var nextCount = (diagListeners[key] || 0) + 1;
-      diagListeners[key] = nextCount;
-      if (nextCount > 1) {
-        recordAnomalyInternal('duplicate_listener', { listenerId: key, count: nextCount }, '');
-      }
+      diagListeners[String(listenerId)] = (diagListeners[String(listenerId)] || 0) + 1;
     },
     unregisterListener: function (listenerId) {
       if (!listenerId || !diagListeners[String(listenerId)]) return;
@@ -2104,49 +2005,6 @@
       for (var i = 0; i < keys.length; i++) total += diagListeners[keys[i]];
       return total;
     },
-    setLoopActive: function (loopName, isActive, detail) {
-      var key = String(loopName || '');
-      if (!key) return;
-      var prev = !!diagLoopStates[key];
-      var next = !!isActive;
-      if (next && prev && !(detail && detail.allowReenter)) {
-        var code = key === 'visualizer_raf' ? 'duplicate_visualizer_raf'
-          : (key === 'playback_sync' ? 'duplicate_playback_sync_loop' : 'duplicate_loop');
-        recordAnomalyInternal(code, { loop: key, detail: detail || null }, '');
-      }
-      diagLoopStates[key] = next;
-      if (prev !== next && readDiagEnabled()) {
-        this.log('', (key === 'visualizer_raf' ? (next ? 'visualizer_start' : 'visualizer_stop') : (key + (next ? '_start' : '_stop'))), detail || null);
-      }
-    },
-    recordCanvasResize: function (width, height, dpr) {
-      diagMetrics.canvasResizeCount += 1;
-      var now = Date.now();
-      diagResizeTimestamps.push(now);
-      while (diagResizeTimestamps.length > 0 && (now - diagResizeTimestamps[0]) > DIAG_RESIZE_BURST_WINDOW_MS) {
-        diagResizeTimestamps.shift();
-      }
-      if (diagResizeTimestamps.length >= DIAG_RESIZE_BURST_THRESHOLD) {
-        recordAnomalyInternal('excessive_canvas_resize', {
-          resizesInWindow: diagResizeTimestamps.length,
-          windowMs: DIAG_RESIZE_BURST_WINDOW_MS,
-          width: width,
-          height: height,
-          dpr: dpr
-        }, '');
-      }
-      if (readDiagEnabled()) {
-        this.log('', 'canvas_resize', { width: width, height: height, dpr: dpr });
-      }
-    },
-    recordAnomaly: function (code, detail, correlationId) {
-      return recordAnomalyInternal(code, detail, correlationId);
-    },
-    recordLifecycleEvent: function (eventName, detail, correlationId) {
-      if (!readDiagEnabled()) return;
-      this.log(correlationId || '', String(eventName || 'lifecycle'), detail || null);
-    },
-    captureSubsystemSnapshot: captureSubsystemSnapshot,
     recordEngineInit: function (engineName) {
       diagMetrics.engineInitCount += 1;
       if (!readDiagEnabled()) return;
@@ -2156,32 +2014,18 @@
       var d = typeof delta === 'number' ? delta : 1;
       diagMetrics[name] = (diagMetrics[name] || 0) + d;
     },
-    beginResumeCycle: function (source, meta) {
+    beginResumeCycle: function (source) {
       diagMetrics.resumesAttempted += 1;
-      var m = meta || {};
-      var activeBefore = getActiveSessionCount();
+      if (!readDiagEnabled()) return '';
       diagSeq += 1;
       var cid = 'r' + Date.now().toString(36) + '_' + diagSeq;
-      if (activeBefore > 0) {
-        recordAnomalyInternal('concurrent_resume_session', {
-          activeCount: activeBefore + 1,
-          source: String(source || 'unknown'),
-          activeIds: Object.keys(diagActiveSessions)
-        }, cid);
-      }
-      diagActiveSessions[cid] = Date.now();
-      if (!readDiagEnabled()) return cid;
       var snapCtx = getActiveDiagContext();
-      var startSnapshot = captureSubsystemSnapshot(m);
       var cycle = {
         correlationId: cid,
-        resumeSessionId: m.resumeSessionId || diagSeq,
-        mode: String(m.mode || 'normal_resume'),
         source: String(source || 'unknown'),
         startedAt: Date.now(),
         finishedAt: 0,
         durationMs: 0,
-        timedOut: false,
         coalescedSources: [],
         trackIdBefore: snapCtx.trackId,
         trackIdAfter: snapCtx.trackId,
@@ -2191,20 +2035,15 @@
         trackGenerationAfter: snapCtx.trackGeneration,
         listenerCount: this.getListenerCount(),
         engineInitCount: diagMetrics.engineInitCount,
-        droppedStale: 0,
-        startState: startSnapshot,
-        endState: null
+        droppedStale: 0
       };
       diagCycles.push(cycle);
       trimRing(diagCycles, DIAG_MAX_CYCLES);
       this.log(cid, 'step_a_begin', {
-        resumeSessionId: cycle.resumeSessionId,
-        mode: cycle.mode,
         source: cycle.source,
         trackIdBefore: cycle.trackIdBefore,
         queueIndex: cycle.queueIndexBefore,
         trackGeneration: cycle.trackGenerationBefore,
-        hardwareTier: startSnapshot.hardwareTier,
         listenerCount: cycle.listenerCount,
         engineInitCount: cycle.engineInitCount
       });
@@ -2237,10 +2076,6 @@
     },
     recordDrop: function (correlationId, reason, detail) {
       diagMetrics.droppedStaleCount += 1;
-      var rsn = String(reason || 'stale');
-      if (rsn.indexOf('stale') !== -1) {
-        recordAnomalyInternal('stale_callback_overwrite', { reason: rsn, detail: detail || null }, correlationId);
-      }
       if (!readDiagEnabled()) return;
       if (correlationId) {
         for (var i = diagCycles.length - 1; i >= 0; i--) {
@@ -2251,46 +2086,17 @@
         }
       }
       this.log(correlationId || '', 'drop_stale', {
-        reason: rsn,
+        reason: String(reason || 'stale'),
         detail: detail || null,
         droppedStaleCount: diagMetrics.droppedStaleCount
       });
     },
-    recordResumeTimeout: function (correlationId, reason) {
-      if (correlationId && diagActiveSessions[correlationId]) {
-        delete diagActiveSessions[correlationId];
-      }
-      recordAnomalyInternal('resume_timeout', { reason: String(reason || 'timeout') }, correlationId);
-      if (readDiagEnabled() && correlationId) {
-        for (var i = diagCycles.length - 1; i >= 0; i--) {
-          if (diagCycles[i].correlationId === correlationId) {
-            diagCycles[i].timedOut = true;
-            diagCycles[i].finishedAt = Date.now();
-            diagCycles[i].durationMs = Math.max(0, diagCycles[i].finishedAt - diagCycles[i].startedAt);
-            break;
-          }
-        }
-      }
-    },
     finishResumeCycle: function (correlationId, summary) {
-      if (correlationId && diagActiveSessions[correlationId]) {
-        delete diagActiveSessions[correlationId];
-      }
-      var sum = summary || {};
-      if (sum.cancelled) {
-        if (readDiagEnabled()) {
-          this.log(correlationId || '', 'resume_cancelled', { reason: String(sum.reason || 'cancelled') });
-        }
-        return;
-      }
       diagMetrics.resumesCompleted += 1;
-      if (sum.uiMismatch) {
-        recordAnomalyInternal('playback_ui_mismatch', sum.uiMismatch, correlationId);
-      }
       if (!readDiagEnabled()) return;
       var ctxNow = getActiveDiagContext();
       var now = Date.now();
-      var endSnapshot = captureSubsystemSnapshot(sum.endState);
+      var sum = summary || {};
       var cycle = null;
       for (var i = diagCycles.length - 1; i >= 0; i--) {
         if (diagCycles[i].correlationId === correlationId) {
@@ -2304,32 +2110,23 @@
         cycle.trackIdAfter = sum.trackIdAfter !== undefined ? String(sum.trackIdAfter) : ctxNow.trackId;
         cycle.queueIndexAfter = typeof sum.queueIndex === 'number' ? sum.queueIndex : ctxNow.queueIndex;
         cycle.trackGenerationAfter = typeof sum.trackGeneration === 'number' ? sum.trackGeneration : ctxNow.trackGeneration;
-        cycle.endState = endSnapshot;
       }
       this.log(correlationId || '', 'step_d_complete', {
         durationMs: cycle ? cycle.durationMs : 0,
         trackIdAfter: cycle ? cycle.trackIdAfter : ctxNow.trackId,
         queueIndex: cycle ? cycle.queueIndexAfter : ctxNow.queueIndex,
         trackGeneration: cycle ? cycle.trackGenerationAfter : ctxNow.trackGeneration,
-        hardwareTier: endSnapshot.hardwareTier,
         listenerCount: this.getListenerCount(),
-        droppedStaleCount: diagMetrics.droppedStaleCount,
-        anomalyCount: diagMetrics.anomalyCount
+        droppedStaleCount: diagMetrics.droppedStaleCount
       });
-    },
-    getAnomalies: function () {
-      return diagAnomalies.slice();
     },
     getReport: function () {
       return {
         enabled: readDiagEnabled(),
         metrics: Object.assign({}, diagMetrics, {
           listenerCount: this.getListenerCount(),
-          listeners: Object.assign({}, diagListeners),
-          activeResumeSessions: getActiveSessionCount(),
-          loopStates: Object.assign({}, diagLoopStates)
+          listeners: Object.assign({}, diagListeners)
         }),
-        anomalies: diagAnomalies.slice(),
         cycles: diagCycles.slice(),
         entries: diagEntries.slice()
       };
@@ -2353,13 +2150,8 @@
     clear: function () {
       diagEntries.length = 0;
       diagCycles.length = 0;
-      diagAnomalies.length = 0;
-      diagResizeTimestamps.length = 0;
-      diagActiveSessions = Object.create(null);
       diagMetrics.droppedStaleCount = 0;
       diagMetrics.localRestoreBlockedCount = 0;
-      diagMetrics.anomalyCount = 0;
-      diagMetrics.canvasResizeCount = 0;
       var bridge = root.YMSNativeBridge;
       if (bridge && typeof bridge.clearDiagnosticLogs === 'function') {
         Promise.resolve(bridge.clearDiagnosticLogs()).catch(function () {});

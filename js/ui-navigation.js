@@ -746,9 +746,8 @@ function setTab(name, el, opts = {}) {
   }
 
   if (name === 'lyrics') {
-    const hasResume = typeof resumeAutoScroll === 'function';
-    if (hasResume) resumeAutoScroll(true);
-    else if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+    if (typeof resumeAutoScroll === 'function') resumeAutoScroll(true);
+    if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
     if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
   } else if (isPlayer) {
     if (typeof syncActiveWaveformProgress === 'function') syncActiveWaveformProgress();

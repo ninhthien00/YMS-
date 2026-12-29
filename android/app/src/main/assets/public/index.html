@@ -1221,20 +1221,6 @@
                 <span class="set-row-value">v1.0</span>
               </div>
 
-              <div class="set-row" id="set-row-diag-logger">
-                <div class="set-row-head-inline">
-                  <div class="set-row-text">
-                    <div class="setting-label">Nhật ký chẩn đoán đồng bộ (Debug Log)</div>
-                    <div class="set-row-sub">Ghi lại chu kỳ Resume, Native Snapshot &amp; Track Generation (Mặc định tắt)</div>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="toggle-diag-logger" data-change-action="setDiagnosticLoggerEnabled"><span class="slider"></span></label>
-                </div>
-                <div id="set-diag-actions" class="set-action-pair set-progressive-hidden" hidden>
-                  <button type="button" class="btn-tool active" data-action="copyDiagnosticLogs">Sao chép Log</button>
-                  <button type="button" class="btn-tool" data-action="clearDiagnosticLogs">Xóa Log</button>
-                </div>
-              </div>
-
               <div class="set-row set-progressive-hidden" id="set-row-wv-bridge" hidden>
                 <div class="set-row-head-inline">
                   <span class="setting-label">Developer Mode · WebView Bridge</span>
@@ -2053,16 +2039,10 @@ window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
   <script defer src="./js/core-utils.js"></script>
   <script defer src="./js/performance-adaptive.js"></script>
   <script defer src="./js/native-bridge.js"></script>
-  <script defer src="./js/resume-coordinator.js"></script>
   <script defer src="./js/storage.js"></script>
   <script defer src="./js/metadata-parser.js"></script>
   <script defer src="./js/visualizer.js"></script>
   <script defer src="./js/audio-engine.js"></script>
-  <script defer src="./js/lyrics/lyric-settings.js"></script>
-  <script defer src="./js/lyrics/lyric-appearance.js"></script>
-  <script defer src="./js/lyrics/lyric-core.js"></script>
-  <script defer src="./js/lyrics/lyric-renderer.js"></script>
-  <script defer src="./js/lyrics/lyric-animation.js"></script>
   <script defer src="./js/lyrics-engine.js"></script>
   <script defer src="./js/library-scanner.js"></script>
   <script defer src="./js/playlist-manager.js"></script>

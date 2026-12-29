@@ -49,10 +49,6 @@
       let lastUnifiedSig = '';
       let lastUnifiedSyncAt = 0;
       let unifiedSyncVersion = 0;
-      let jsSyncSeq = 0;
-      let lastAckCommandSeq = 0;
-      const WV_SESSION_ID = 'wv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
-      let notifPermissionPromptedThisSession = false;
       let mediaServiceStarted = false;
       let resumeRecheckTimer = null;
       let manualFallbackNotice = {}; // keyed by perm id
@@ -1855,29 +1851,6 @@
         const posMs = Math.max(0, Math.round(curr * 1000));
         const durMs = Math.max(0, Math.round(dur * 1000));
 
-        const rawPlaybackRate = isYt
-          ? ((typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getPlaybackRate === 'function')
-            ? Number(YouTubeEngine.getPlaybackRate() || 1.0)
-            : 1.0)
-          : ((typeof audio !== 'undefined' && audio && Number.isFinite(audio.playbackRate) && audio.playbackRate > 0)
-            ? Number(audio.playbackRate)
-            : 1.0);
-        const playbackRate = Math.min(3.0, Math.max(0.25, rawPlaybackRate));
-        const isYtBuffering = isYt &&
-          typeof YouTubeEngine !== 'undefined' &&
-          typeof YouTubeEngine.isBuffering === 'function' &&
-          YouTubeEngine.isBuffering() &&
-          !playing;
-        const playbackState = !hasTrack
-          ? 'idle'
-          : (playing ? 'playing' : (isYtBuffering ? 'buffering' : 'paused'));
-
-        const qState = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getQueueState === 'function')
-          ? UnifiedPlaybackController.getQueueState()
-          : { items: [], index: -1, playlistId: null, playlistTitle: '' };
-        const qIndex = typeof qState.index === 'number' ? qState.index : -1;
-        const qSize = Array.isArray(qState.items) ? qState.items.length : 0;
-
         return {
           trackId: hasTrack ? (snap.key || '') : '',
           title: snap.title || 'YMS Music',
@@ -1888,24 +1861,13 @@
           artworkSig: snap.artworkSig || (artUrl.length > 96 ? `${artUrl.length}:${artUrl.slice(0, 24)}` : artUrl),
           source: isYt ? 'youtube' : 'local',
           isPlaying: hasTrack && playing,
-          playbackState,
           position: Math.max(0, Math.round(curr * 10) / 10),
           positionMs: posMs,
           duration: Math.max(0, Math.round(dur * 10) / 10),
           durationMs: durMs,
           hasTrack,
-          playbackRate,
-          shuffleEnabled: !!(typeof window !== 'undefined' && window.isShuffle),
-          repeatMode: (typeof window !== 'undefined' && Number.isFinite(Number(window.repeatMode))) ? Number(window.repeatMode) : 0,
-          queueIndex: qIndex,
-          queueSize: qSize,
-          playlistId: qState.playlistId ? String(qState.playlistId) : '',
-          queueTitle: qState.playlistTitle ? String(qState.playlistTitle) : '',
-          nativeEngineActive: !isYt && !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative),
+          playbackRate: 1.0,
           stateVersion: unifiedSyncVersion,
-          wvSessionId: WV_SESSION_ID,
-          jsSyncSeq: jsSyncSeq,
-          ackCommandSeq: lastAckCommandSeq,
           lastAction: opts.reason || '',
           state: isExpanded ? 'expanded' : 'bubble',
           lyricCue: lyricWin,
@@ -1938,34 +1900,6 @@
         return buildUnifiedPlaybackPayload();
       }
 
-      function ensureNotificationPermissionOncePerSession() {
-        if (notifPermissionPromptedThisSession) return;
-        const capPlugin = getCapacitorNativePlugin();
-        if (!capPlugin || !capPlugin.isAvailable() || typeof capPlugin.requestNotificationPermission !== 'function') {
-          return;
-        }
-        try {
-          if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('yms_notif_prompted_v1') === '1') {
-            notifPermissionPromptedThisSession = true;
-            return;
-          }
-          const vInfo = typeof capPlugin.getAndroidVersionInfo === 'function' ? capPlugin.getAndroidVersionInfo() : null;
-          if (vInfo && Number.isFinite(vInfo.androidSdk) && vInfo.androidSdk < 33) {
-            notifPermissionPromptedThisSession = true;
-            return;
-          }
-          notifPermissionPromptedThisSession = true;
-          if (typeof sessionStorage !== 'undefined') {
-            sessionStorage.setItem('yms_notif_prompted_v1', '1');
-          }
-          Promise.resolve(capPlugin.checkPermissions ? capPlugin.checkPermissions() : null).then((res) => {
-            const notif = res && res.permissions && res.permissions.notifications;
-            if (notif && notif.granted) return null;
-            return capPlugin.requestNotificationPermission();
-          }).catch(() => {});
-        } catch (e) {}
-      }
-
       function syncAllPlaybackSurfaces(force = false, opts = {}) {
         const capPlugin = getCapacitorNativePlugin();
         if (!capPlugin || !capPlugin.isAvailable()) {
@@ -1978,22 +1912,17 @@
         if (typeof capPlugin.syncUnifiedPlaybackState === 'function') {
           const liveLyricsSync = needsLiveLyricNativeSync();
           const payload = buildUnifiedPlaybackPayload(opts);
-          if (payload.startIfNeeded) {
-            ensureNotificationPermissionOncePerSession();
-          }
           const lyricKey = (liveLyricsSync && payload.lyricCue)
             ? `${payload.lyricCue.status}:${payload.lyricCue.activeIndex}:${payload.lyricCue.current}:${payload.lyricCue.nextLine || ''}`
             : '';
-          const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.artworkSig || payload.artworkUrl}|${payload.source}|${payload.isPlaying}|${payload.playbackState}|${payload.playbackRate}|${payload.hasTrack}|${Math.round(payload.duration)}|${payload.playlistId}|${payload.queueIndex}|${lyricKey}|${payload.autoEnter}|${payload.state}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
+          const sig = `${payload.trackId}|${payload.title}|${payload.artist}|${payload.album}|${payload.artworkSig || payload.artworkUrl}|${payload.source}|${payload.isPlaying}|${payload.hasTrack}|${Math.round(payload.duration)}|${lyricKey}|${payload.autoEnter}|${payload.state}|${payload.aspectRatio.width}x${payload.aspectRatio.height}`;
           const now = Date.now();
           const dedupMs = liveLyricsSync ? 2500 : 10000;
-          if (!force && sig === lastUnifiedSig && (!payload.isPlaying || (now - lastUnifiedSyncAt) < dedupMs)) {
+          if (!force && sig === lastUnifiedSig && (now - lastUnifiedSyncAt) < dedupMs) {
             return Promise.resolve(true);
           }
           unifiedSyncVersion += 1;
-          jsSyncSeq += 1;
           payload.stateVersion = unifiedSyncVersion;
-          payload.jsSyncSeq = jsSyncSeq;
           lastUnifiedSig = sig;
           lastUnifiedSyncAt = now;
           try {
@@ -2180,9 +2109,6 @@
       function onNativePipModeChanged(isInPip, meta = {}) {
         const inPip = !!isInPip;
         const transitioning = !!meta.isTransitioningToPip;
-        const wasInSystemPip = activeBackend === 'native-system-pip';
-        const hadPipBodyClass = !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('yms-in-pip'));
-        const hadPipSnapshot = !!prePipAppSnapshot;
         if (typeof document !== 'undefined' && document.body) {
           document.body.classList.toggle('yms-in-pip', inPip);
         }
@@ -2208,12 +2134,7 @@
 
         if (transitioning) return;
 
-        // Ignore redundant non-PiP sync calls triggered during normal Activity onResume().
-        if (!wasInSystemPip && !hadPipBodyClass && !hadPipSnapshot) {
-          return;
-        }
-
-        if (wasInSystemPip) {
+        if (activeBackend === 'native-system-pip') {
           isActive = false;
           activeBackend = 'none';
         }
@@ -2485,8 +2406,6 @@
             stopSyncLoop();
             return;
           }
-          const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-          if (!playingNow) return;
           if (activeBackend === 'native-overlay') {
             pushNativeIncrementalUpdate(false);
           } else if (activeBackend === 'document-pip' && docPipApi) {
@@ -3237,23 +3156,14 @@
           : (document.body.classList.contains('source-youtube') ? 'youtube' : 'local');
         const hasAudioEl = (typeof audio !== 'undefined' && !!audio);
         const hasYtEngine = (typeof YouTubeEngine !== 'undefined');
-        const nativeLocalActive = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative);
 
         if (activeSrc === 'youtube') {
           if (hasAudioEl && !audio.paused) {
             try { audio.pause(); } catch (e) {}
           }
-          if (nativeLocalActive && window.YMSNativeBridge && typeof window.YMSNativeBridge.nativeSwitchToExternalSource === 'function') {
-            window.NativeAudioBridgeState.usingNative = false;
-            window.NativeAudioBridgeState.isPlaying = false;
-            window.YMSNativeBridge.nativeSwitchToExternalSource({ source: 'youtube' }).catch(() => {});
-          }
         } else if (activeSrc === 'local') {
           if (hasYtEngine && typeof YouTubeEngine.isPlaying === 'function' && YouTubeEngine.isPlaying()) {
             try { YouTubeEngine.pause(); } catch (e) {}
-          }
-          if (nativeLocalActive && hasAudioEl && !audio.paused) {
-            try { audio.pause(); } catch (e) {}
           }
         } else {
           const audioPlaying = hasAudioEl && !audio.paused;
@@ -3380,38 +3290,14 @@
         } else if (payloadJson && typeof payloadJson === 'object') {
           data = payloadJson;
         }
-        const incomingSeq = Number((data && (data.seq || data.commandSeq || (data.state && data.state.commandSeq))) || 0);
-        if (Number.isFinite(incomingSeq) && incomingSeq > lastAckCommandSeq) {
-          lastAckCommandSeq = incomingSeq;
-        }
         if (act === 'play' || act === 'pause' || act === 'toggle' || act === 'next' || act === 'prev') {
           mediaCommandChain = mediaCommandChain
             .then(() => executeMediaCommandSequentially(act, data))
             .catch(() => {});
           return mediaCommandChain;
         }
-        if (act === 'shuffle') {
-          if (typeof toggleShuffle === 'function') {
-            try { toggleShuffle(); } catch (e) {}
-          }
-          syncPlaybackAndPersistSnapshot({ reason: 'native_shuffle' });
-          return Promise.resolve();
-        }
-        if (act === 'repeat') {
-          if (typeof toggleRepeat === 'function') {
-            try { toggleRepeat(); } catch (e) {}
-          }
-          syncPlaybackAndPersistSnapshot({ reason: 'native_repeat' });
-          return Promise.resolve();
-        }
         if (act === 'stop') {
           enforceSingleAudioEngineInvariant();
-          if (typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative) {
-            window.NativeAudioBridgeState.isPlaying = false;
-            if (window.YMSNativeBridge && typeof window.YMSNativeBridge.sendMediaCommand === 'function') {
-              window.YMSNativeBridge.sendMediaCommand('stop').catch(() => {});
-            }
-          }
           if (typeof audio !== 'undefined' && audio && !audio.paused) {
             try { audio.pause(); } catch (e) {}
           }
@@ -3427,14 +3313,14 @@
           if (isFinite(sec)) {
             if (typeof seekActivePlayback === 'function') seekActivePlayback(sec);
             pushNativeIncrementalUpdate(true);
-            syncAllPlaybackSurfaces(true, { reason: 'seek' });
+            syncNativeMediaService(true, false);
           }
           return Promise.resolve();
         }
         if (act === 'seek' && isFinite(Number(data.position))) {
           if (typeof seekActivePlayback === 'function') seekActivePlayback(Number(data.position));
           pushNativeIncrementalUpdate(true);
-          syncAllPlaybackSurfaces(true, { reason: 'seek' });
+          syncNativeMediaService(true, false);
         } else if (act === 'expand' || act === 'collapse') {
           isExpanded = (act === 'expand');
           if (!data._fromCapacitorNative) {
@@ -3451,62 +3337,56 @@
         return Promise.resolve();
       }
 
-      let _lifecycleInstalled = false;
-      let _pipHooksRegistered = false;
-
       function installLifecycle() {
-        if (_lifecycleInstalled) return;
-        _lifecycleInstalled = true;
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            activateOnBackground('visibilitychange');
+          } else {
+            if (isActive) closeExternalPip('foreground-visible');
+            if (hasCapacitorNativeAvailable()) {
+              flushPendingNativeMediaCommands('visibility-visible').finally(() => {
+                const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+                syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'activity_resumed' });
+              });
+            }
+            scheduleResumeRecheck('visibility-visible');
+          }
+        });
 
-        if (typeof window.YMSResumeCoordinator !== 'undefined' && typeof window.YMSResumeCoordinator.registerHooks === 'function') {
-          if (!_pipHooksRegistered) {
-            _pipHooksRegistered = true;
-            window.YMSResumeCoordinator.registerHooks({
-              onBeforeBackground: (ctx) => {
-                activateOnBackground((ctx && ctx.reason) || 'visibilitychange');
-              },
-              onBeforeReconcile: () => {
-                if (isActive) closeExternalPip('foreground-visible');
-              },
-              onFlushCommands: async (ctx) => {
-                if (hasCapacitorNativeAvailable()) {
-                  await flushPendingNativeMediaCommands((ctx && ctx.source) || 'resume');
-                }
-              },
-              onForegroundReconciled: (ctx) => {
-                const activeSourceNow = (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.getActiveSource === 'function')
-                  ? UnifiedPlaybackController.getActiveSource()
-                  : 'local';
-                if (!(ctx && ctx.nativeOwnsPlayback) && activeSourceNow === 'youtube') {
-                  const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-                  syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: (ctx && ctx.source) || 'resume' });
-                }
-                scheduleResumeRecheck((ctx && ctx.source) || 'resume');
-              }
+        window.addEventListener('pagehide', () => {
+          activateOnBackground('pagehide');
+        });
+
+        window.addEventListener('pageshow', () => {
+          if (!document.hidden) {
+            if (isActive) closeExternalPip('pageshow');
+            if (hasCapacitorNativeAvailable()) {
+              flushPendingNativeMediaCommands('pageshow').finally(() => {
+                const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+                syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'activity_pageshow' });
+              });
+            }
+            scheduleResumeRecheck('pageshow');
+          }
+        });
+
+        window.addEventListener('focus', () => {
+          if (!document.hidden) {
+            scheduleResumeRecheck('window-focus');
+          }
+        });
+
+        // Native WebView / Capacitor Host Lifecycle Hooks
+        window.onAppResumed = () => {
+          if (hasCapacitorNativeAvailable()) {
+            flushPendingNativeMediaCommands('native-onAppResumed').finally(() => {
+              const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+              syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'native_onAppResumed' });
             });
           }
-        } else {
-          document.addEventListener('visibilitychange', () => {
-            if (document.hidden) {
-              activateOnBackground('visibilitychange');
-            } else {
-              if (isActive) closeExternalPip('foreground-visible');
-              scheduleResumeRecheck('visibility_visible');
-            }
-          });
-          window.addEventListener('pagehide', () => activateOnBackground('pagehide'));
-          window.addEventListener('pageshow', () => {
-            if (!document.hidden) {
-              if (isActive) closeExternalPip('pageshow');
-              scheduleResumeRecheck('pageshow');
-            }
-          });
-          window.addEventListener('focus', () => {
-            if (!document.hidden) scheduleResumeRecheck('window-focus');
-          });
-          window.onNativeAppBackgrounded = () => activateOnBackground('native-background');
-        }
-
+          scheduleResumeRecheck('native-onAppResumed');
+        };
+        window.onNativeAppBackgrounded = () => activateOnBackground('native-background');
         window.onNativeAppForegrounded = () => handlePipRestoreAction('native-foreground');
         window.onNativePipAction = (action, payload) => handleNativePipAction(action, payload);
 
@@ -3543,11 +3423,8 @@
               if (!ev || typeof ev.pendingMediaCommandCount === 'undefined' || Number(ev.pendingMediaCommandCount || 0) > 0) {
                 flushPendingNativeMediaCommands('native-resume-event');
               } else if (!document.hidden) {
-                const nativeOwns = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative);
-                if (!nativeOwns) {
-                  const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-                  syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'native_resume_sync' });
-                }
+                const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+                syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'native_resume_sync' });
               }
               refreshNativePermissionsAsync({
                 interactive: false,
@@ -3580,12 +3457,6 @@
               });
             }
 
-            if (window.YMSDiag) {
-              window.YMSDiag.registerListener('fpip:overlayPermissionChanged');
-              window.YMSDiag.registerListener('fpip:floatingOverlayAction');
-              window.YMSDiag.registerListener('fpip:pipModeChanged');
-            }
-
             if (typeof capPlugin.getPipState === 'function') {
               Promise.resolve(capPlugin.getPipState()).then((st) => {
                 if (st && (st.isInPictureInPictureMode || st.active)) {
@@ -3609,35 +3480,35 @@
 
         // Live state propagation across all external surfaces via single unified state hub
         const pushImmediateExternalUpdate = () => {
-          if (typeof window !== 'undefined' && window._ymsApplyingNativeSnapshot) return;
-          const nativeOwns = !!(typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative);
-          if (!nativeOwns) {
-            const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-            syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'immediate_external_update' });
-          }
+          const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+          syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'immediate_external_update' });
           if (!isActive) return;
           if (activeBackend === 'document-pip' && docPipApi) docPipApi.render(true);
         };
 
+        if (typeof syncPlaybackUI === 'function' && !syncPlaybackUI.__ymsFpipV2) {
+          const prevSyncPlaybackUI = syncPlaybackUI;
+          syncPlaybackUI = function(isPlaying) {
+            prevSyncPlaybackUI(isPlaying);
+            pushImmediateExternalUpdate();
+          };
+          syncPlaybackUI.__ymsFpipV2 = true;
+        }
+
         if (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.syncYouTubeNowPlayingUI === 'function' && !UnifiedPlaybackController.syncYouTubeNowPlayingUI.__ymsFpipV2) {
           const prevYtUi = UnifiedPlaybackController.syncYouTubeNowPlayingUI;
-          UnifiedPlaybackController.syncYouTubeNowPlayingUI = function(track, activeToken, opts) {
-            const res = prevYtUi(track, activeToken, opts);
+          UnifiedPlaybackController.syncYouTubeNowPlayingUI = function(track, activeToken) {
+            const res = prevYtUi(track, activeToken);
             pushImmediateExternalUpdate();
             return res;
           };
           UnifiedPlaybackController.syncYouTubeNowPlayingUI.__ymsFpipV2 = true;
         }
 
-        if (typeof audio !== 'undefined' && audio && !audio.dataset.ymsFpipBound) {
-          audio.dataset.ymsFpipBound = '1';
-          const onWvAudioEvent = () => {
-            if (typeof window !== 'undefined' && window.NativeAudioBridgeState && window.NativeAudioBridgeState.usingNative) return;
-            pushImmediateExternalUpdate();
-          };
-          audio.addEventListener('play', onWvAudioEvent);
-          audio.addEventListener('pause', onWvAudioEvent);
-          audio.addEventListener('loadedmetadata', onWvAudioEvent);
+        if (typeof audio !== 'undefined' && audio) {
+          audio.addEventListener('play', pushImmediateExternalUpdate);
+          audio.addEventListener('pause', pushImmediateExternalUpdate);
+          audio.addEventListener('loadedmetadata', pushImmediateExternalUpdate);
         }
       }
 
@@ -3649,21 +3520,7 @@
         installLifecycle();
         if (hasCapacitorNativeAvailable()) {
           refreshNativePermissionsAsync({ interactive: false, source: 'init' });
-          const reconcilePromise = (typeof window.YMSResumeCoordinator !== 'undefined' && typeof window.YMSResumeCoordinator.awaitActiveOrReconcile === 'function')
-            ? Promise.resolve(window.YMSResumeCoordinator.awaitActiveOrReconcile('pip_init'))
-            : ((typeof window.reconcileWithNativePlaybackState === 'function')
-                ? Promise.resolve(window.reconcileWithNativePlaybackState('pip_init'))
-                : Promise.resolve(null));
-          reconcilePromise.then((snap) => {
-            if (snap && snap.nativeEngineActive && snap.hasTrack) {
-              return;
-            }
-            const hasLoaded = (typeof hasAnyTrackLoaded === 'function') ? !!hasAnyTrackLoaded() : false;
-            if (hasLoaded) {
-              const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-              syncAllPlaybackSurfaces(true, { startIfNeeded: playingNow, reason: 'init' });
-            }
-          }).catch(() => {});
+          syncAllPlaybackSurfaces(true, { startIfNeeded: false, reason: 'init' });
         }
       }
 

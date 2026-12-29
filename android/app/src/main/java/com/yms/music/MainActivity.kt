@@ -47,18 +47,10 @@ class MainActivity : BridgeActivity() {
     private var observerRegistered = false
     private var wakeListenerRegistered = false
     private var idleSuspendRunnable: Runnable? = null
-    private var suspendGeneration: Long = 0L
-    private var pageLoaded: Boolean = false
-    private var jsConfirmedReady: Boolean = false
     @Volatile
     private var webViewTimersSuspended: Boolean = false
     @Volatile
-    private var webViewPaused: Boolean = false
-    @Volatile
     private var pendingMediaWakeUntilMs: Long = 0L
-    private var lastObservedPlayingState: Boolean? = null
-    private var lastObservedSource: String? = null
-    private var lastSyncedPipMode: Boolean? = null
     private lateinit var backPressedCallback: OnBackPressedCallback
 
     private val pipMediaReceiver = object : BroadcastReceiver() {
@@ -78,11 +70,11 @@ class MainActivity : BridgeActivity() {
                     if (OverlayManager.isOverlayShowing()) {
                         MusicOverlayService.stop(applicationContext)
                     }
-                    syncWebViewBackgroundTimersForState("screen_off")
+                    syncWebViewBackgroundTimersForState()
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     PlaybackStateStore.updateScreenInteractive(isDeviceScreenInteractive())
-                    syncWebViewBackgroundTimersForState(if (intent.action == Intent.ACTION_USER_PRESENT) "user_present" else "screen_on")
+                    syncWebViewBackgroundTimersForState()
                 }
             }
         }
@@ -102,13 +94,7 @@ class MainActivity : BridgeActivity() {
 
     private val activityPlaybackObserver = object : PlaybackStateStore.StateObserver {
         override fun onUnifiedStateChanged(state: PlaybackStateStore.UnifiedPlaybackState, reason: String) {
-            val stateChanged = lastObservedPlayingState != state.isPlaying || lastObservedSource != state.source
-            lastObservedPlayingState = state.isPlaying
-            lastObservedSource = state.source
-            if (reason == "native_exo_tick" && !stateChanged) {
-                return
-            }
-            syncWebViewBackgroundTimersForState("playback_state:$reason")
+            syncWebViewBackgroundTimersForState()
         }
     }
 
@@ -205,36 +191,18 @@ class MainActivity : BridgeActivity() {
             webViewListenerAttached = true
             bridgeRef.addWebViewListener(object : WebViewListener() {
                 override fun onPageStarted(view: WebView) {
-                    runOnMainThread {
-                        if (isFinishing || isDestroyed || view !== bridge?.webView) return@runOnMainThread
-                        pageLoaded = false
-                        jsConfirmedReady = false
-                        webViewTimersSuspended = false
-                        webViewPaused = false
-                        PlaybackStateStore.updateWebViewLifecycle(
-                            PlaybackStateStore.WebViewLifecyclePhase.INITIALIZING,
-                            "page_started"
-                        )
-                    }
+                    PlaybackStateStore.updateWebViewLifecycle(
+                        PlaybackStateStore.WebViewLifecyclePhase.INITIALIZING,
+                        "page_started"
+                    )
                 }
 
                 override fun onPageLoaded(view: WebView) {
-                    runOnMainThread {
-                        if (isFinishing || isDestroyed || view !== bridge?.webView) return@runOnMainThread
-                        pageLoaded = true
-                        renderRecoveryAttemptsInWindow = 0
-                        val actPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
-                        val isForeground = actPhase == PlaybackStateStore.ActivityLifecyclePhase.RESUMED ||
-                            actPhase == PlaybackStateStore.ActivityLifecyclePhase.STARTED
-                        val nextPhase = when {
-                            webViewTimersSuspended || webViewPaused -> PlaybackStateStore.WebViewLifecyclePhase.SUSPENDED
-                            !isForeground && shouldKeepWebViewTimersAliveInBackground() -> PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE
-                            jsConfirmedReady && isForeground -> PlaybackStateStore.WebViewLifecyclePhase.READY
-                            else -> PlaybackStateStore.WebViewLifecyclePhase.PAGE_LOADED
-                        }
-                        PlaybackStateStore.updateWebViewLifecycle(nextPhase, "page_loaded")
-                        syncWebViewBackgroundTimersForState("page_loaded")
-                    }
+                    PlaybackStateStore.updateWebViewLifecycle(
+                        PlaybackStateStore.WebViewLifecyclePhase.READY,
+                        "page_loaded"
+                    )
+                    renderRecoveryAttemptsInWindow = 0
                 }
 
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -264,10 +232,6 @@ class MainActivity : BridgeActivity() {
         Logger.warn(TAG, "WebView render process gone ($reason); preserveNativeLocal=$keepNativeLocalAlive")
 
         cancelIdleSuspend()
-        pageLoaded = false
-        jsConfirmedReady = false
-        webViewTimersSuspended = false
-        webViewPaused = false
         PlaybackStateStore.handleWebViewDestroyed(applicationContext, reason)
         MediaControllerManager.disconnect()
         if (!keepNativeLocalAlive) {
@@ -322,81 +286,28 @@ class MainActivity : BridgeActivity() {
         }
     }
 
-    private fun runOnMainThread(action: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            action()
-        } else {
-            mainHandler.post {
-                if (!isFinishing && !isDestroyed) {
-                    action()
-                }
-            }
-        }
-    }
-
-    private fun hasValidLoadedWebViewUrl(): Boolean {
-        val url = try { this.bridge?.webView?.url } catch (_: Throwable) { null }
-        return !url.isNullOrBlank() && !url.equals("about:blank", ignoreCase = true)
-    }
-
-    fun confirmWebViewJsReady(reason: String = "js_confirmed_ready"): Boolean {
-        var markedReady = false
-        val confirmTask = {
-            if (!isFinishing && !isDestroyed) {
-                val wv = try { this.bridge?.webView } catch (_: Throwable) { null }
-                val snap = PlaybackStateStore.getLifecycleSnapshot()
-                val isTerminal = snap.webViewPhase == PlaybackStateStore.WebViewLifecyclePhase.DESTROYED ||
-                    snap.webViewPhase == PlaybackStateStore.WebViewLifecyclePhase.RENDER_GONE
-                val hasPage = pageLoaded || hasValidLoadedWebViewUrl()
-                if (wv != null && !isTerminal && hasPage && !webViewTimersSuspended && !webViewPaused) {
-                    pageLoaded = true
-                    jsConfirmedReady = true
-                    val isForeground = snap.activityPhase == PlaybackStateStore.ActivityLifecyclePhase.RESUMED ||
-                        snap.activityPhase == PlaybackStateStore.ActivityLifecyclePhase.STARTED
-                    if (isForeground) {
-                        if (snap.webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.READY) {
-                            PlaybackStateStore.updateWebViewLifecycle(
-                                PlaybackStateStore.WebViewLifecyclePhase.READY,
-                                reason
-                            )
-                        }
-                        markedReady = true
-                    } else if (shouldKeepWebViewTimersAliveInBackground()) {
-                        if (snap.webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE) {
-                            PlaybackStateStore.updateWebViewLifecycle(
-                                PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
-                                reason
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            confirmTask()
-        } else {
-            mainHandler.post(confirmTask)
-        }
-        return markedReady
-    }
-
     fun wakeWebViewForMediaCommand(command: String) {
         val norm = command.lowercase().trim()
         if (norm !in setOf("play", "toggle", "next", "prev", "seek")) return
         pendingMediaWakeUntilMs = SystemClock.elapsedRealtime() + 3500L
-        runOnMainThread {
-            if (isFinishing || isDestroyed || !PlaybackStateStore.isWebViewAlive()) return@runOnMainThread
+        val wakeTask = Runnable {
+            if (isFinishing || isDestroyed || !PlaybackStateStore.isWebViewAlive()) return@Runnable
             cancelIdleSuspend()
-            keepWebViewAlive("media_command:$norm")
+            keepWebViewAlive("media_command:$norm", force = true)
             val actPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
             val isForeground = actPhase == PlaybackStateStore.ActivityLifecyclePhase.RESUMED ||
                 actPhase == PlaybackStateStore.ActivityLifecyclePhase.STARTED
-            if (!isForeground && PlaybackStateStore.getLifecycleSnapshot().webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE) {
+            if (!isForeground) {
                 PlaybackStateStore.updateWebViewLifecycle(
                     PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
                     "media_command:$norm"
                 )
             }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            wakeTask.run()
+        } else {
+            mainHandler.post(wakeTask)
         }
     }
 
@@ -420,68 +331,56 @@ class MainActivity : BridgeActivity() {
     }
 
     private fun cancelIdleSuspend() {
-        suspendGeneration += 1L
         idleSuspendRunnable?.let { mainHandler.removeCallbacks(it) }
         idleSuspendRunnable = null
     }
 
-    private fun syncWebViewBackgroundTimersForState(reason: String = "state_sync") {
-        runOnMainThread {
-            if (isFinishing || isDestroyed || !PlaybackStateStore.isWebViewAlive()) {
-                cancelIdleSuspend()
-                return@runOnMainThread
-            }
-            val snap = PlaybackStateStore.getLifecycleSnapshot()
-            val actPhase = snap.activityPhase
-            val isActivityInForeground = actPhase == PlaybackStateStore.ActivityLifecyclePhase.RESUMED ||
-                actPhase == PlaybackStateStore.ActivityLifecyclePhase.STARTED
+    private fun syncWebViewBackgroundTimersForState() {
+        if (!PlaybackStateStore.isWebViewAlive()) {
+            cancelIdleSuspend()
+            return
+        }
+        val actPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
+        val isActivityInForeground = actPhase == PlaybackStateStore.ActivityLifecyclePhase.RESUMED ||
+            actPhase == PlaybackStateStore.ActivityLifecyclePhase.STARTED
 
-            if (isActivityInForeground) {
-                cancelIdleSuspend()
-                val didResume = keepWebViewAlive(reason)
-                val curWvPhase = snap.webViewPhase
-                val hasLoadedPage = pageLoaded || hasValidLoadedWebViewUrl()
-                val targetPhase = when {
-                    !hasLoadedPage -> PlaybackStateStore.WebViewLifecyclePhase.INITIALIZING
-                    didResume -> PlaybackStateStore.WebViewLifecyclePhase.RESUMING
-                    curWvPhase == PlaybackStateStore.WebViewLifecyclePhase.SUSPENDED ||
-                        curWvPhase == PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE ||
-                        curWvPhase == PlaybackStateStore.WebViewLifecyclePhase.RESUMING ->
-                        if (jsConfirmedReady) PlaybackStateStore.WebViewLifecyclePhase.READY
-                        else PlaybackStateStore.WebViewLifecyclePhase.RESUMING
-                    curWvPhase == PlaybackStateStore.WebViewLifecyclePhase.READY && jsConfirmedReady ->
-                        PlaybackStateStore.WebViewLifecyclePhase.READY
-                    else -> PlaybackStateStore.WebViewLifecyclePhase.PAGE_LOADED
-                }
-                if (curWvPhase != targetPhase) {
-                    PlaybackStateStore.updateWebViewLifecycle(targetPhase, reason)
-                }
-                return@runOnMainThread
+        if (isActivityInForeground) {
+            cancelIdleSuspend()
+            keepWebViewAlive("activity_foreground", force = false)
+            if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.READY) {
+                PlaybackStateStore.updateWebViewLifecycle(
+                    PlaybackStateStore.WebViewLifecyclePhase.READY,
+                    "activity_foreground"
+                )
             }
+            return
+        }
 
-            if (shouldKeepWebViewTimersAliveInBackground()) {
-                cancelIdleSuspend()
-                keepWebViewAlive("background_media_active:$reason")
-                if (snap.webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE) {
-                    PlaybackStateStore.updateWebViewLifecycle(
-                        PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
-                        reason
-                    )
-                }
-                return@runOnMainThread
+        if (shouldKeepWebViewTimersAliveInBackground()) {
+            cancelIdleSuspend()
+            keepWebViewAlive("background_media_active", force = false)
+            if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE) {
+                PlaybackStateStore.updateWebViewLifecycle(
+                    PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
+                    "background_media_active"
+                )
             }
+            return
+        }
 
-            // Delay idle timer suspension slightly so JS pause/stop handlers finish persisting state cleanly.
-            if (idleSuspendRunnable == null && !(webViewTimersSuspended && webViewPaused)) {
-                val scheduledToken = ++suspendGeneration
-                val task = Runnable {
-                    if (scheduledToken != suspendGeneration) return@Runnable
-                    idleSuspendRunnable = null
-                    suspendWebViewTimersIfIdle("background_idle_suspended")
+        // Delay idle timer suspension slightly so JS pause/stop handlers finish persisting state cleanly.
+        if (idleSuspendRunnable == null) {
+            val task = Runnable {
+                idleSuspendRunnable = null
+                val curPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
+                val stillBackground = curPhase == PlaybackStateStore.ActivityLifecyclePhase.PAUSED ||
+                    curPhase == PlaybackStateStore.ActivityLifecyclePhase.STOPPED
+                if (stillBackground && PlaybackStateStore.isWebViewAlive() && !shouldKeepWebViewTimersAliveInBackground()) {
+                    suspendWebViewTimersIfIdle()
                 }
-                idleSuspendRunnable = task
-                mainHandler.postDelayed(task, BACKGROUND_SUSPEND_DELAY_MS)
             }
+            idleSuspendRunnable = task
+            mainHandler.postDelayed(task, BACKGROUND_SUSPEND_DELAY_MS)
         }
     }
 
@@ -596,18 +495,11 @@ class MainActivity : BridgeActivity() {
             lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
         if (isInPictureInPictureMode) {
-            cancelIdleSuspend()
-            keepWebViewAlive("pip_mode")
-        } else if (appVisibleAfterExit) {
-            cancelIdleSuspend()
-            jsConfirmedReady = false
+            keepWebViewAlive("pip_mode", force = true)
         }
         syncWebViewPipPresentation(isInPictureInPictureMode)
         PipManager.onActivityPipModeChanged(applicationContext, isInPictureInPictureMode, appVisibleAfterExit)
-        syncWebViewBackgroundTimersForState(if (isInPictureInPictureMode) "pip_entered" else "pip_exited")
-        if (appVisibleAfterExit) {
-            YMSNativePlugin.dispatchAppStateToJs(true)
-        }
+        syncWebViewBackgroundTimersForState()
     }
 
     override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {
@@ -628,8 +520,7 @@ class MainActivity : BridgeActivity() {
                 false
             }
             if (transitioning) {
-                cancelIdleSuspend()
-                keepWebViewAlive("pip_transition")
+                keepWebViewAlive("pip_transition", force = true)
                 syncWebViewPipPresentation(true)
             }
             PipManager.onActivityPipUiStateChanged(applicationContext, stashed, transitioning)
@@ -645,12 +536,11 @@ class MainActivity : BridgeActivity() {
 
     override fun onStart() {
         super.onStart()
-        cancelIdleSuspend()
         PlaybackStateStore.updateActivityLifecycle(
             PlaybackStateStore.ActivityLifecyclePhase.STARTED,
             "activity_started"
         )
-        syncWebViewBackgroundTimersForState("activity_started")
+        syncWebViewBackgroundTimersForState()
     }
 
     override fun onResume() {
@@ -661,39 +551,53 @@ class MainActivity : BridgeActivity() {
             PlaybackStateStore.ActivityLifecyclePhase.RESUMED,
             "activity_resumed"
         )
-        // Resume WebView only if it was actually suspended, and never mark READY
-        // before the page exists and JavaScript confirms UI readiness.
-        syncWebViewBackgroundTimersForState("activity_resumed")
-        PipManager.attachActivity(this)
         if (PlaybackStateStore.isWebViewAlive()) {
-            val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
-            if (inPip || lastSyncedPipMode == true) {
-                syncWebViewPipPresentation(inPip)
-            }
+            keepWebViewAlive("activity_resumed", force = true)
+            PlaybackStateStore.updateWebViewLifecycle(
+                PlaybackStateStore.WebViewLifecyclePhase.READY,
+                "activity_resumed"
+            )
         }
+        PipManager.attachActivity(this)
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        syncWebViewPipPresentation(inPip)
         PipManager.onActivityResumed(applicationContext)
         YMSNativePlugin.dispatchAppStateToJs(true)
     }
 
     override fun onPause() {
         super.onPause()
-        jsConfirmedReady = false
         PlaybackStateStore.updateActivityLifecycle(
             PlaybackStateStore.ActivityLifecyclePhase.PAUSED,
             "activity_paused"
         )
         // Keep WebView alive ONLY while YouTube background playback or System PiP requires it.
-        syncWebViewBackgroundTimersForState("activity_paused")
+        if (shouldKeepWebViewTimersAliveInBackground()) {
+            keepWebViewAlive("activity_paused_playing", force = true)
+            PlaybackStateStore.updateWebViewLifecycle(
+                PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
+                "activity_paused_playing"
+            )
+        } else {
+            syncWebViewBackgroundTimersForState()
+        }
     }
 
     override fun onStop() {
         super.onStop()
-        jsConfirmedReady = false
         PlaybackStateStore.updateActivityLifecycle(
             PlaybackStateStore.ActivityLifecyclePhase.STOPPED,
             "activity_stopped"
         )
-        syncWebViewBackgroundTimersForState("activity_stopped")
+        if (shouldKeepWebViewTimersAliveInBackground()) {
+            keepWebViewAlive("activity_stopped_playing", force = true)
+            PlaybackStateStore.updateWebViewLifecycle(
+                PlaybackStateStore.WebViewLifecyclePhase.BACKGROUND_ACTIVE,
+                "activity_stopped_playing"
+            )
+        } else {
+            syncWebViewBackgroundTimersForState()
+        }
         PipManager.onActivityStopped(applicationContext)
         YMSNativePlugin.dispatchAppStateToJs(false)
     }
@@ -742,10 +646,6 @@ class MainActivity : BridgeActivity() {
                 NativeLocalAudioEngine.hasLoadedQueue() &&
                 NativeLocalAudioEngine.isPlaying()) || pausedLocalReclaimed
 
-            pageLoaded = false
-            jsConfirmedReady = false
-            webViewTimersSuspended = false
-            webViewPaused = false
             PlaybackStateStore.updateActivityLifecycle(
                 PlaybackStateStore.ActivityLifecyclePhase.DESTROYED,
                 "activity_destroyed"
@@ -761,74 +661,27 @@ class MainActivity : BridgeActivity() {
         super.onDestroy()
     }
 
-    private fun keepWebViewAlive(reason: String): Boolean {
-        if (isFinishing || isDestroyed) return false
-        val wv = try { this.bridge?.webView } catch (_: Throwable) { null } ?: return false
-        var resumedAny = false
-        if (webViewPaused) {
-            try {
-                wv.onResume()
-                webViewPaused = false
-                resumedAny = true
-            } catch (_: Throwable) {
-                Logger.warn(TAG, "keepWebViewAlive onResume warning ($reason)")
-            }
-        }
-        if (webViewTimersSuspended) {
-            try {
-                wv.resumeTimers()
-                webViewTimersSuspended = false
-                resumedAny = true
-            } catch (_: Throwable) {
-                Logger.warn(TAG, "keepWebViewAlive resumeTimers warning ($reason)")
-            }
-        }
-        if (resumedAny) {
-            PlaybackStateStore.recordDiag(
-                phase = "native_lifecycle",
-                event = "webview_resumed_from_suspend",
-                detail = "reason=$reason"
-            )
-        }
-        return resumedAny
-    }
-
-    private fun suspendWebViewTimersIfIdle(reason: String = "background_idle_suspended") {
-        if (isFinishing || isDestroyed) return
-        val actPhase = PlaybackStateStore.getLifecycleSnapshot().activityPhase
-        val stillBackground = actPhase == PlaybackStateStore.ActivityLifecyclePhase.PAUSED ||
-            actPhase == PlaybackStateStore.ActivityLifecyclePhase.STOPPED
-        if (!stillBackground || !PlaybackStateStore.isWebViewAlive() || shouldKeepWebViewTimersAliveInBackground()) {
-            return
-        }
-        if (webViewTimersSuspended && webViewPaused) {
-            if (PlaybackStateStore.getLifecycleSnapshot().webViewPhase != PlaybackStateStore.WebViewLifecyclePhase.SUSPENDED) {
-                PlaybackStateStore.updateWebViewLifecycle(
-                    PlaybackStateStore.WebViewLifecyclePhase.SUSPENDED,
-                    reason
-                )
-            }
-            return
-        }
+    private fun keepWebViewAlive(reason: String, force: Boolean = false) {
+        if (!force && !webViewTimersSuspended) return
         try {
             val wv = this.bridge?.webView ?: return
-            if (!webViewTimersSuspended) {
-                wv.pauseTimers()
-                webViewTimersSuspended = true
-            }
-            if (!webViewPaused) {
-                wv.onPause()
-                webViewPaused = true
-            }
-            jsConfirmedReady = false
+            wv.onResume()
+            wv.resumeTimers()
+            webViewTimersSuspended = false
+        } catch (_: Throwable) {
+            Logger.warn(TAG, "keepWebViewAlive warning ($reason)")
+        }
+    }
+
+    private fun suspendWebViewTimersIfIdle() {
+        try {
+            val wv = this.bridge?.webView ?: return
+            wv.pauseTimers()
+            wv.onPause()
+            webViewTimersSuspended = true
             PlaybackStateStore.updateWebViewLifecycle(
                 PlaybackStateStore.WebViewLifecyclePhase.SUSPENDED,
-                reason
-            )
-            PlaybackStateStore.recordDiag(
-                phase = "native_lifecycle",
-                event = "webview_suspended_idle",
-                detail = "reason=$reason"
+                "background_idle_suspended"
             )
         } catch (_: Throwable) {
             // Keep safe on WebView lifecycle edge cases
@@ -836,7 +689,6 @@ class MainActivity : BridgeActivity() {
     }
 
     private fun syncWebViewPipPresentation(inPip: Boolean) {
-        lastSyncedPipMode = inPip
         try {
             val wv = this.bridge?.webView ?: return
             val jsFlag = if (inPip) "true" else "false"

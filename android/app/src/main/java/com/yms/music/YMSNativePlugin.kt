@@ -349,16 +349,14 @@ class YMSNativePlugin : Plugin() {
                     }
                     snapshot.put("available", true)
                     snapshot.put("reason", reason)
-                    if (reason != "native_exo_tick") {
-                        PlaybackStateStore.recordDiag(
-                            phase = "native_plugin_emit",
-                            event = reason,
-                            detail = "playing=${snapshot.optBoolean("isPlaying", false)} posMs=${snapshot.optLong("positionMs", 0L)}",
-                            trackId = snapshot.optString("trackId", ""),
-                            trackGeneration = snapshot.optLong("trackGeneration", -1L),
-                            queueIndex = snapshot.optInt("queueIndex", -1)
-                        )
-                    }
+                    PlaybackStateStore.recordDiag(
+                        phase = "native_plugin_emit",
+                        event = reason,
+                        detail = "playing=${snapshot.optBoolean("isPlaying", false)} posMs=${snapshot.optLong("positionMs", 0L)}",
+                        trackId = snapshot.optString("trackId", ""),
+                        trackGeneration = snapshot.optLong("trackGeneration", -1L),
+                        queueIndex = snapshot.optInt("queueIndex", -1)
+                    )
                     notifyListeners(EVENT_NATIVE_PLAYBACK_STATE, snapshot, false)
                 } catch (err: Throwable) {
                     Logger.warn(TAG, "Failed to emit nativePlaybackStateChanged: ${err.message}")
@@ -1112,14 +1110,6 @@ class YMSNativePlugin : Plugin() {
 
     @PluginMethod
     fun consumePendingMediaCommands(call: PluginCall) {
-        if (call.data.optBoolean("ready", false)) {
-            val readyReason = call.data.optString("reason", "ready")
-            (activity as? MainActivity)?.let { act ->
-                act.runOnUiThread {
-                    act.confirmWebViewJsReady("pending_commands_flush:$readyReason")
-                }
-            }
-        }
         val commands = PlaybackStateStore.drainPendingCommands()
         val arr = JSArray()
         for (cmd in commands) {
@@ -1131,30 +1121,6 @@ class YMSNativePlugin : Plugin() {
             put("count", commands.size)
             put("commands", arr)
         })
-    }
-
-    @PluginMethod
-    fun confirmWebViewReady(call: PluginCall) {
-        val reason = call.getString("reason")?.takeIf { it.isNotBlank() } ?: "js_confirmed_ready"
-        val act = activity as? MainActivity
-        if (act == null || act.isFinishing || act.isDestroyed) {
-            call.resolve(JSObject().apply {
-                put("available", true)
-                put("success", false)
-                put("markedReady", false)
-                put("lifecycle", PlaybackStateStore.getLifecycleSnapshot().toJSObject())
-            })
-            return
-        }
-        act.runOnUiThread {
-            val marked = act.confirmWebViewJsReady(reason)
-            call.resolve(JSObject().apply {
-                put("available", true)
-                put("success", true)
-                put("markedReady", marked)
-                put("lifecycle", PlaybackStateStore.getLifecycleSnapshot().toJSObject())
-            })
-        }
     }
 
     @PluginMethod

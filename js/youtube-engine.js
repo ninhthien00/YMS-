@@ -1463,49 +1463,15 @@ var YouTubeEngine = (() => {
   }
 
   function isPlaying() {
-    if (player && playerReady && typeof player.getPlayerState === 'function') {
-      try {
-        const ps = player.getPlayerState();
-        if (ps === 1) return true;
-        if (ps === 2 || ps === 0 || ps === 5 || ps === -1) return false;
-      } catch (e) {}
-    }
     return state === 'PLAYING';
   }
 
   function isBuffering() {
-    if (player && playerReady && typeof player.getPlayerState === 'function') {
-      try {
-        return player.getPlayerState() === 3;
-      } catch (e) {}
-    }
     return state === 'BUFFERING';
   }
 
   function getCurrentTrack() {
     return currentTrack;
-  }
-
-  function getPlaybackSnapshot() {
-    const hasLivePlayer = !!(player && playerReady && typeof player.getPlayerState === 'function');
-    const videoId = currentTrack && currentTrack.videoId ? String(currentTrack.videoId) : '';
-    const livePlaying = isPlaying();
-    const liveBuffering = isBuffering();
-    const curSec = Math.max(0, Number(getCurrentTime()) || 0);
-    const durSec = Math.max(0, Number(getDuration()) || 0);
-    return {
-      source: 'youtube',
-      videoId,
-      trackId: videoId ? ('yt:' + videoId) : '',
-      title: currentTrack && currentTrack.title ? String(currentTrack.title) : '',
-      coverSrc: currentTrack && (currentTrack.thumbnail || currentTrack.cover) ? String(currentTrack.thumbnail || currentTrack.cover) : '',
-      isPlaying: livePlaying,
-      isBuffering: liveBuffering,
-      currentTime: durSec > 0 ? Math.min(durSec, curSec) : curSec,
-      duration: durSec,
-      updatedAt: Date.now(),
-      stateSource: hasLivePlayer ? 'yt_player_live' : 'yt_cached'
-    };
   }
 
   function restorePausedTrack(track) {
@@ -1576,7 +1542,6 @@ var YouTubeEngine = (() => {
     isPlaying,
     isBuffering,
     getCurrentTrack,
-    getPlaybackSnapshot,
     restorePausedTrack,
     getResults,
     getNextPageToken,
@@ -3108,7 +3073,7 @@ var YouTubeOAuthModule = (() => {
           }
         });
       }
-      if (!window.YMSResumeCoordinator && typeof window.YMSNative.onAppStateChange === 'function') {
+      if (typeof window.YMSNative.onAppStateChange === 'function') {
         window.YMSNative.onAppStateChange((ev) => {
           if (ev && ev.isActive) {
             onAppResume();
@@ -3805,22 +3770,14 @@ var YouTubeOAuthModule = (() => {
     if (resumeHooksAttached) return;
     resumeHooksAttached = true;
     try {
-      if (window.YMSResumeCoordinator && typeof window.YMSResumeCoordinator.registerHooks === 'function') {
-        window.YMSResumeCoordinator.registerHooks({
-          onForegroundReconciled: () => {
-            onAppResume();
-          }
-        });
-      } else {
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) {
-            onAppResume();
-          }
-        });
-        window.addEventListener('pageshow', () => {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
           onAppResume();
-        });
-      }
+        }
+      });
+      window.addEventListener('pageshow', () => {
+        onAppResume();
+      });
       window.addEventListener('hashchange', async () => {
         const h = String(window.location.hash || '');
         if (h.includes('access_token=') || h.includes('error=')) {
@@ -7780,17 +7737,9 @@ function initYouTubeEngine() {
       try { YouTubeLibraryModule.renderDiscoverView(); } catch (e) {}
     }
   });
-  if (window.YMSResumeCoordinator && typeof window.YMSResumeCoordinator.registerHooks === 'function') {
-    window.YMSResumeCoordinator.registerHooks({
-      onForegroundReconciled: () => {
-        YouTubeEngine.checkAutoQuotaRecovery(true);
-      }
-    });
-  } else {
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) YouTubeEngine.checkAutoQuotaRecovery(true);
-    });
-  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) YouTubeEngine.checkAutoQuotaRecovery(true);
+  });
 
   const playerTabEl = document.getElementById('tab-player');
   const playerStageEl = document.querySelector('#tab-player .art-container-outer');

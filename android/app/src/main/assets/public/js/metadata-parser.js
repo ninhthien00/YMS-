@@ -383,21 +383,19 @@ function bindSongCoverImg(imgEl, songOrMeta) {
   const rawUrl = targetObj && targetObj.coverUrl ? targetObj.coverUrl : defaultSvgCover;
   const isDeadBlob = String(rawUrl).startsWith('blob:') && !activeCoverUrls.has(rawUrl);
   const initialUrl = isDeadBlob ? defaultSvgCover : rawUrl;
-  const cachedEntry = fp && coverThumbCache.has(fp) ? coverThumbCache.get(fp) : null;
-  if (cachedEntry) {
-    touchCoverCacheEntry(fp, cachedEntry);
-    if (cachedEntry.url && targetObj && typeof targetObj === 'object' && 'coverUrl' in targetObj) {
-      targetObj.coverUrl = cachedEntry.url;
-    }
-  }
-  const resolvedUrl = (cachedEntry && cachedEntry.url) ? cachedEntry.url : initialUrl;
-  if (imgEl.getAttribute('src') !== resolvedUrl) {
-    imgEl.src = resolvedUrl;
-  }
+  imgEl.src = initialUrl;
 
   if (fp) {
-    if (cachedEntry && cachedEntry.url) {
-      return;
+    if (coverThumbCache.has(fp)) {
+      const cached = coverThumbCache.get(fp);
+      touchCoverCacheEntry(fp, cached);
+      if (cached && cached.url) {
+        imgEl.src = cached.url;
+        if (targetObj && typeof targetObj === 'object' && 'coverUrl' in targetObj) {
+          targetObj.coverUrl = cached.url;
+        }
+        return;
+      }
     }
     if (isDefaultCover(initialUrl)) {
       imgEl.dataset.coverFp = fp;

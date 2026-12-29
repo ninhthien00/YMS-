@@ -17,8 +17,6 @@ let vizCssWidth = typeof window !== 'undefined' ? window.innerWidth : 360;
 let vizCssHeight = 124;
 let vizBackingW = 0;
 let vizBackingH = 0;
-let vizDpr = 0;
-let vizResumeWarmupFrames = 0;
 let canvas = null;
 let canvasCtx = null;
 
@@ -131,8 +129,7 @@ function isVisualizerPlaybackActive() {
 
 function shouldRunVisualizer() {
   const vp = getVizPerf();
-  const isHidden = !!document.hidden || document.body.classList.contains('app-hidden');
-  if (!vp.enabled || !canvasCtx || isHidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) return false;
+  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) return false;
   if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) return false;
   if (isVisualizerPlaybackActive()) return true;
   if (vp.reducedMotion || !vp.idleEnabled) return false;
@@ -145,13 +142,8 @@ function stopVisualizerLoop(clearCanvas = false) {
     cancelAnimationFrame(vizRafId);
     vizRafId = null;
   }
-  const wasRunning = visualizerRunning;
   visualizerRunning = false;
   lastVizDrawTs = 0;
-  lastVizIdleDrawTs = 0;
-  if (wasRunning && typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
-    window.YMSDiag.setLoopActive('visualizer_raf', false, { clearCanvas: !!clearCanvas });
-  }
   if (clearCanvas && canvasCtx) {
     canvasCtx.clearRect(0, 0, vizCssWidth, vizCssHeight);
   }
@@ -161,16 +153,11 @@ function resizeCanvas() {
   if (!canvas || !canvasCtx) return;
   const vp = getVizPerf();
   const dpr = Math.min(window.devicePixelRatio || 1, vp.dprCap);
-  const nextCssW = window.innerWidth;
-  const nextCssH = 124;
-  const nextW = Math.floor(nextCssW * dpr);
-  const nextH = Math.floor(nextCssH * dpr);
-  const sizeChanged = (nextW !== vizBackingW || nextH !== vizBackingH);
-  const dprChanged = (dpr !== vizDpr);
-  vizCssWidth = nextCssW;
-  vizCssHeight = nextCssH;
-
-  if (sizeChanged) {
+  vizCssWidth = window.innerWidth;
+  vizCssHeight = 124;
+  const nextW = Math.floor(vizCssWidth * dpr);
+  const nextH = Math.floor(vizCssHeight * dpr);
+  if (nextW !== vizBackingW || nextH !== vizBackingH) {
     vizBackingW = nextW;
     vizBackingH = nextH;
     canvas.width = nextW;
@@ -179,22 +166,19 @@ function resizeCanvas() {
     vizGradCache.barsKey = '';
     vizGradCache.waveKey = '';
   }
-  if (sizeChanged || dprChanged) {
-    vizDpr = dpr;
-    canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    canvasCtx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in canvasCtx) {
-      canvasCtx.imageSmoothingQuality = vp.tier === 'low' ? 'medium' : 'high';
-    }
-    if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.recordCanvasResize === 'function') {
-      window.YMSDiag.recordCanvasResize(nextW, nextH, dpr);
-    }
+  canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvasCtx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in canvasCtx) {
+    canvasCtx.imageSmoothingQuality = vp.tier === 'low' ? 'medium' : 'high';
   }
 
   if (!cachedTabLyricsEl) cachedTabLyricsEl = document.getElementById('tab-lyrics');
+  if (cachedTabLyricsEl?.classList.contains('active') && typeof resumeAutoScroll === 'function') {
+    resumeAutoScroll(true);
+  }
   if (typeof updateYouTubeDockGeometry === 'function') updateYouTubeDockGeometry();
   if (shouldRunVisualizer()) startVisualizerLoop();
-  else stopVisualizerLoop(!vp.enabled || (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')));
+  else stopVisualizerLoop(true);
 }
 
 let audioCtxResumeHooksBound = false;
@@ -256,20 +240,11 @@ function initAudioNodes() {
   }
 }
 
-function syncVisualizerStyleClass() {
-  if (!canvas) return;
-  const st = window.visualizerStyle || 'liquid';
-  canvas.classList.toggle('viz-style-liquid', st === 'liquid');
-  canvas.classList.toggle('viz-style-bars', st === 'bars');
-  canvas.classList.toggle('viz-style-waveform', st === 'waveform');
-}
-
 function setVisualizerStyle(style) {
   if (window.visualizerStyle === style) return;
   window.visualizerStyle = style;
   safeSetStorage('yms_viz_style', style);
   setSegmentedActive('seg-viz-style', style);
-  syncVisualizerStyleClass();
   if (shouldRunVisualizer()) startVisualizerLoop();
   else stopVisualizerLoop(true);
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
@@ -278,24 +253,14 @@ function setVisualizerStyle(style) {
 
 function startVisualizerLoop() {
   if (!shouldRunVisualizer()) {
-    const vp = getVizPerf();
-    const shouldClear = !vp.enabled || (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform'));
-    stopVisualizerLoop(shouldClear);
+    stopVisualizerLoop(true);
     return;
   }
   if (visualizerRunning && vizRafId !== null) return;
-  if (vizRafId !== null) {
-    cancelAnimationFrame(vizRafId);
-    vizRafId = null;
-  }
   visualizerRunning = true;
-  vizResumeWarmupFrames = 5;
-  lastVizTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  lastVizTs = performance.now();
   lastVizIdleDrawTs = 0;
   lastVizDrawTs = 0;
-  if (typeof window !== 'undefined' && window.YMSDiag && typeof window.YMSDiag.setLoopActive === 'function') {
-    window.YMSDiag.setLoopActive('visualizer_raf', true, { style: visualizerStyle });
-  }
   vizRafId = requestAnimationFrame(drawVisualizer);
 }
 
@@ -397,13 +362,12 @@ function strokeSmoothLiquidCrest(ctx, points, count = points.length) {
 function drawVisualizer(now) {
   vizRafId = null;
   const vp = getVizPerf();
-  const isHidden = !!document.hidden || document.body.classList.contains('app-hidden');
-  if (!vp.enabled || !canvasCtx || !vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) {
+  if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) {
     stopVisualizerLoop(true);
     return;
   }
-  if (isHidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) {
-    stopVisualizerLoop(false);
+  if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) {
+    stopVisualizerLoop(true);
     return;
   }
 
@@ -418,7 +382,7 @@ function drawVisualizer(now) {
     return;
   }
 
-  const frameNow = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const frameNow = now || performance.now();
   const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.92;
   if (minFrameMs > 0 && lastVizDrawTs && (frameNow - lastVizDrawTs) < minFrameMs) {
     visualizerRunning = true;
@@ -431,11 +395,8 @@ function drawVisualizer(now) {
   visualizerRunning = true;
   vizRafId = requestAnimationFrame(drawVisualizer);
 
-  const maxDt = vizResumeWarmupFrames > 0 ? 0.033 : 0.08;
-  const dt = Math.min(maxDt, Math.max(0.001, (frameNow - lastVizTs) / 1000));
+  const dt = Math.min(0.08, Math.max(0.001, (frameNow - lastVizTs) / 1000));
   lastVizTs = frameNow;
-  const warmupFactor = vizResumeWarmupFrames > 0 ? (1 - (vizResumeWarmupFrames / 7)) : 1.0;
-  if (vizResumeWarmupFrames > 0) vizResumeWarmupFrames -= 1;
 
   const W = vizCssWidth;
   const H = vizCssHeight;
@@ -471,17 +432,17 @@ function drawVisualizer(now) {
 
   const shapedBass = Math.pow(rawBass, 1.38);
   const targetActivity = isPlaying ? 1 : 0;
-  const actRate = (isPlaying ? 7.5 : (vp.idleEnabled ? 3.2 : 5.5)) * warmupFactor;
+  const actRate = isPlaying ? 7.5 : (vp.idleEnabled ? 3.2 : 5.5);
   fluidState.activityMix += (targetActivity - fluidState.activityMix) * (1 - Math.exp(-dt * actRate));
 
-  const bassRate = (shapedBass > fluidState.smoothBass ? 18.0 : 6.5) * warmupFactor;
+  const bassRate = shapedBass > fluidState.smoothBass ? 18.0 : 6.5;
   fluidState.smoothBass += (shapedBass - fluidState.smoothBass) * (1 - Math.exp(-dt * bassRate));
-  fluidState.smoothMid += (rawMid - fluidState.smoothMid) * (1 - Math.exp(-dt * 10.0 * warmupFactor));
-  fluidState.smoothTreble += (rawTreble - fluidState.smoothTreble) * (1 - Math.exp(-dt * 14.0 * warmupFactor));
+  fluidState.smoothMid += (rawMid - fluidState.smoothMid) * (1 - Math.exp(-dt * 10.0));
+  fluidState.smoothTreble += (rawTreble - fluidState.smoothTreble) * (1 - Math.exp(-dt * 14.0));
 
   const bassDelta = Math.max(0, shapedBass - fluidState.prevBass);
   fluidState.prevBass = shapedBass;
-  if (bassDelta > 0.055 && isPlaying && vizResumeWarmupFrames === 0) {
+  if (bassDelta > 0.055 && isPlaying) {
     fluidState.bassImpulse = Math.min(1.0, fluidState.bassImpulse + bassDelta * 2.6);
   }
   fluidState.bassImpulse *= Math.exp(-dt * 4.2);
@@ -559,30 +520,30 @@ function drawVisualizer(now) {
       const qAct = actBucket / 25;
 
       const grad1 = canvasCtx.createLinearGradient(0, H * 0.25, 0, H);
-      grad1.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, ${0.36 + qAct * 0.16})`);
-      grad1.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.03)`);
+      grad1.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, ${0.30 + qAct * 0.14})`);
+      grad1.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.02)`);
       vizGradCache.grad1 = grad1;
-      vizGradCache.stroke1 = `rgba(${sR}, ${sG}, ${sB}, ${0.42 + qAct * 0.22})`;
+      vizGradCache.stroke1 = `rgba(${sR}, ${sG}, ${sB}, ${0.34 + qAct * 0.20})`;
 
       const grad2 = canvasCtx.createLinearGradient(0, H * 0.3, 0, H);
-      grad2.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, ${0.52 + qAct * 0.22})`);
-      grad2.addColorStop(0.65, `rgba(${pR}, ${pG}, ${pB}, ${0.25 + qAct * 0.12})`);
-      grad2.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.04)`);
+      grad2.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, ${0.44 + qAct * 0.20})`);
+      grad2.addColorStop(0.65, `rgba(${pR}, ${pG}, ${pB}, ${0.20 + qAct * 0.10})`);
+      grad2.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.03)`);
       vizGradCache.grad2 = grad2;
-      vizGradCache.stroke2 = `rgba(${pR}, ${pG}, ${pB}, ${0.64 + qAct * 0.22})`;
+      vizGradCache.stroke2 = `rgba(${pR}, ${pG}, ${pB}, ${0.56 + qAct * 0.22})`;
 
       const grad3 = canvasCtx.createLinearGradient(0, H * 0.42, 0, H);
-      grad3.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, ${0.30 + qAct * 0.18})`);
-      grad3.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.03)`);
+      grad3.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, ${0.24 + qAct * 0.16})`);
+      grad3.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.02)`);
       vizGradCache.grad3 = grad3;
-      vizGradCache.stroke3 = `rgba(${hlR}, ${hlG}, ${hlB}, ${0.50 + qAct * 0.24})`;
+      vizGradCache.stroke3 = `rgba(${hlR}, ${hlG}, ${hlB}, ${0.42 + qAct * 0.24})`;
     }
 
     canvasCtx.fillStyle = vizGradCache.grad1;
     drawSmoothLiquidCurve(canvasCtx, vizBackPts, H, segments + 1);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.6;
+    canvasCtx.lineWidth = 1.2;
     canvasCtx.strokeStyle = vizGradCache.stroke1;
     strokeSmoothLiquidCrest(canvasCtx, vizBackPts, segments + 1);
 
@@ -590,7 +551,7 @@ function drawVisualizer(now) {
     drawSmoothLiquidCurve(canvasCtx, vizMidPts, H, segments + 1);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 2.0;
+    canvasCtx.lineWidth = 1.6;
     canvasCtx.strokeStyle = vizGradCache.stroke2;
     strokeSmoothLiquidCrest(canvasCtx, vizMidPts, segments + 1);
 
@@ -598,7 +559,7 @@ function drawVisualizer(now) {
     drawSmoothLiquidCurve(canvasCtx, vizFrontPts, H, segments + 1);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.7;
+    canvasCtx.lineWidth = 1.3;
     canvasCtx.strokeStyle = vizGradCache.stroke3;
     strokeSmoothLiquidCrest(canvasCtx, vizFrontPts, segments + 1);
 
@@ -614,9 +575,9 @@ function drawVisualizer(now) {
     if (vizGradCache.barsKey !== bKey) {
       vizGradCache.barsKey = bKey;
       const barGrad = canvasCtx.createLinearGradient(0, H * 0.18, 0, H);
-      barGrad.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, 0.84)`);
-      barGrad.addColorStop(0.55, `rgba(${pR}, ${pG}, ${pB}, 0.66)`);
-      barGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.24)`);
+      barGrad.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, 0.76)`);
+      barGrad.addColorStop(0.55, `rgba(${pR}, ${pG}, ${pB}, 0.58)`);
+      barGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.20)`);
       vizGradCache.barGrad = barGrad;
     }
     canvasCtx.fillStyle = vizGradCache.barGrad;
@@ -653,22 +614,22 @@ function drawVisualizer(now) {
     if (vizGradCache.waveKey !== wKey) {
       vizGradCache.waveKey = wKey;
       const waveGrad = canvasCtx.createLinearGradient(0, H * 0.22, 0, H);
-      waveGrad.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, 0.34)`);
-      waveGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.03)`);
+      waveGrad.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, 0.28)`);
+      waveGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.02)`);
       vizGradCache.waveGrad = waveGrad;
-      vizGradCache.waveStrokeEcho = `rgba(${sR}, ${sG}, ${sB}, 0.52)`;
-      vizGradCache.waveStrokeMain = `rgba(${hlR}, ${hlG}, ${hlB}, 0.86)`;
+      vizGradCache.waveStrokeEcho = `rgba(${sR}, ${sG}, ${sB}, 0.44)`;
+      vizGradCache.waveStrokeMain = `rgba(${hlR}, ${hlG}, ${hlB}, 0.78)`;
     }
 
     canvasCtx.fillStyle = vizGradCache.waveGrad;
     drawSmoothLiquidCurve(canvasCtx, vizWavePts, H, sliceCount);
     canvasCtx.fill();
 
-    canvasCtx.lineWidth = 1.8;
+    canvasCtx.lineWidth = 1.4;
     canvasCtx.strokeStyle = vizGradCache.waveStrokeEcho;
     strokeSmoothLiquidCrest(canvasCtx, vizEchoPts, sliceCount);
 
-    canvasCtx.lineWidth = 2.4;
+    canvasCtx.lineWidth = 2.0;
     canvasCtx.strokeStyle = vizGradCache.waveStrokeMain;
     strokeSmoothLiquidCrest(canvasCtx, vizWavePts, sliceCount);
   }
@@ -690,7 +651,6 @@ function updateEqState(isPlaying) {
 function initVisualizer() {
   canvas = document.getElementById('visualizer-canvas');
   canvasCtx = canvas ? canvas.getContext('2d') : null;
-  syncVisualizerStyleClass();
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', resizeCanvas);
     window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));

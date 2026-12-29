@@ -46,7 +46,7 @@
       lyricsBlurEnabled: false,
       lyricsBlurWindow: 0,
       lyricsBlurScale: 0,
-      lyricsSyncFps: 60,
+      lyricsSyncFps: 45,
       lyricsDomWindowRadius: 14,
       waveformTargetFps: 18,
       waveformAudioDecode: false,
@@ -69,9 +69,9 @@
       backdropBlurCapPx: 14,
       uiBackdropFilter: 'none',
       lyricsBlurEnabled: true,
-      lyricsBlurWindow: 5,
-      lyricsBlurScale: 1.0,
-      lyricsSyncFps: 60,
+      lyricsBlurWindow: 2,
+      lyricsBlurScale: 0.72,
+      lyricsSyncFps: 50,
       lyricsDomWindowRadius: 16,
       waveformTargetFps: 26,
       waveformAudioDecode: false,
@@ -386,40 +386,8 @@
 
   var lastAppliedBlurCapPx = null;
   var lastPerfDomSig = '';
-  var lastMotionSig = '';
-  var lastEmittedProfileSig = '';
-  var isInitialized = false;
-
-  function isAppCurrentlyHiddenOrResuming() {
-    if (typeof document === 'undefined') return false;
-    if (document.hidden) return true;
-    var b = document.body;
-    return !!(b && (b.classList.contains('app-hidden') || b.classList.contains('yms-resuming')));
-  }
-
-  function buildProfileSig(prof) {
-    return [
-      currentMode,
-      prof.tier,
-      prof.batterySaver ? 1 : 0,
-      prof.reducedMotion ? 1 : 0,
-      prof.visualizerEnabled !== false ? 1 : 0,
-      prof.visualizerAllowComplex !== false ? 1 : 0,
-      prof.visualizerIdleEnabled !== false ? 1 : 0,
-      prof.visualizerFps,
-      prof.visualizerDprCap,
-      prof.backdropBlurCapPx,
-      prof.uiBackdropFilter,
-      prof.lyricsBlurEnabled ? 1 : 0,
-      prof.lyricsBlurWindow,
-      prof.lyricsSyncFps,
-      prof.waveformTargetFps,
-      prof.hqCoverMaxDim
-    ].join(':');
-  }
-
   function applyDOMTierClasses() {
-    if (typeof document === 'undefined' || !document.body) return false;
+    if (typeof document === 'undefined' || !document.body) return;
     var prof = getProfile();
     var body = document.body;
     var isWv = isAndroidWebViewEnv();
@@ -440,7 +408,7 @@
       prof.lyricsBlurEnabled ? 1 : 0
     ].join(':');
     if (domSig === lastPerfDomSig && body.classList.contains(targetTierClass)) {
-      return false;
+      return;
     }
     lastPerfDomSig = domSig;
 
@@ -488,39 +456,17 @@
     if (prevCap !== null && prevCap !== prof.backdropBlurCapPx && typeof root.setBlurIntensity === 'function' && typeof root.blurIntensity === 'number') {
       root.setBlurIntensity(root.blurIntensity, true);
     }
-
-    var motionSig = [prof.tier, prof.batterySaver ? 1 : 0, prof.reducedMotion ? 1 : 0].join(':');
-    if (motionSig !== lastMotionSig) {
-      var hadPrevMotionSig = lastMotionSig !== '';
-      lastMotionSig = motionSig;
-      if (hadPrevMotionSig) {
-        if (typeof root.syncDynamicBgMotion === 'function') {
-          root.syncDynamicBgMotion();
-        }
-        if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
-          root.YMSVinylRotation.sync();
-        }
-      }
+    if (typeof root.syncDynamicBgMotion === 'function') {
+      root.syncDynamicBgMotion();
     }
-    return true;
+    if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
+      root.YMSVinylRotation.sync();
+    }
   }
 
   function emitTierChange() {
     var prof = getProfile();
-    var domChanged = applyDOMTierClasses();
-    var nextSig = buildProfileSig(prof);
-    if (!domChanged && nextSig === lastEmittedProfileSig) {
-      return;
-    }
-    lastEmittedProfileSig = nextSig;
-    if (root.YMSDiag && typeof root.YMSDiag.recordLifecycleEvent === 'function') {
-      root.YMSDiag.recordLifecycleEvent('perf_tier_change', {
-        mode: currentMode,
-        tier: prof.tier,
-        batterySaver: !!prof.batterySaver,
-        reducedMotion: !!prof.reducedMotion
-      });
-    }
+    applyDOMTierClasses();
     listeners.forEach(function (fn) {
       try { fn(prof, currentMode); } catch (e) {}
     });
@@ -537,9 +483,6 @@
 
   function setMode(nextMode, silent) {
     var normalized = VALID_MODES.indexOf(nextMode) !== -1 ? nextMode : 'auto';
-    if (normalized === currentMode && isInitialized) {
-      return;
-    }
     currentMode = normalized;
     if (typeof root.safeSetStorage === 'function') {
       root.safeSetStorage(STORAGE_KEY_MODE, normalized);
@@ -579,11 +522,9 @@
 
   function applyAutoDowngrade(nextHint) {
     if (currentMode !== 'auto') return false;
-    if (isAppCurrentlyHiddenOrResuming()) return false;
     var active = getActiveTier();
     var rank = { low: 0, medium: 1, high: 2 };
     if (rank[nextHint] >= rank[active]) return false;
-    if (autoRuntimeHint === nextHint) return false;
     autoRuntimeHint = nextHint;
     try {
       if (typeof sessionStorage !== 'undefined') {
@@ -599,15 +540,12 @@
 
   function applyAutoUpgrade(nextHint) {
     if (currentMode !== 'auto') return false;
-    if (isAppCurrentlyHiddenOrResuming()) return false;
     if (rtSessionUpgradeCount >= MAX_SESSION_UPGRADES) return false;
     var active = getActiveTier();
     var rank = { low: 0, medium: 1, high: 2 };
     if (rank[nextHint] <= rank[active]) return false;
     if (rank[nextHint] > rank[detectedTier]) return false;
-    var targetHint = (nextHint === detectedTier) ? null : nextHint;
-    if (autoRuntimeHint === targetHint) return false;
-    autoRuntimeHint = targetHint;
+    autoRuntimeHint = (nextHint === detectedTier) ? null : nextHint;
     rtSessionUpgradeCount++;
     try {
       if (typeof sessionStorage !== 'undefined') {
@@ -651,15 +589,9 @@
   }
 
   function init() {
-    if (isInitialized) {
-      applyDOMTierClasses();
-      return;
-    }
-    isInitialized = true;
     bindEnvironmentalPowerWatchers();
     detectedTier = detectHardwareTier({ skipGpuProbe: currentMode !== 'auto' });
     applyDOMTierClasses();
-    lastEmittedProfileSig = buildProfileSig(getProfile());
     runLightweightFrameWatchdog();
   }
 
