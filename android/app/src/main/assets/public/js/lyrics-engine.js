@@ -286,8 +286,22 @@ function isHalfVinylPeekVisible() {
   return !!(cachedPlayerTabEl && cachedPlayerTabEl.classList.contains('active') && cachedPlayerTabEl.classList.contains('layout-half-vinyl'));
 }
 
+let pipMarqueeWaapi = null;
+
+function cancelPipMarqueeWaapi(marqueeEl) {
+  if (pipMarqueeWaapi) {
+    try { pipMarqueeWaapi.cancel(); } catch (e) {}
+    pipMarqueeWaapi = null;
+  }
+  if (marqueeEl) {
+    marqueeEl.classList.remove('is-pip-waapi');
+    marqueeEl.style.transform = '';
+  }
+}
+
 function resetPeekMarqueeAnimation(marqueeEl, cloneEl) {
   if (!marqueeEl) return;
+  cancelPipMarqueeWaapi(marqueeEl);
   marqueeEl.classList.remove('is-marquee', 'has-marquee');
   marqueeEl.style.removeProperty('--peek-marquee-shift');
   marqueeEl.style.removeProperty('--peek-marquee-dur');
@@ -332,15 +346,66 @@ function refreshPeekLyricMarquee() {
 
   const trackWidth = trackEl.clientWidth || 0;
   const primaryWidth = Math.max(primaryEl.scrollWidth || 0, primaryEl.offsetWidth || 0);
-  if (trackWidth <= 0 || primaryWidth <= trackWidth + 2) {
+  const overflowPx = Math.ceil(primaryWidth - trackWidth);
+  if (trackWidth <= 0 || overflowPx <= 2) {
     resetPeekMarqueeAnimation(marqueeEl, cloneEl);
     return false;
   }
 
-  const gapPx = inSystemPip ? 36 : 48;
+  if (inSystemPip) {
+    cancelPipMarqueeWaapi(marqueeEl);
+    if (cloneEl && cloneEl.textContent !== '') cloneEl.textContent = '';
+    marqueeEl.classList.remove('is-marquee', 'has-marquee');
+    if (cachedPeekTextEl) cachedPeekTextEl.classList.add('is-overflowing');
+
+    const shiftPx = overflowPx + 6;
+    const rawCueDur = Number(cachedPeekTextEl?.dataset?.cueDur || 0);
+    const cueDur = isFinite(rawCueDur) && rawCueDur > 0 ? rawCueDur : 0;
+
+    // Constant reading speed proportional strictly to real overflow width, paced to finish before the next cue
+    let startHold = 1.05;
+    let endHold = 0.85;
+    let moveDur = shiftPx / 34;
+
+    if (cueDur > 1.6) {
+      startHold = Math.min(startHold, Math.max(0.45, cueDur * 0.16));
+      endHold = Math.min(endHold, Math.max(0.35, cueDur * 0.14));
+      const maxMoveWindow = Math.max(1.0, cueDur - startHold - endHold - 0.12);
+      if (moveDur > maxMoveWindow) {
+        moveDur = Math.max(shiftPx / 72, maxMoveWindow);
+      }
+    } else {
+      moveDur = Math.max(1.4, Math.min(9.0, moveDur));
+    }
+
+    const totalDurSec = startHold + moveDur + endHold;
+    const totalMs = Math.round(totalDurSec * 1000);
+    const startOffset = Math.min(0.45, Math.max(0.08, startHold / totalDurSec));
+    const endOffset = Math.max(startOffset + 0.1, Math.min(0.95, (startHold + moveDur) / totalDurSec));
+
+    if (typeof marqueeEl.animate === 'function') {
+      marqueeEl.classList.add('is-pip-waapi');
+      pipMarqueeWaapi = marqueeEl.animate(
+        [
+          { transform: 'translate3d(0, 0, 0)', offset: 0 },
+          { transform: 'translate3d(0, 0, 0)', offset: startOffset },
+          { transform: `translate3d(-${shiftPx}px, 0, 0)`, offset: endOffset },
+          { transform: `translate3d(-${shiftPx}px, 0, 0)`, offset: 1 }
+        ],
+        {
+          duration: totalMs,
+          easing: 'linear',
+          iterations: Infinity
+        }
+      );
+      return true;
+    }
+    return false;
+  }
+
+  const gapPx = 48;
   const shiftPx = Math.ceil(primaryWidth + gapPx);
-  const scrollSpeed = inSystemPip ? 30 : 26;
-  const durSec = Math.max(inSystemPip ? 5.5 : 7.5, Math.min(28, (shiftPx / scrollSpeed) / 0.66));
+  const durSec = Math.max(7.5, Math.min(28, (shiftPx / 26) / 0.66));
   const durStr = durSec.toFixed(2) + 's';
   const shiftStr = shiftPx + 'px';
 
@@ -356,7 +421,7 @@ function refreshPeekLyricMarquee() {
   return true;
 }
 
-function setPeekLyricState(txt, nextTxt = '') {
+function setPeekLyricState(txt, nextTxt = '', cueDurationSec = 0) {
   cachedPeekTextEl = getLyricsDomEl(cachedPeekTextEl, 'hv-lyric-peek-text');
   cachedPeekMarqueeEl = getLyricsDomEl(cachedPeekMarqueeEl, 'hv-lyric-peek-marquee');
   cachedPeekPrimaryEl = getLyricsDomEl(cachedPeekPrimaryEl, 'hv-lyric-peek-primary');
@@ -384,7 +449,10 @@ function setPeekLyricState(txt, nextTxt = '') {
     : (primaryEl ? (primaryEl.textContent || '') : (el.textContent || ''));
   if (prevStr === curStr) return;
 
-  if (el.dataset) el.dataset.rawText = curStr;
+  if (el.dataset) {
+    el.dataset.rawText = curStr;
+    el.dataset.cueDur = (isFinite(cueDurationSec) && cueDurationSec > 0) ? String(cueDurationSec.toFixed(2)) : '';
+  }
   resetPeekMarqueeAnimation(marqueeEl, cloneEl);
   if (primaryEl) {
     primaryEl.textContent = curStr;
@@ -2438,11 +2506,18 @@ function resumeAutoScroll(instant = false, targetIdxOverride = null) {
         setPeekLyricState(data[0]?.text || '', data[1]?.text || '');
       } else {
         let nextPeekTxt = '';
+        let nextCueTime = 0;
         for (let k = syncedIdx + 1; k < data.length; k++) {
           const candidate = String(data[k]?.text || '').trim();
-          if (candidate) { nextPeekTxt = candidate; break; }
+          if (candidate) {
+            nextPeekTxt = candidate;
+            nextCueTime = Number(data[k]?.time || 0);
+            break;
+          }
         }
-        setPeekLyricState(data[syncedIdx]?.text || '', nextPeekTxt);
+        const curCueTime = Number(data[syncedIdx]?.time || 0);
+        const cueDur = (nextCueTime > curCueTime) ? (nextCueTime - curCueTime) : 0;
+        setPeekLyricState(data[syncedIdx]?.text || '', nextPeekTxt, cueDur);
       }
       refreshYouTubePlayerLyrics(true);
     }
@@ -2511,11 +2586,18 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
       setPeekLyricState(data[0]?.text || '', data[1]?.text || '');
     } else {
       let nextPeekTxt = '';
+      let nextCueTime = 0;
       for (let k = aIdx + 1; k < data.length; k++) {
         const candidate = String(data[k]?.text || '').trim();
-        if (candidate) { nextPeekTxt = candidate; break; }
+        if (candidate) {
+          nextPeekTxt = candidate;
+          nextCueTime = Number(data[k]?.time || 0);
+          break;
+        }
       }
-      setPeekLyricState(data[aIdx]?.text || '', nextPeekTxt);
+      const curCueTime = Number(data[aIdx]?.time || 0);
+      const cueDur = (nextCueTime > curCueTime) ? (nextCueTime - curCueTime) : 0;
+      setPeekLyricState(data[aIdx]?.text || '', nextPeekTxt, cueDur);
     }
     updateYouTubePlayerLyricsDOM(null, { instant: !!instantScroll });
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {

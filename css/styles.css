@@ -6157,14 +6157,16 @@
     }
     body.yms-in-pip:not(.source-youtube) #tab-player {
       position: relative !important;
-      display: flex !important;
-      flex-direction: row !important;
+      display: grid !important;
+      grid-template-columns: auto minmax(0, 1fr) !important;
+      grid-template-rows: auto auto !important;
+      align-content: center !important;
       align-items: center !important;
-      justify-content: flex-start !important;
+      column-gap: clamp(9px, 4.2vw, 13px) !important;
+      row-gap: clamp(9px, 8vh, 15px) !important;
       width: 100vw !important;
       height: 100vh !important;
-      padding: clamp(8px, 7vh, 14px) clamp(10px, 5vw, 16px) clamp(11px, 9vh, 17px) !important;
-      gap: clamp(9px, 4vw, 14px) !important;
+      padding: clamp(9px, 8vh, 14px) clamp(11px, 5vw, 15px) clamp(12px, 10vh, 17px) !important;
       overflow: hidden !important;
       background: transparent !important;
       box-sizing: border-box !important;
@@ -6173,7 +6175,7 @@
       content: "" !important;
       position: fixed !important;
       inset: 0 !important;
-      background: linear-gradient(135deg, rgba(14, 12, 22, 0.44) 0%, rgba(9, 8, 14, 0.68) 100%) !important;
+      background: linear-gradient(145deg, rgba(14, 12, 22, 0.50) 0%, rgba(10, 8, 15, 0.72) 100%) !important;
       pointer-events: none !important;
       z-index: 0 !important;
     }
@@ -6181,6 +6183,10 @@
     body.yms-in-pip:not(.source-youtube) #tab-player.layout-half-vinyl .art-container-outer {
       position: relative !important;
       z-index: 1 !important;
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+      align-self: start !important;
+      justify-self: start !important;
       flex: 0 0 auto !important;
       width: auto !important;
       height: auto !important;
@@ -6198,8 +6204,8 @@
       position: relative !important;
       left: auto !important;
       top: auto !important;
-      width: clamp(56px, 68vh, 112px) !important;
-      height: clamp(56px, 68vh, 112px) !important;
+      width: clamp(44px, 41vh, 66px) !important;
+      height: clamp(44px, 41vh, 66px) !important;
       aspect-ratio: 1 / 1 !important;
       opacity: 1 !important;
       margin: 0 !important;
@@ -6221,9 +6227,9 @@
       inset: 0 !important;
       width: 100% !important;
       height: 100% !important;
-      border-radius: clamp(10px, 8vh, 14px) !important;
+      border-radius: clamp(8px, 6.5vh, 11px) !important;
       border: 1px solid rgba(255, 255, 255, 0.16) !important;
-      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48) !important;
+      box-shadow: 0 5px 14px rgba(0, 0, 0, 0.42) !important;
       transform: none !important;
       animation: none !important;
       overflow: hidden !important;
@@ -6242,22 +6248,14 @@
       transition: opacity 0.28s ease !important;
     }
     body.yms-in-pip:not(.source-youtube) .player-bottom-dock {
-      position: relative !important;
-      z-index: 1 !important;
-      flex: 1 1 auto !important;
-      min-width: 0 !important;
-      width: auto !important;
-      height: 100% !important;
-      display: flex !important;
-      flex-direction: column !important;
-      justify-content: center !important;
-      align-items: flex-start !important;
-      padding: 0 !important;
-      margin: 0 !important;
-      gap: clamp(2px, 2.2vh, 5px) !important;
-      overflow: hidden !important;
+      display: contents !important;
     }
     body.yms-in-pip:not(.source-youtube) .track-meta-poweramp {
+      position: relative !important;
+      z-index: 1 !important;
+      grid-column: 2 !important;
+      grid-row: 1 !important;
+      align-self: center !important;
       display: block !important;
       text-align: left !important;
       width: 100% !important;
@@ -6287,7 +6285,7 @@
     body.yms-in-pip:not(.source-youtube) .track-title {
       display: block !important;
       width: 100% !important;
-      font-size: clamp(12.5px, 10.5vh, 16px) !important;
+      font-size: clamp(12.5px, 10.2vh, 16px) !important;
       font-weight: 800 !important;
       letter-spacing: -0.015em !important;
       line-height: 1.2 !important;
@@ -6300,25 +6298,30 @@
     body.yms-in-pip:not(.source-youtube) .track-artist {
       display: block !important;
       width: 100% !important;
-      margin-top: 1px !important;
-      font-size: clamp(10px, 7.8vh, 12.5px) !important;
+      margin-top: 2px !important;
+      font-size: clamp(10px, 7.6vh, 12.5px) !important;
       font-weight: 600 !important;
       line-height: 1.2 !important;
-      color: rgba(242, 240, 250, 0.72) !important;
+      color: rgba(242, 240, 250, 0.76) !important;
       text-align: left !important;
       white-space: nowrap !important;
       overflow: hidden !important;
       text-overflow: ellipsis !important;
     }
     body.yms-in-pip:not(.source-youtube) #hv-lyric-peek {
+      position: relative !important;
+      z-index: 1 !important;
+      grid-column: 1 / -1 !important;
+      grid-row: 2 !important;
+      align-self: center !important;
       display: flex !important;
       flex-direction: row !important;
       align-items: center !important;
       justify-content: flex-start !important;
       width: 100% !important;
       max-width: 100% !important;
-      min-height: 1.32em !important;
-      margin: clamp(3px, 3vh, 7px) 0 0 0 !important;
+      min-height: 1.4em !important;
+      margin: 0 !important;
       padding: 0 !important;
       border-radius: 0 !important;
       background: transparent !important;
@@ -6335,6 +6338,7 @@
       display: none !important;
     }
     body.yms-in-pip:not(.source-youtube) #hv-lyric-peek .hv-lyric-peek-track {
+      position: relative !important;
       display: block !important;
       width: 100% !important;
       min-width: 0 !important;
@@ -6342,20 +6346,37 @@
       overflow: hidden !important;
     }
     body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text {
+      position: relative !important;
       display: block !important;
       width: 100% !important;
       white-space: nowrap !important;
       overflow: hidden !important;
       text-overflow: clip !important;
       text-align: left !important;
-      font-size: clamp(10.5px, 8.6vh, 13px) !important;
+      font-size: clamp(11px, 8.8vh, 13.5px) !important;
       font-weight: 700 !important;
-      line-height: 1.3 !important;
+      line-height: 1.32 !important;
       color: rgba(255, 255, 255, 0.94) !important;
+      -webkit-mask-image: none !important;
+      mask-image: none !important;
     }
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing {
-      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8px, #000 calc(100% - 14px), transparent 100%) !important;
-      mask-image: linear-gradient(90deg, transparent 0%, #000 8px, #000 calc(100% - 14px), transparent 100%) !important;
+    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::before,
+    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::after {
+      content: "" !important;
+      position: absolute !important;
+      top: 0 !important;
+      bottom: 0 !important;
+      width: 14px !important;
+      z-index: 2 !important;
+      pointer-events: none !important;
+    }
+    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::before {
+      left: 0 !important;
+      background: linear-gradient(90deg, rgba(12, 10, 18, 0.82), transparent) !important;
+    }
+    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::after {
+      right: 0 !important;
+      background: linear-gradient(270deg, rgba(12, 10, 18, 0.86), transparent) !important;
     }
     body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-marquee {
       display: inline-flex !important;
@@ -6364,33 +6385,26 @@
       max-width: none !important;
       white-space: nowrap !important;
       transform: translate3d(0, 0, 0);
+      animation: none !important;
     }
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-marquee.is-marquee {
+    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-marquee.is-pip-waapi {
       will-change: transform !important;
-      animation: hvPeekMarqueeScroll var(--peek-marquee-dur, 10s) linear infinite !important;
-      animation-play-state: running !important;
     }
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-marquee.is-marquee .hv-lyric-peek-marquee-clone {
-      display: inline-block !important;
-      padding-left: 36px !important;
-    }
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-marquee:not(.is-marquee) .hv-lyric-peek-marquee-clone {
+    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-marquee .hv-lyric-peek-marquee-clone {
       display: none !important;
     }
     body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.lyric-enter {
-      will-change: transform, opacity !important;
-      animation: ymsPipLyricIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+      animation: ymsPipLyricIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both !important;
     }
     body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.lyric-enter-alt {
-      will-change: transform, opacity !important;
-      animation: ymsPipLyricInAlt 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+      animation: ymsPipLyricInAlt 0.32s cubic-bezier(0.22, 1, 0.36, 1) both !important;
     }
     @keyframes ymsPipLyricIn {
-      0% { opacity: 0; transform: translate3d(0, 6px, 0); }
+      0% { opacity: 0; transform: translate3d(0, 5px, 0); }
       100% { opacity: 1; transform: translate3d(0, 0, 0); }
     }
     @keyframes ymsPipLyricInAlt {
-      0% { opacity: 0; transform: translate3d(0, 6px, 0); }
+      0% { opacity: 0; transform: translate3d(0, 5px, 0); }
       100% { opacity: 1; transform: translate3d(0, 0, 0); }
     }
     body.yms-in-pip:not(.source-youtube) .yms-pip-progress {
@@ -6399,8 +6413,8 @@
       left: 0 !important;
       right: 0 !important;
       bottom: 0 !important;
-      height: 3px !important;
-      background: rgba(255, 255, 255, 0.16) !important;
+      height: 3.5px !important;
+      background: rgba(255, 255, 255, 0.18) !important;
       overflow: hidden !important;
       z-index: 40 !important;
       pointer-events: none !important;
@@ -6410,9 +6424,8 @@
       height: 100% !important;
       transform-origin: left center !important;
       transform: scaleX(var(--pip-progress, 0)) !important;
-      background: linear-gradient(90deg, rgba(var(--cover-primary-rgb, 208, 188, 255), 0.72), var(--primary, #d0bcff)) !important;
-      transition: transform 0.24s linear !important;
-      will-change: transform !important;
+      background: linear-gradient(90deg, rgba(var(--cover-primary-rgb, 224, 210, 255), 0.85), var(--primary, #e0d2ff)) !important;
+      transition: transform 0.25s linear !important;
     }
 
     /* ==========================================================================
