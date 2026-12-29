@@ -501,6 +501,37 @@ function setPeekLyricState(txt, nextTxt = '', cueDurationSec = 0) {
   }
 }
 
+function resolvePeekCueAtIndex(data, idx) {
+  if (!Array.isArray(data) || !data.length) {
+    return { text: '', nextText: '', duration: 0 };
+  }
+  if (idx < 0) {
+    const firstTime = Number(data[0]?.time || 0);
+    const secondTime = Number(data[1]?.time || 0);
+    return {
+      text: data[0]?.text || '',
+      nextText: data[1]?.text || '',
+      duration: (secondTime > firstTime) ? (secondTime - firstTime) : 0
+    };
+  }
+  let nextText = '';
+  let nextCueTime = 0;
+  for (let k = idx + 1; k < data.length; k++) {
+    const candidate = String(data[k]?.text || '').trim();
+    if (candidate) {
+      nextText = candidate;
+      nextCueTime = Number(data[k]?.time || 0);
+      break;
+    }
+  }
+  const curCueTime = Number(data[idx]?.time || 0);
+  return {
+    text: data[idx]?.text || '',
+    nextText,
+    duration: (nextCueTime > curCueTime) ? (nextCueTime - curCueTime) : 0
+  };
+}
+
 function setPeekLyricText(txt) {
   setPeekLyricState(txt, '');
 }
@@ -1107,7 +1138,10 @@ function renderLyricsView(data, activeToken = getSafePlaybackToken()) {
     return;
   }
 
-  setPeekLyricState(data[0].text, data[1]?.text || '');
+  const initialIdx = findActiveLyricIndex(getActivePlaybackCurrentTime() + getSafeLrcOffset());
+  const initialCue = resolvePeekCueAtIndex(data, initialIdx);
+  lastActiveLrcIdx = initialIdx;
+  setPeekLyricState(initialCue.text, initialCue.nextText, initialCue.duration);
   refreshYouTubePlayerLyrics(true);
 
   const allowWordMode = !!window.isWordSyncEnabled;
@@ -2502,23 +2536,8 @@ function resumeAutoScroll(instant = false, targetIdxOverride = null) {
     if (syncedIdx !== lastActiveLrcIdx) {
       lastActiveLrcIdx = syncedIdx;
       cacheWordSpansForLine(syncedIdx);
-      if (syncedIdx < 0) {
-        setPeekLyricState(data[0]?.text || '', data[1]?.text || '');
-      } else {
-        let nextPeekTxt = '';
-        let nextCueTime = 0;
-        for (let k = syncedIdx + 1; k < data.length; k++) {
-          const candidate = String(data[k]?.text || '').trim();
-          if (candidate) {
-            nextPeekTxt = candidate;
-            nextCueTime = Number(data[k]?.time || 0);
-            break;
-          }
-        }
-        const curCueTime = Number(data[syncedIdx]?.time || 0);
-        const cueDur = (nextCueTime > curCueTime) ? (nextCueTime - curCueTime) : 0;
-        setPeekLyricState(data[syncedIdx]?.text || '', nextPeekTxt, cueDur);
-      }
+      const peekCue = resolvePeekCueAtIndex(data, syncedIdx);
+      setPeekLyricState(peekCue.text, peekCue.nextText, peekCue.duration);
       refreshYouTubePlayerLyrics(true);
     }
   }
@@ -2582,23 +2601,8 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
     const prevIdx = lastActiveLrcIdx;
     lastActiveLrcIdx = aIdx;
 
-    if (aIdx < 0) {
-      setPeekLyricState(data[0]?.text || '', data[1]?.text || '');
-    } else {
-      let nextPeekTxt = '';
-      let nextCueTime = 0;
-      for (let k = aIdx + 1; k < data.length; k++) {
-        const candidate = String(data[k]?.text || '').trim();
-        if (candidate) {
-          nextPeekTxt = candidate;
-          nextCueTime = Number(data[k]?.time || 0);
-          break;
-        }
-      }
-      const curCueTime = Number(data[aIdx]?.time || 0);
-      const cueDur = (nextCueTime > curCueTime) ? (nextCueTime - curCueTime) : 0;
-      setPeekLyricState(data[aIdx]?.text || '', nextPeekTxt, cueDur);
-    }
+    const peekCue = resolvePeekCueAtIndex(data, aIdx);
+    setPeekLyricState(peekCue.text, peekCue.nextText, peekCue.duration);
     updateYouTubePlayerLyricsDOM(null, { instant: !!instantScroll });
     if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
       const fpipState = typeof window.YMSFloatingPiP.getState === 'function' ? window.YMSFloatingPiP.getState() : null;
