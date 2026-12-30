@@ -158,14 +158,13 @@
     body.is-android-webview.theme-light .blur-image:not(.is-preblurred):not(.no-blur) {
       filter: blur(min(var(--backdrop-blur), 14px)) brightness(calc(0.84 + var(--bg-intensity-ratio, 0.36) * 0.14)) saturate(var(--bg-saturation, 1.05));
     }
-    /* Dynamic Album Artwork Background Stage (3-4 distinct pre-blurred organic mist plates) */
+    /* Dynamic Album Artwork Background Stage (GPU-light pre-saturated organic mist plates, zero per-frame filter FBO) */
     .dyn-bg-stage {
       position: absolute;
       inset: -12%;
       pointer-events: none;
       opacity: calc(var(--dyn-bg-opacity, 0.48) + var(--dyn-bg-beat-boost, 0));
       background: rgb(var(--dyn-bg-floor, 10, 12, 18));
-      filter: saturate(var(--bg-saturation, 1.05));
       transform: translate3d(0, 0, 0) scale(var(--dyn-bg-beat-scale, 1));
       transform-origin: center center;
       contain: strict;
@@ -184,7 +183,8 @@
       position: absolute;
       inset: 0;
       opacity: 0;
-      transition: opacity 1.05s cubic-bezier(0.4, 0, 0.2, 1);
+      visibility: hidden;
+      transition: opacity 1.05s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 1.05s;
       pointer-events: none;
       --dyn-c1: var(--dyn-bg-c1, 48, 62, 98);
       --dyn-c2: var(--dyn-bg-c2, 76, 46, 86);
@@ -193,6 +193,8 @@
     }
     .dyn-bg-layer.is-active {
       opacity: 1;
+      visibility: visible;
+      transition: opacity 1.05s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0s;
     }
     .dyn-mesh,
     .dyn-mist {
@@ -205,23 +207,23 @@
       image-rendering: auto;
     }
     .dyn-mist-1 {
-      width: 174vmax; height: 174vmax;
-      left: -58%; top: -54%;
+      width: 130vmax; height: 130vmax;
+      left: -38%; top: -36%;
       animation: dynMistSwap1 42s ease-in-out infinite;
     }
     .dyn-mist-2 {
-      width: 168vmax; height: 168vmax;
-      right: -56%; top: -46%;
+      width: 126vmax; height: 126vmax;
+      right: -36%; top: -28%;
       animation: dynMistSwap2 49s ease-in-out -11s infinite;
     }
     .dyn-mist-3 {
-      width: 180vmax; height: 180vmax;
-      left: -52%; bottom: -60%;
+      width: 136vmax; height: 136vmax;
+      left: -32%; bottom: -40%;
       animation: dynMistSwap3 56s ease-in-out -21s infinite;
     }
     .dyn-mist-4 {
-      width: 158vmax; height: 158vmax;
-      right: -50%; bottom: -52%;
+      width: 122vmax; height: 122vmax;
+      right: -32%; bottom: -34%;
       animation: dynMistSwap4 64s ease-in-out -31s infinite;
     }
 
@@ -275,19 +277,11 @@
     body.bg-mode-static .bg-gradient-overlay {
       opacity: 0 !important;
     }
-    body.bg-mode-dynamic .blur-image {
-      opacity: calc(var(--bg-img-opacity, 0.53) * 0.44);
-    }
-    body.bg-mode-dynamic.perf-tier-low .blur-image,
-    body.bg-mode-dynamic.yms-battery-saver .blur-image {
+    body.bg-mode-dynamic .blur-backdrop .blur-image,
+    body.bg-mode-dynamic .blur-backdrop .bg-gradient-overlay {
+      display: none !important;
       opacity: 0 !important;
       visibility: hidden !important;
-    }
-    body.bg-mode-dynamic.theme-light .blur-image {
-      opacity: calc(var(--bg-img-opacity, 0.53) * 0.24);
-    }
-    body.bg-mode-dynamic .bg-gradient-overlay {
-      opacity: 0.34;
     }
 
     .blur-vignette {

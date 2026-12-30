@@ -1070,6 +1070,9 @@
       }
     }
 
+    if (mode === 'dynamic' && typeof root.refreshDynamicBgSaturation === 'function') {
+      root.refreshDynamicBgSaturation();
+    }
     root.syncDynamicBgMotion();
     root.refreshBackgroundSettingsUI();
   };

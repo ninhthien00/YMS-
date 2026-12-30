@@ -537,25 +537,23 @@ function _hueDeltaAbs(a, b) {
 }
 
 function _prepareDistinctMistPalette(orbs) {
-  // Preserve 3-4 genuinely distinct colors without pulling them all back to anchor[0]
+  // Keep every color faithful to the album palette; never synthesize a foreign hue (like purple)
   const rawHsls = orbs.slice(0, 4).map(rgb => rgbToHsl(rgb[0], rgb[1], rgb[2]));
-  const isChromatic = rawHsls.some(hsl => hsl[1] >= 0.16);
   const distinct = [];
   for (let i = 0; i < rawHsls.length; i++) {
     let [h, s, l] = rawHsls[i];
-    if (i > 0 && isChromatic) {
-      // If a secondary/tertiary color ended up nearly identical to an earlier one, gently diversify hue
-      const tooClose = distinct.some(d => _hueDeltaAbs(d[0], h) < 0.065 && Math.abs(d[2] - l) < 0.07);
-      if (tooClose) {
-        const offsets = [0, 0.13, -0.15, 0.26];
-        h = (rawHsls[0][0] + offsets[i] + 1) % 1;
-        if (s < 0.16) s = 0.24;
-      }
-    }
     if (s > 0.58) s = 0.58;
     const minL = i === 3 ? 0.13 : 0.18;
     const maxL = i === 0 ? 0.36 : (i === 3 ? 0.26 : 0.33);
     l = Math.max(minL, Math.min(maxL, l));
+    if (i > 0) {
+      // If a slot repeats a very similar color, keep the exact hue and nudge lightness softly for depth
+      const tooClose = distinct.some(d => _hueDeltaAbs(d[0], h) < 0.05 && Math.abs(d[2] - l) < 0.04);
+      if (tooClose) {
+        const delta = (i % 2 === 0) ? 0.05 : -0.05;
+        l = Math.max(minL, Math.min(maxL, l + delta));
+      }
+    }
     distinct.push([h, s, l]);
   }
   const c = distinct.map(hsl => hslToRgb(hsl[0], hsl[1], hsl[2]));
@@ -575,26 +573,46 @@ function _hashSeedFromColors(orbs) {
   return h >>> 0;
 }
 
+let _lastDynOrbsInput = null;
+let _lastDynSatBucket = -1;
+
+function _applySaturationToRgb(rgb, satRatio) {
+  const s = Math.max(0, Math.min(2.5, Number.isFinite(satRatio) ? satRatio : 1.05));
+  const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  return [
+    Math.max(0, Math.min(255, Math.round(lum + (rgb[0] - lum) * s))),
+    Math.max(0, Math.min(255, Math.round(lum + (rgb[1] - lum) * s))),
+    Math.max(0, Math.min(255, Math.round(lum + (rgb[2] - lum) * s)))
+  ];
+}
+
+function _getDynBgSaturationRatio() {
+  if (typeof window !== 'undefined' && typeof window.bgSaturation === 'number' && isFinite(window.bgSaturation)) {
+    return Math.max(0, Math.min(2.5, window.bgSaturation / 100));
+  }
+  return 1.05;
+}
+
 function _renderMistPlateCanvas(canvas, rgb, seedOffset, plateIdx) {
   if (!canvas || typeof canvas.getContext !== 'function') return;
-  const w = canvas.width || 96;
-  const h = canvas.height || 96;
+  const w = canvas.width || 72;
+  const h = canvas.height || 72;
   const ctx = canvas.getContext('2d', { alpha: true });
   if (!ctx) return;
   const imgData = ctx.createImageData(w, h);
   const data = imgData.data;
 
-  // Give each color plate its own organic stretched double-lobe silhouette (never a hard circle)
+  // Fill more of the tighter 72x72 canvas box with soft organic lobes so visible clouds stay huge while GPU overdraw drops ~45%
   const rot1 = ((seedOffset + plateIdx * 137) % 628) * 0.01;
   const rot2 = rot1 + 1.05;
   const cos1 = Math.cos(rot1), sin1 = Math.sin(rot1);
   const cos2 = Math.cos(rot2), sin2 = Math.sin(rot2);
-  const invSx1 = 1 / (0.34 * 0.34);
-  const invSy1 = 1 / (0.25 * 0.25);
-  const invSx2 = 1 / (0.29 * 0.29);
-  const invSy2 = 1 / (0.35 * 0.35);
-  const off2X = Math.cos(rot1 + 0.6) * 0.13;
-  const off2Y = Math.sin(rot1 + 0.6) * 0.11;
+  const invSx1 = 1 / (0.43 * 0.43);
+  const invSy1 = 1 / (0.33 * 0.33);
+  const invSx2 = 1 / (0.37 * 0.37);
+  const invSy2 = 1 / (0.44 * 0.44);
+  const off2X = Math.cos(rot1 + 0.6) * 0.14;
+  const off2Y = Math.sin(rot1 + 0.6) * 0.12;
   const baseR = rgb[0], baseG = rgb[1], baseB = rgb[2];
   const peakAlpha = plateIdx === 3 ? 0.68 : (plateIdx === 0 ? 0.84 : 0.78);
   const invW = 1 / w;
@@ -603,12 +621,12 @@ function _renderMistPlateCanvas(canvas, rgb, seedOffset, plateIdx) {
   let idx = 0;
   for (let py = 0; py < h; py++) {
     const ny = (py + 0.5) * invH;
-    // Fade smoothly to 0 before canvas edge so rectangular plate boundaries are completely invisible
-    const ey = Math.min(1, ny * 2, (1 - ny) * 2);
+    // Fade smoothly to 0 near outer ~18% border so canvas rectangle edges are completely invisible
+    const ey = Math.min(1, ny * 2.5, (1 - ny) * 2.5);
     const edgeY = ey * ey * (3 - 2 * ey);
     for (let px = 0; px < w; px++) {
       const nx = (px + 0.5) * invW;
-      const ex = Math.min(1, nx * 2, (1 - nx) * 2);
+      const ex = Math.min(1, nx * 2.5, (1 - nx) * 2.5);
       const edgeMask = edgeY * ex * ex * (3 - 2 * ex);
 
       // Gentle low-frequency warp breaks up geometric oval symmetry
@@ -617,13 +635,13 @@ function _renderMistPlateCanvas(canvas, rgb, seedOffset, plateIdx) {
 
       const rx1 = wx * cos1 + wy * sin1;
       const ry1 = -wx * sin1 + wy * cos1;
-      const g1 = Math.exp(-(rx1 * rx1 * invSx1 + ry1 * ry1 * invSy1) * 1.12);
+      const g1 = Math.exp(-(rx1 * rx1 * invSx1 + ry1 * ry1 * invSy1) * 1.02);
 
       const dx2 = wx - off2X;
       const dy2 = wy - off2Y;
       const rx2 = dx2 * cos2 + dy2 * sin2;
       const ry2 = -dx2 * sin2 + dy2 * cos2;
-      const g2 = Math.exp(-(rx2 * rx2 * invSx2 + ry2 * ry2 * invSy2) * 1.20) * 0.76;
+      const g2 = Math.exp(-(rx2 * rx2 * invSx2 + ry2 * ry2 * invSy2) * 1.12) * 0.76;
 
       const density = Math.min(1, (g1 + g2 * (1 - g1 * 0.48)) * edgeMask);
       // Deterministic micro-dither removes 8-bit dark gradient banding on AMOLED panels
@@ -646,7 +664,7 @@ function _renderMistPlateCanvas(canvas, rgb, seedOffset, plateIdx) {
 
 function renderDynamicMeshLayer(layer, pal) {
   if (!layer || !pal || !Array.isArray(pal.c) || pal.c.length < 4) return;
-  const seed = _hashSeedFromColors(pal.c);
+  const seed = _hashSeedFromColors(pal.rawC || pal.c);
   for (let i = 0; i < 4; i++) {
     const canvas = layer.querySelector(`.dyn-mist-${i + 1}`);
     if (canvas) {
@@ -668,10 +686,21 @@ function updateDynamicBgStage(orbs, immediate = false) {
   const safeOrbs = Array.isArray(orbs) && orbs.length >= 4
     ? orbs.slice(0, 4)
     : DEFAULT_MUTED_PALETTE.orbs;
-  const signature = safeOrbs.map(c => c.join(',')).join('|');
+  const satRatio = _getDynBgSaturationRatio();
+  const satBucket = Math.round(satRatio * 50);
+  const signature = safeOrbs.map(c => c.join(',')).join('|') + '@' + satBucket;
   if (signature === _lastDynStageSignature) return;
 
-  const pal = _prepareDistinctMistPalette(safeOrbs);
+  _lastDynOrbsInput = safeOrbs.map(c => c.slice());
+  _lastDynSatBucket = satBucket;
+
+  const basePal = _prepareDistinctMistPalette(safeOrbs);
+  // Pre-bake saturation directly into canvas RGB so CSS needs zero per-frame filter FBO
+  const pal = {
+    rawC: basePal.c,
+    c: basePal.c.map(rgb => _applySaturationToRgb(rgb, satRatio)),
+    floor: _applySaturationToRgb(basePal.floor, satRatio)
+  };
   const docRoot = document.documentElement;
   if (docRoot && docRoot.style) {
     for (let i = 0; i < 4; i++) {
@@ -719,6 +748,13 @@ function updateDynamicBgStage(orbs, immediate = false) {
     if (typeof syncDynamicBgMotion === 'function') syncDynamicBgMotion();
   });
 }
+
+window.refreshDynamicBgSaturation = function () {
+  if (!_lastDynOrbsInput) return;
+  const satBucket = Math.round(_getDynBgSaturationRatio() * 50);
+  if (satBucket === _lastDynSatBucket) return;
+  updateDynamicBgStage(_lastDynOrbsInput, true);
+};
 
 function deriveFallbackPaletteFromKey(keyStr) {
   const s = String(keyStr || 'yms-default');
@@ -789,7 +825,7 @@ function applyCachedDynamicPalette(pal) {
         calibrateOrbColor(r, g, b, 0),
         calibrateOrbColor(secR, secG, secB, 1),
         calibrateOrbColor(Math.round((r + secR) * 0.5), Math.round((g + secG) * 0.5), Math.round((b + secB) * 0.5), 2),
-        calibrateOrbColor(Math.round(r * 0.7 + 28), Math.round(g * 0.7 + 24), Math.round(b * 0.75 + 42), 3)
+        calibrateOrbColor(Math.round(secR * 0.78), Math.round(secG * 0.78), Math.round(secB * 0.78), 3)
       ];
   updateDynamicBgStage(orbColors);
 
@@ -1021,13 +1057,11 @@ function extractFourOrbsFromPixels(data) {
 
   if (!selectedRaw.length) selectedRaw.push([r, g, b]);
   while (selectedRaw.length < 4) {
+    // Reuse the nearest existing color from the album palette with a subtle lightness shift only (no hue rotation)
     const base = selectedRaw[selectedRaw.length - 1];
     const [bh, bs, bl] = rgbToHsl(base[0], base[1], base[2]);
-    const isMonoBase = bs < 0.08;
-    const shiftHue = (bh + (isMonoBase ? 0.03 : 0.08) * selectedRaw.length) % 1;
-    const shiftSat = isMonoBase ? Math.max(0.06, bs + 0.02) : Math.max(0.20, Math.min(0.60, bs + 0.04));
-    const shiftLum = Math.max(0.16, Math.min(0.32, bl + (selectedRaw.length % 2 === 0 ? 0.05 : -0.05)));
-    selectedRaw.push(hslToRgb(shiftHue, shiftSat, shiftLum));
+    const shiftLum = Math.max(0.16, Math.min(0.34, bl + (selectedRaw.length % 2 === 0 ? 0.055 : -0.055)));
+    selectedRaw.push(hslToRgb(bh, bs, shiftLum));
   }
 
   const orbs = selectedRaw.slice(0, 4).map((rgb, idx) => calibrateOrbColor(rgb[0], rgb[1], rgb[2], idx));
