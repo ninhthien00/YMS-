@@ -2100,6 +2100,7 @@
             }
             ensurePipLyricFontLoaded();
             if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
+            syncSystemPipProgressBar(true);
             if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
             startSyncLoop();
             return true;
@@ -2158,14 +2159,131 @@
         }
       }
 
-      function syncSystemPipProgressBar() {
-        if (typeof document === 'undefined') return;
-        const fillEl = document.getElementById('yms-pip-progress-fill');
-        if (!fillEl) return;
+      let pipProgressFillEl = null;
+      let pipProgressRafId = 0;
+      let pipProgAnchorPos = 0;
+      let pipProgAnchorPerfMs = 0;
+      let pipProgAnchorDur = 0;
+      let pipProgAnchorTrackKey = '';
+      let pipProgWasPlaying = false;
+      let pipProgLastDrawnRatio = -1;
+
+      function getPipNowMs() {
+        return (typeof performance !== 'undefined' && typeof performance.now === 'function')
+          ? performance.now()
+          : Date.now();
+      }
+
+      function writePipProgressRatio(ratio, forceWrite = false) {
+        const clamped = clamp(0, isFinite(ratio) ? ratio : 0, 1);
+        if (!forceWrite && pipProgLastDrawnRatio >= 0 && Math.abs(clamped - pipProgLastDrawnRatio) < 0.00025) {
+          return;
+        }
+        if (!pipProgressFillEl || !pipProgressFillEl.isConnected) {
+          pipProgressFillEl = (typeof document !== 'undefined') ? document.getElementById('yms-pip-progress-fill') : null;
+        }
+        if (!pipProgressFillEl) return;
+        pipProgLastDrawnRatio = clamped;
+        pipProgressFillEl.style.transform = 'scaleX(' + clamped.toFixed(5) + ')';
+      }
+
+      function stopPipProgressRaf(clearCache = false) {
+        if (pipProgressRafId) {
+          if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pipProgressRafId);
+          pipProgressRafId = 0;
+        }
+        if (clearCache) {
+          pipProgressFillEl = null;
+          pipProgLastDrawnRatio = -1;
+          pipProgAnchorTrackKey = '';
+          pipProgWasPlaying = false;
+        }
+      }
+
+      function tickPipProgressRaf() {
+        pipProgressRafId = 0;
+        if (!isActive || activeBackend !== 'native-system-pip' || typeof document === 'undefined' || !document.body) {
+          stopPipProgressRaf(true);
+          return;
+        }
+        if (!document.body.classList.contains('yms-in-pip') || document.body.classList.contains('source-youtube')) {
+          stopPipProgressRaf(true);
+          return;
+        }
+        const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+        if (!playingNow || !pipProgWasPlaying) {
+          return;
+        }
+        if (pipProgAnchorDur > 0 && isFinite(pipProgAnchorDur)) {
+          const elapsedSec = Math.max(0, (getPipNowMs() - pipProgAnchorPerfMs) / 1000);
+          const interpolatedPos = Math.min(pipProgAnchorDur, Math.max(0, pipProgAnchorPos + elapsedSec));
+          writePipProgressRatio(interpolatedPos / pipProgAnchorDur, false);
+        }
+        if (typeof requestAnimationFrame === 'function') {
+          pipProgressRafId = requestAnimationFrame(tickPipProgressRaf);
+        }
+      }
+
+      function startPipProgressRaf() {
+        if (pipProgressRafId || typeof requestAnimationFrame !== 'function') return;
+        pipProgressRafId = requestAnimationFrame(tickPipProgressRaf);
+      }
+
+      function syncSystemPipProgressBar(forceResync = false) {
+        if (typeof document === 'undefined' || !document.body) {
+          stopPipProgressRaf(true);
+          return;
+        }
+        if (!document.body.classList.contains('yms-in-pip') || document.body.classList.contains('source-youtube')) {
+          stopPipProgressRaf(true);
+          return;
+        }
+        if (!pipProgressFillEl || !pipProgressFillEl.isConnected) {
+          pipProgressFillEl = document.getElementById('yms-pip-progress-fill');
+        }
+        if (!pipProgressFillEl) {
+          stopPipProgressRaf(false);
+          return;
+        }
+
+        const nowMs = getPipNowMs();
         const curr = (typeof getActivePlaybackCurrentTime === 'function') ? Number(getActivePlaybackCurrentTime() || 0) : 0;
         const dur = (typeof getActivePlaybackDuration === 'function') ? Number(getActivePlaybackDuration() || 0) : 0;
-        const ratio = (dur > 0 && isFinite(curr) && isFinite(dur)) ? clamp(0, curr / dur, 1) : 0;
-        fillEl.style.setProperty('--pip-progress', ratio.toFixed(4));
+        const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
+        const trackKey = String(getTrackSnapshotSafe()?.key || '');
+        const safeCurr = (isFinite(curr) && curr >= 0) ? curr : 0;
+        const safeDur = (isFinite(dur) && dur > 0) ? dur : 0;
+
+        const trackChanged = trackKey !== pipProgAnchorTrackKey;
+        const durChanged = Math.abs(safeDur - pipProgAnchorDur) > 0.5;
+        const playStateChanged = playingNow !== pipProgWasPlaying;
+        const expectedPos = pipProgWasPlaying
+          ? Math.min(safeDur || Infinity, Math.max(0, pipProgAnchorPos + Math.max(0, (nowMs - pipProgAnchorPerfMs) / 1000)))
+          : pipProgAnchorPos;
+        const deltaSec = safeCurr - expectedPos;
+        const isSmallBackwardJitter = !forceResync && !trackChanged && !durChanged && !playStateChanged && playingNow && deltaSec < 0 && Math.abs(deltaSec) < 0.20;
+        const needsSnap = forceResync || trackChanged || durChanged || playStateChanged || Math.abs(deltaSec) >= 0.28 || pipProgLastDrawnRatio < 0;
+
+        if (!isSmallBackwardJitter) {
+          if (needsSnap) {
+            pipProgAnchorPos = safeCurr;
+            pipProgAnchorPerfMs = nowMs;
+            pipProgAnchorDur = safeDur;
+            pipProgAnchorTrackKey = trackKey;
+            pipProgWasPlaying = playingNow;
+            writePipProgressRatio(safeDur > 0 ? (safeCurr / safeDur) : 0, forceResync || trackChanged);
+          } else if (!playingNow) {
+            pipProgAnchorPos = safeCurr;
+            pipProgAnchorPerfMs = nowMs;
+            writePipProgressRatio(safeDur > 0 ? (safeCurr / safeDur) : 0, false);
+          }
+        }
+
+        if (playingNow && safeDur > 0) {
+          startPipProgressRaf();
+        } else {
+          stopPipProgressRaf(false);
+        }
       }
 
       function scheduleSystemPipMarqueeRefresh() {
@@ -2214,7 +2332,7 @@
           isActive = true;
           try {
             if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
-            syncSystemPipProgressBar();
+            syncSystemPipProgressBar(true);
             if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
             scheduleSystemPipMarqueeRefresh();
           } catch (e) {}
@@ -2225,9 +2343,11 @@
 
         if (transitioning) return;
 
+        stopPipProgressRaf(true);
         if (activeBackend === 'native-system-pip') {
           isActive = false;
           activeBackend = 'none';
+          stopSyncLoop();
         }
 
         const saved = prePipAppSnapshot || loadSavedAppStateSnapshot();
@@ -2471,7 +2591,12 @@
             return;
           }
           const playingNow = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-          if (!playingNow) return;
+          if (!playingNow) {
+            if (activeBackend === 'native-system-pip' && pipProgressRafId) {
+              syncSystemPipProgressBar(false);
+            }
+            return;
+          }
           if (activeBackend === 'native-overlay') {
             pushNativeIncrementalUpdate(false);
           } else if (activeBackend === 'document-pip' && docPipApi) {
@@ -2479,7 +2604,7 @@
           } else if (activeBackend === 'native-system-pip') {
             try {
               if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(false);
-              syncSystemPipProgressBar();
+              syncSystemPipProgressBar(false);
             } catch (e) {}
             syncSystemPipParams(false);
           }
@@ -2487,6 +2612,7 @@
       }
 
       function stopSyncLoop() {
+        stopPipProgressRaf(false);
         if (syncTimerId) {
           clearInterval(syncTimerId);
           syncTimerId = null;

@@ -1849,16 +1849,16 @@
 
     /* Translated Sub-line */
     .lrc-sub-trans {
-      font-size: calc(var(--lrc-font-size) * 0.74);
+      font-size: calc(var(--lrc-font-size) * 0.68);
       color: var(--outline);
-      margin-top: 5px;
+      margin-top: 6px;
       font-weight: 600;
       opacity: 0.84;
       text-align: center;
       width: 100%;
       max-width: 94%;
       display: none;
-      line-height: 1.4;
+      line-height: 1.38;
       word-break: break-word;
       transition-property: color, opacity;
       transition-duration: var(--lrc-sub-dur, 340ms), var(--lrc-sub-dur, 340ms);
@@ -6385,23 +6385,9 @@
       -webkit-mask-image: none !important;
       mask-image: none !important;
     }
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::before,
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::after {
-      content: "" !important;
-      position: absolute !important;
-      top: 0 !important;
-      bottom: 0 !important;
-      width: 12px !important;
-      z-index: 2 !important;
-      pointer-events: none !important;
-    }
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::before {
-      left: 0 !important;
-      background: linear-gradient(90deg, rgba(10, 8, 16, 0.44), transparent) !important;
-    }
-    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing::after {
-      right: 0 !important;
-      background: linear-gradient(270deg, rgba(10, 8, 16, 0.48), transparent) !important;
+    body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-text.is-overflowing {
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10px, #000 calc(100% - 10px), transparent 100%) !important;
+      mask-image: linear-gradient(90deg, transparent 0%, #000 10px, #000 calc(100% - 10px), transparent 100%) !important;
     }
     body.yms-in-pip:not(.source-youtube) #hv-lyric-peek-marquee {
       display: inline-flex !important;
@@ -6438,8 +6424,8 @@
       left: 0 !important;
       right: 0 !important;
       bottom: 0 !important;
-      height: 3.5px !important;
-      background: rgba(255, 255, 255, 0.18) !important;
+      height: 2.5px !important;
+      background: rgba(255, 255, 255, 0.16) !important;
       overflow: hidden !important;
       z-index: 40 !important;
       pointer-events: none !important;
@@ -6448,9 +6434,11 @@
       width: 100% !important;
       height: 100% !important;
       transform-origin: left center !important;
-      transform: scaleX(var(--pip-progress, 0)) !important;
-      background: linear-gradient(90deg, rgba(var(--cover-primary-rgb, 224, 210, 255), 0.85), var(--primary, #e0d2ff)) !important;
-      transition: transform 0.25s linear !important;
+      transform: scaleX(0);
+      background: linear-gradient(90deg, rgba(var(--cover-primary-rgb, 224, 210, 255), 0.88), var(--primary, #e0d2ff)) !important;
+      transition: none !important;
+      will-change: transform !important;
+      backface-visibility: hidden !important;
     }
 
     /* ==========================================================================
