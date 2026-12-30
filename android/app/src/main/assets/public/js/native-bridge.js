@@ -637,6 +637,9 @@
     getTrackLyrics: function (payload, options) {
       return invokeNative('getTrackLyrics', normalizePayload(payload), options);
     },
+    translateLyrics: function (payload, options) {
+      return invokeNative('translateLyrics', normalizePayload(payload), Object.assign({ timeoutMs: 16000 }, options || {}));
+    },
 
     /* OAuth PKCE External Browser */
     openExternalAuthUrl: function (payload, options) {

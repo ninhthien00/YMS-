@@ -1015,6 +1015,105 @@ function applyTranslatedDom(idx, text, markGlobalDirty = true) {
   return false;
 }
 
+let lastFailedTransToastKey = '';
+
+function hasAnyTranslatedLyric() {
+  const data = getSafeLrcData();
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] && typeof data[i].translatedText === 'string' && data[i].translatedText.trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseGoogleTranslateResponseLines(data, expectedCount) {
+  if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+  const splitLines = data[0]
+    .map(seg => (seg && seg[0]) ? seg[0] : '')
+    .join('')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
+  if (!splitLines.length) return null;
+  const out = new Array(expectedCount);
+  let any = false;
+  for (let i = 0; i < expectedCount; i++) {
+    const val = (i < splitLines.length && splitLines[i]) ? splitLines[i].trim() : '';
+    if (val) any = true;
+    out[i] = val;
+  }
+  return any ? out : null;
+}
+
+async function translateBatchViaWebFallback(cleanLines, transCtrl) {
+  const joined = cleanLines.join('\n');
+  if (!joined.trim()) return null;
+
+  // 1. Google Translate POST (avoids URL length issues)
+  const timedPost = createTimedAbortSignal(transCtrl, 8500);
+  try {
+    const postUrl = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t';
+    const res = await fetch(postUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body: 'q=' + encodeURIComponent(joined),
+      signal: timedPost.signal
+    });
+    if (res && res.ok) {
+      const parsed = parseGoogleTranslateResponseLines(await res.json(), cleanLines.length);
+      if (parsed) return parsed;
+    }
+  } catch (e) {
+    if (transCtrl && transCtrl.signal && transCtrl.signal.aborted) return null;
+  } finally {
+    timedPost.cleanup();
+  }
+
+  // 2. Google Translate GET fallback
+  if (joined.length <= 1400) {
+    const timedGet = createTimedAbortSignal(transCtrl, 7500);
+    try {
+      const getUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t&q=${encodeURIComponent(joined)}`;
+      const res = await fetch(getUrl, { signal: timedGet.signal });
+      if (res && res.ok) {
+        const parsed = parseGoogleTranslateResponseLines(await res.json(), cleanLines.length);
+        if (parsed) return parsed;
+      }
+    } catch (e) {
+      if (transCtrl && transCtrl.signal && transCtrl.signal.aborted) return null;
+    } finally {
+      timedGet.cleanup();
+    }
+  }
+
+  // 3. MyMemory per-line fallback
+  const out = new Array(cleanLines.length).fill('');
+  let any = false;
+  for (let i = 0; i < cleanLines.length; i++) {
+    if (transCtrl && transCtrl.signal && transCtrl.signal.aborted) return null;
+    const text = cleanLines[i];
+    if (!text) continue;
+    const timedMm = createTimedAbortSignal(transCtrl, 6000);
+    try {
+      const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|vi`;
+      const res = await fetch(mmUrl, { signal: timedMm.signal });
+      if (res && res.ok) {
+        const json = await res.json();
+        const txt = String(json?.responseData?.translatedText || '').trim();
+        if (txt && !/MYMEMORY WARNING/i.test(txt)) {
+          out[i] = txt;
+          any = true;
+        }
+      }
+    } catch (e) {
+      if (transCtrl && transCtrl.signal && transCtrl.signal.aborted) return null;
+    } finally {
+      timedMm.cleanup();
+    }
+  }
+  return any ? out : null;
+}
+
 async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken()) {
   const activeToken = targetToken;
   const dataList = getSafeLrcData();
@@ -1036,9 +1135,17 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
   const transCtrl = new AbortController();
   window.activeTranslateAbortCtrl = transCtrl;
 
+  const hasNativeTranslate = !!(
+    typeof window !== 'undefined' &&
+    window.YMSNative &&
+    typeof window.YMSNative.translateLyrics === 'function' &&
+    (typeof window.YMSNative.isNativeAndroid !== 'function' || window.YMSNative.isNativeAndroid())
+  );
+
   const batchSize = 12;
   let updatedAny = false;
   let showedCachedSub = false;
+  let attemptedNetwork = false;
 
   try {
     for (let start = 0; start < dataList.length; start += batchSize) {
@@ -1054,8 +1161,11 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
           if (applyTranslatedDom(idx, item.translatedText, false)) batchMountedChanged = true;
           showedCachedSub = true;
         } else if (item.text) {
-          uncachedIndices.push(idx);
-          textsToTranslate.push(item.text);
+          const cleanText = String(item.text).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+          if (cleanText) {
+            uncachedIndices.push(idx);
+            textsToTranslate.push(cleanText);
+          }
         }
       });
 
@@ -1063,20 +1173,33 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
         scheduleTranslatedReflow(activeToken);
       }
 
-      if (textsToTranslate.length > 0 && navigator.onLine) {
-        const timed = createTimedAbortSignal(transCtrl, 9000);
-        try {
-          const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t&q=${encodeURIComponent(textsToTranslate.join('\n'))}`;
-          const res = await fetch(url, { signal: timed.signal });
+      if (textsToTranslate.length > 0 && (hasNativeTranslate || navigator.onLine !== false)) {
+        attemptedNetwork = true;
+        let translatedLines = null;
+
+        if (hasNativeTranslate) {
+          try {
+            const nativeRes = await window.YMSNative.translateLyrics({
+              lines: textsToTranslate,
+              sourceLang: 'auto',
+              targetLang: 'vi'
+            });
+            if (!isSafeTransEnabled() || activeToken !== getSafePlaybackToken()) return;
+            if (nativeRes && nativeRes.success && Array.isArray(nativeRes.translations) && nativeRes.translations.length > 0) {
+              translatedLines = nativeRes.translations;
+            }
+          } catch (e) {}
+        }
+
+        if (!translatedLines && isSafeTransEnabled() && activeToken === getSafePlaybackToken()) {
+          translatedLines = await translateBatchViaWebFallback(textsToTranslate, transCtrl);
           if (!isSafeTransEnabled() || activeToken !== getSafePlaybackToken()) return;
-          if (!res || !res.ok) continue;
-          const data = await res.json();
-          if (!isSafeTransEnabled() || activeToken !== getSafePlaybackToken()) return;
-          if (!Array.isArray(data) || !Array.isArray(data[0])) continue;
-          const splitLines = data[0].map(seg => (seg && seg[0]) ? seg[0] : '').join('').split('\n');
+        }
+
+        if (Array.isArray(translatedLines) && translatedLines.length > 0) {
           let fetchedMountedChanged = false;
           uncachedIndices.forEach((realIdx, k) => {
-            const transLine = (splitLines[k] || '').trim();
+            const transLine = (translatedLines[k] || '').trim();
             if (transLine && dataList[realIdx]) {
               dataList[realIdx].translatedText = transLine;
               if (applyTranslatedDom(realIdx, transLine, false)) fetchedMountedChanged = true;
@@ -1086,17 +1209,24 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
           if (fetchedMountedChanged) {
             scheduleTranslatedReflow(activeToken);
           }
-        } catch (e) {
-        } finally {
-          timed.cleanup();
         }
       }
     }
     if (updatedAny && songKey && activeToken === getSafePlaybackToken()) {
+      lastFailedTransToastKey = '';
       saveCachedLyricsToDB(songKey, dataList, activeLocal ? { title: activeLocal.title, artist: activeLocal.artist } : null);
     }
     if ((updatedAny || showedCachedSub) && activeToken === getSafePlaybackToken()) {
       scheduleTranslatedReflow(activeToken);
+    } else if (attemptedNetwork && !updatedAny && !showedCachedSub && isSafeTransEnabled() && activeToken === getSafePlaybackToken()) {
+      const failKey = `${activeToken}:${songKey}`;
+      if (lastFailedTransToastKey !== failKey) {
+        lastFailedTransToastKey = failKey;
+        if (typeof showToast === 'function') {
+          showToast('Không tải được lời dịch tiếng Việt — kiểm tra kết nối mạng');
+        }
+      }
+      lrcStack.metricsDirty = true;
     }
   } finally {
     if (inFlightTranslationGuard === guardKey) inFlightTranslationGuard = null;
@@ -1235,7 +1365,7 @@ const LYRIC_SPRING_OMEGA_D = Math.sqrt(Math.max(1e-6, LYRIC_SPRING_OMEGA0_SQ - L
 function computeLineGap() {
   const fz = getSafeFontSize();
   const baseGap = Math.round(Math.max(12, Math.min(22, fz * 0.72)));
-  if (!isSafeTransEnabled()) return baseGap;
+  if (!isSafeTransEnabled() || !hasAnyTranslatedLyric()) return baseGap;
   return baseGap + Math.round(Math.max(6, Math.min(12, fz * 0.38)));
 }
 

@@ -40,12 +40,19 @@ import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
+import java.io.InputStreamReader
 import java.lang.ref.WeakReference
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONArray
+import org.json.JSONObject
 
 @CapacitorPlugin(
     name = "YMSNative",
@@ -234,6 +241,10 @@ class YMSNativePlugin : Plugin() {
 
     private val coverExecutor: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
         Thread(runnable, "YmsNativeCoverWorker").apply { isDaemon = true }
+    }
+
+    private val translateExecutor: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "YmsNativeTranslateWorker").apply { isDaemon = true }
     }
 
     @Volatile
@@ -436,6 +447,9 @@ class YMSNativePlugin : Plugin() {
         } catch (_: Throwable) {}
         try {
             coverExecutor.shutdownNow()
+        } catch (_: Throwable) {}
+        try {
+            translateExecutor.shutdownNow()
         } catch (_: Throwable) {}
         super.handleOnDestroy()
     }
@@ -2232,6 +2246,233 @@ class YMSNativePlugin : Plugin() {
                 put("url", raw)
             })
         }
+    }
+
+    @PluginMethod
+    fun translateLyrics(call: PluginCall) {
+        val rawLines = call.getArray("lines")
+        val targetLangRaw = (call.getString("targetLang") ?: "vi").trim()
+        val sourceLangRaw = (call.getString("sourceLang") ?: "auto").trim()
+        val targetLang = if (targetLangRaw.matches(Regex("^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$"))) targetLangRaw else "vi"
+        val sourceLang = if (sourceLangRaw.equals("auto", ignoreCase = true) || sourceLangRaw.matches(Regex("^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$"))) sourceLangRaw else "auto"
+
+        if (rawLines == null || rawLines.length() == 0) {
+            call.resolve(JSObject().apply {
+                put("available", true)
+                put("success", false)
+                put("provider", "none")
+                put("translations", JSArray())
+                put("error", "Empty input lines")
+            })
+            return
+        }
+
+        val maxBatch = minOf(rawLines.length(), 24)
+        val cleanLines = ArrayList<String>(maxBatch)
+        for (i in 0 until maxBatch) {
+            val cleaned = (rawLines.optString(i, "") ?: "")
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            cleanLines.add(cleaned)
+        }
+
+        translateExecutor.execute {
+            try {
+                val googleResult = requestGoogleTranslateBatch(cleanLines, sourceLang, targetLang)
+                if (googleResult != null && googleResult.any { it.isNotBlank() }) {
+                    val outArr = JSArray()
+                    for (line in googleResult) outArr.put(line)
+                    call.resolve(JSObject().apply {
+                        put("available", true)
+                        put("success", true)
+                        put("provider", "google")
+                        put("translations", outArr)
+                    })
+                    return@execute
+                }
+
+                val myMemoryResult = requestMyMemoryTranslateBatch(cleanLines, sourceLang, targetLang)
+                if (myMemoryResult != null && myMemoryResult.any { it.isNotBlank() }) {
+                    val outArr = JSArray()
+                    for (line in myMemoryResult) outArr.put(line)
+                    call.resolve(JSObject().apply {
+                        put("available", true)
+                        put("success", true)
+                        put("provider", "mymemory")
+                        put("translations", outArr)
+                    })
+                    return@execute
+                }
+
+                call.resolve(JSObject().apply {
+                    put("available", true)
+                    put("success", false)
+                    put("provider", "none")
+                    put("translations", JSArray())
+                    put("error", "All translation providers failed")
+                })
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "translateLyrics failed: ${t.message}")
+                call.resolve(JSObject().apply {
+                    put("available", true)
+                    put("success", false)
+                    put("provider", "none")
+                    put("translations", JSArray())
+                    put("error", t.message ?: "Translation error")
+                })
+            }
+        }
+    }
+
+    private fun readHttpStream(stream: java.io.InputStream?): String {
+        if (stream == null) return ""
+        BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
+            val sb = StringBuilder()
+            val buf = CharArray(2048)
+            var n: Int
+            while (reader.read(buf).also { n = it } != -1) {
+                sb.append(buf, 0, n)
+                if (sb.length > 262144) break
+            }
+            return sb.toString()
+        }
+    }
+
+    private fun parseGoogleTranslateJson(rawJson: String, expectedCount: Int): List<String>? {
+        val root = JSONArray(rawJson)
+        val segs = root.optJSONArray(0) ?: return null
+        val combined = StringBuilder()
+        for (i in 0 until segs.length()) {
+            val seg = segs.optJSONArray(i) ?: continue
+            combined.append(seg.optString(0, ""))
+        }
+        val split = combined.toString().replace("\r\n", "\n").split("\n")
+        if (split.isEmpty()) return null
+        val out = ArrayList<String>(expectedCount)
+        for (i in 0 until expectedCount) {
+            out.add(if (i < split.size) split[i].trim() else "")
+        }
+        return if (out.any { it.isNotBlank() }) out else null
+    }
+
+    private fun requestGoogleTranslateBatch(
+        lines: List<String>,
+        sourceLang: String,
+        targetLang: String
+    ): List<String>? {
+        val joined = lines.joinToString("\n")
+        if (joined.isBlank()) return null
+
+        val endpoint = "https://translate.googleapis.com/translate_a/single" +
+            "?client=gtx&sl=${URLEncoder.encode(sourceLang, "UTF-8")}" +
+            "&tl=${URLEncoder.encode(targetLang, "UTF-8")}&dt=t"
+        val bodyBytes = ("q=" + URLEncoder.encode(joined, "UTF-8")).toByteArray(StandardCharsets.UTF_8)
+
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                setRequestProperty("Accept", "application/json,text/plain,*/*")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                setFixedLengthStreamingMode(bodyBytes.size)
+            }
+            conn.outputStream.use { it.write(bodyBytes) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = readHttpStream(conn.inputStream)
+                if (body.startsWith("[")) {
+                    val parsed = parseGoogleTranslateJson(body, lines.size)
+                    if (parsed != null) return parsed
+                }
+            }
+        } catch (t: Throwable) {
+            Logger.warn(TAG, "Google POST translate error: ${t.message}")
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+
+        // Secondary Google GET attempt in case POST is rejected by proxy/network
+        if (joined.length <= 1400) {
+            var getConn: HttpURLConnection? = null
+            try {
+                val getUrl = "$endpoint&q=${URLEncoder.encode(joined, "UTF-8")}"
+                getConn = (URL(getUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                    setRequestProperty("Accept", "application/json,text/plain,*/*")
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                }
+                val code = getConn.responseCode
+                if (code in 200..299) {
+                    val body = readHttpStream(getConn.inputStream)
+                    if (body.startsWith("[")) {
+                        return parseGoogleTranslateJson(body, lines.size)
+                    }
+                }
+            } catch (t: Throwable) {
+                Logger.warn(TAG, "Google GET translate error: ${t.message}")
+            } finally {
+                try { getConn?.disconnect() } catch (_: Throwable) {}
+            }
+        }
+
+        return null
+    }
+
+    private fun requestMyMemorySingleLine(text: String, langPair: String): String {
+        val clean = text.trim()
+        if (clean.isEmpty()) return ""
+        val url = "https://api.mymemory.translated.net/get?q=${URLEncoder.encode(clean, "UTF-8")}&langpair=${URLEncoder.encode(langPair, "UTF-8")}"
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                val raw = readHttpStream(conn.inputStream)
+                val obj = JSONObject(raw)
+                val dataObj = obj.optJSONObject("responseData")
+                val translated = (dataObj?.optString("translatedText", "") ?: "").trim()
+                if (translated.isNotEmpty() && !translated.contains("MYMEMORY WARNING", ignoreCase = true)) {
+                    translated
+                } else ""
+            } else ""
+        } catch (_: Throwable) {
+            ""
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun requestMyMemoryTranslateBatch(
+        lines: List<String>,
+        sourceLang: String,
+        targetLang: String
+    ): List<String>? {
+        val src = if (sourceLang.equals("auto", ignoreCase = true) || sourceLang.isBlank()) "en" else sourceLang
+        val langPair = "$src|$targetLang"
+        val out = ArrayList<String>(lines.size)
+        var anyTranslated = false
+        for (line in lines) {
+            if (line.isBlank()) {
+                out.add("")
+                continue
+            }
+            val translated = requestMyMemorySingleLine(line, langPair)
+            if (translated.isNotBlank()) anyTranslated = true
+            out.add(translated)
+        }
+        return if (anyTranslated) out else null
     }
 
     // -------------------------------------------------------------------------
