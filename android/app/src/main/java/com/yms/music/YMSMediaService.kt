@@ -390,13 +390,11 @@ class YMSMediaService : MediaSessionService() {
         if (localActive) {
             // Native ExoPlayer continues playing/buffering local music even if MainActivity is swiped from Recents.
             PlaybackStateStore.handleWebViewDestroyed(applicationContext, "task_removed_local_bg")
-            MusicOverlayService.stop(applicationContext)
             super.onTaskRemoved(rootIntent)
             return
         }
         PlaybackStateStore.handleWebViewDestroyed(applicationContext, "task_removed")
         MediaControllerManager.disconnect()
-        MusicOverlayService.stop(applicationContext)
         stopMediaServiceCleanly()
         super.onTaskRemoved(rootIntent)
     }

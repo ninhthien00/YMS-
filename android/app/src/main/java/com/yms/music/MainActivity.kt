@@ -69,10 +69,6 @@ class MainActivity : BridgeActivity() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     PlaybackStateStore.updateScreenInteractive(false)
-                    // Avoid holding an overlay window behind the lockscreen; YMSMediaService owns lockscreen playback.
-                    if (OverlayManager.isOverlayShowing()) {
-                        MusicOverlayService.stop(applicationContext)
-                    }
                     syncWebViewBackgroundTimersForState()
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
@@ -242,7 +238,6 @@ class MainActivity : BridgeActivity() {
         if (!keepNativeLocalAlive) {
             YMSMediaService.stop(applicationContext)
         }
-        MusicOverlayService.stop(applicationContext)
 
         try {
             (view.parent as? ViewGroup)?.removeView(view)
@@ -670,8 +665,6 @@ class MainActivity : BridgeActivity() {
             if (!keepNativeLocalAlive) {
                 YMSMediaService.stop(applicationContext)
             }
-            MusicOverlayService.stop(applicationContext)
-            OverlayManager.releaseLifecycleResources(applicationContext)
         }
         super.onDestroy()
     }

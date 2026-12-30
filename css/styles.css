@@ -153,10 +153,10 @@
       filter: blur(min(var(--backdrop-blur), 10px)) brightness(calc(0.84 + var(--bg-intensity-ratio, 0.36) * 0.14)) saturate(var(--bg-saturation, 1.05));
     }
     body.is-android-webview .blur-image:not(.is-preblurred):not(.no-blur) {
-      filter: blur(min(var(--backdrop-blur), 14px)) brightness(var(--bg-img-brightness, 0.42)) saturate(var(--bg-saturation, 1.05));
+      filter: blur(min(var(--backdrop-blur), 10px)) brightness(var(--bg-img-brightness, 0.42)) saturate(var(--bg-saturation, 1.05));
     }
     body.is-android-webview.theme-light .blur-image:not(.is-preblurred):not(.no-blur) {
-      filter: blur(min(var(--backdrop-blur), 14px)) brightness(calc(0.84 + var(--bg-intensity-ratio, 0.36) * 0.14)) saturate(var(--bg-saturation, 1.05));
+      filter: blur(min(var(--backdrop-blur), 10px)) brightness(calc(0.84 + var(--bg-intensity-ratio, 0.36) * 0.14)) saturate(var(--bg-saturation, 1.05));
     }
     /* Dynamic Album Artwork Background Stage (Salt Player multi-orb crossfade) */
     .dyn-bg-stage {
@@ -472,7 +472,6 @@
       -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       transform: translate3d(0, 0, 0);
-      will-change: transform;
     }
 
     /* Top Status Bar */
@@ -751,9 +750,7 @@
     }
     .is-vinyl.playing .vinyl-arm { transform: translate3d(0, 0, 0) rotate(-14.5deg); }
     body.on-player-tab .vinyl-disc.is-spin-active,
-    body.on-player-tab .vinyl-cover-rotor.is-spin-active,
-    body.on-player-tab:not(.yms-reduced-motion) .is-vinyl .vinyl-arm,
-    body.on-player-tab:not(.yms-reduced-motion) #tab-player.layout-half-vinyl .vinyl-arm { will-change: transform; }
+    body.on-player-tab .vinyl-cover-rotor.is-spin-active { will-change: transform; }
     body.is-android-webview #tonearm-pivot-base,
     body.is-android-webview #tonearm-moving-assembly g[filter] {
       filter: none !important;
@@ -820,8 +817,10 @@
       padding-left: 44px;
     }
     .title-marquee-track.scroll-marquee {
-      will-change: transform;
       animation: trackTitleMarquee var(--title-marquee-dur, 12s) linear infinite;
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-battery-saver) .title-marquee-track.scroll-marquee {
+      will-change: transform;
     }
     .title-marquee-track.scroll-marquee .title-marquee-clone {
       display: inline-block;
@@ -1195,7 +1194,6 @@
       box-shadow: 0 0 12px rgba(var(--primary-rgb), 0.85);
     }
     .wave-seek-wrapper.scrubbing .wave-bar.near-head-1 {
-      will-change: transform;
       transform: scaleY(1.22);
     }
 
@@ -1435,8 +1433,10 @@
       padding-left: 48px;
     }
     .hv-lyric-peek-marquee.is-marquee {
-      will-change: transform;
       animation: hvPeekMarqueeScroll var(--peek-marquee-dur, 12s) linear infinite;
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-battery-saver) .hv-lyric-peek-marquee.is-marquee {
+      will-change: transform;
     }
     .hv-lyric-peek-marquee.is-marquee .hv-lyric-peek-marquee-clone {
       display: inline-block;
@@ -5852,51 +5852,6 @@
       border: 1px solid rgba(255, 180, 75, 0.34);
       color: #ffe2b3;
     }
-    .fpip-overlay-guide-card {
-      padding: 11px;
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.035);
-      border: 1px solid var(--glass-border);
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-    .fpip-overlay-guide-card.state-granted {
-      border-color: rgba(46, 204, 143, 0.36);
-      background: rgba(46, 204, 143, 0.06);
-    }
-    .fpip-overlay-guide-card.state-not-granted {
-      border-color: rgba(255, 179, 64, 0.38);
-      background: rgba(255, 179, 64, 0.06);
-    }
-    .fpip-overlay-guide-card.state-unsupported {
-      border-color: rgba(255, 107, 129, 0.34);
-      background: rgba(255, 107, 129, 0.055);
-    }
-    .fpip-overlay-meta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      font-size: 10.5px;
-      color: var(--outline);
-    }
-    .fpip-overlay-chip {
-      padding: 3px 8px;
-      border-radius: 99px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--glass-border);
-      color: var(--on-surface);
-      font-weight: 600;
-    }
-    .fpip-overlay-steps {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      padding-top: 4px;
-    }
-    .fpip-overlay-steps .coloros-step-item {
-      padding: 8px 9px;
-    }
     body.theme-light .fpip-cap-pill.is-limited {
       background: rgba(217, 119, 6, 0.14);
       border-color: rgba(217, 119, 6, 0.36);
@@ -5945,25 +5900,6 @@
       background: rgba(217, 119, 6, 0.10);
       border-color: rgba(217, 119, 6, 0.34);
       color: #92400e;
-    }
-    body.theme-light .fpip-overlay-guide-card {
-      background: rgba(15, 23, 42, 0.03);
-    }
-    body.theme-light .fpip-overlay-guide-card.state-granted {
-      background: rgba(22, 163, 74, 0.07);
-      border-color: rgba(22, 163, 74, 0.32);
-    }
-    body.theme-light .fpip-overlay-guide-card.state-not-granted {
-      background: rgba(217, 119, 6, 0.08);
-      border-color: rgba(217, 119, 6, 0.34);
-    }
-    body.theme-light .fpip-overlay-guide-card.state-unsupported {
-      background: rgba(220, 38, 38, 0.07);
-      border-color: rgba(220, 38, 38, 0.30);
-    }
-    body.theme-light .fpip-overlay-chip {
-      background: rgba(15, 23, 42, 0.05);
-      color: var(--on-surface);
     }
     /* ==========================================================================
        Unified Frosted Glass Blur (Floating Overlays & Fixed Navigation Only)

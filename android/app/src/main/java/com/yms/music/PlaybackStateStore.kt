@@ -12,10 +12,9 @@ import java.util.concurrent.CopyOnWriteArraySet
 /**
  * Single Source of Truth for YMS playback state across all native surfaces:
  * 1. YMS WebView UI (authoritative HTML <audio> / YouTubeEngine publisher)
- * 2. Floating Bubble (OverlayManager / FloatingWindowView / MusicOverlayService)
- * 3. Android System PiP (PipManager)
- * 4. System Notification (YMSMediaService MediaStyle Notification)
- * 5. AndroidX Media3 MediaSession & MediaController (MediaSessionManager / MediaControllerManager)
+ * 2. Android System PiP (PipManager)
+ * 3. System Notification (YMSMediaService MediaStyle Notification)
+ * 4. AndroidX Media3 MediaSession & MediaController (MediaSessionManager / MediaControllerManager)
  *
  * No native module is allowed to maintain or mutate playback state independently.
  * All transport commands (Play/Pause/Next/Previous/Seek/Stop) funnel through this hub

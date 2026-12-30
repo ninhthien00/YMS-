@@ -2435,7 +2435,6 @@ const YMS_DELEGATED_ACTIONS = {
       window.YMSFloatingPiP.updateSetting(key, val);
     }
   },
-  fpipRequestOverlayPermission: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.requestOverlayPermission) window.YMSFloatingPiP.requestOverlayPermission(); },
   fpipEnterSystemPipNow: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.enterSystemPipNow) window.YMSFloatingPiP.enterSystemPipNow(); },
   fpipLaunchExternalDocPiP: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.launchExternalDocPiP) window.YMSFloatingPiP.launchExternalDocPiP(); },
   fpipToggleSystemPip: (el) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.toggleSystemPip) window.YMSFloatingPiP.toggleSystemPip(!!el.checked); },
@@ -2610,9 +2609,7 @@ const YMS_DELEGATED_ACTIONS = {
   confirmBatchAddTracksToPlaylist: () => { if (typeof confirmBatchAddTracksToPlaylist === 'function') confirmBatchAddTracksToPlaylist(); },
   copyWebViewBridgeSpec: () => { if (typeof copyWebViewBridgeSpec === 'function') copyWebViewBridgeSpec(); },
   fpipOpenAppSettings: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openAppSettings) window.YMSFloatingPiP.openAppSettings(); },
-  fpipRecheckPermissions: (_el, param) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.recheckPermissions) window.YMSFloatingPiP.recheckPermissions(param); },
-  fpipDeclineOverlayPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.declineOverlayPermissionPrompt) window.YMSFloatingPiP.declineOverlayPermissionPrompt(); },
-  fpipOpenOverlaySettingsFromPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openOverlaySettingsFromPrompt) window.YMSFloatingPiP.openOverlaySettingsFromPrompt(); }
+  fpipRecheckPermissions: (_el, param) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.recheckPermissions) window.YMSFloatingPiP.recheckPermissions(param); }
 };
 
 function runDelegatedAction(actionName, el, event) {

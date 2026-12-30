@@ -20,12 +20,10 @@ import com.getcapacitor.Logger
 import java.lang.ref.WeakReference
 
 /**
- * Coordinates Android Native Picture-in-Picture (Activity.enterPictureInPictureMode + PictureInPictureParams)
- * independently from Floating Overlay (WindowManager).
+ * Coordinates Android Native Picture-in-Picture (Activity.enterPictureInPictureMode + PictureInPictureParams).
  * - Configures safe aspect ratios (16:9 YouTube, 3:2 Local card, or clamped custom ratio).
  * - Syncs song metadata (Android 13+ title/subtitle) and RemoteAction transport buttons (Prev, Play/Pause, Next).
  * - Supports Android 12–16 (API 31–36) seamless resize, auto-enter, and API 35+ transition state callbacks.
- * - Enforces mutual exclusion with MusicOverlayService / OverlayManager without replacing Overlay.
  * - Never creates or owns an AudioPlayer.
  */
 object PipManager {
@@ -364,7 +362,6 @@ object PipManager {
     fun shouldAutoEnterNow(ctx: Context, state: PipState = getStateSnapshot()): Boolean {
         if (!canEnterPip(ctx)) return false
         if (!state.autoEnter || !state.hasTrack) return false
-        if (OverlayManager.isOverlayShowing() || MusicOverlayService.isRunning) return false
         return true
     }
 
@@ -543,11 +540,6 @@ object PipManager {
             return PipOpResult(false, "ACTIVITY_UNAVAILABLE", "MainActivity is not active to enter PiP mode.", false, true)
         }
 
-        // Strict mutual exclusion: stop Overlay before entering System PiP
-        if (OverlayManager.isOverlayShowing() || MusicOverlayService.isRunning) {
-            MusicOverlayService.stop(appCtx)
-        }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && act.isInPictureInPictureMode) {
             updateParams(appCtx, null)
             return PipOpResult(true, "ALREADY_IN_PIP", "Activity is already in Picture-in-Picture mode.", true, true)
@@ -604,9 +596,6 @@ object PipManager {
 
     fun onActivityPipModeChanged(context: Context, isInPip: Boolean, isAppVisibleAfterExit: Boolean) {
         val appCtx = context.applicationContext
-        if (isInPip && (OverlayManager.isOverlayShowing() || MusicOverlayService.isRunning)) {
-            MusicOverlayService.stop(appCtx)
-        }
         val reason = when {
             isInPip -> "entered"
             isAppVisibleAfterExit -> "returned_to_app"
@@ -626,10 +615,6 @@ object PipManager {
     }
 
     fun onActivityPipUiStateChanged(context: Context, isStashed: Boolean, isTransitioningToPip: Boolean) {
-        val appCtx = context.applicationContext
-        if (isTransitioningToPip && (OverlayManager.isOverlayShowing() || MusicOverlayService.isRunning)) {
-            MusicOverlayService.stop(appCtx)
-        }
         val snapshot = synchronized(stateLock) {
             currentState.copy(
                 isStashed = isStashed,

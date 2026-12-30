@@ -243,12 +243,9 @@ class YMSNativePlugin : Plugin() {
         Thread(runnable, "YmsNativeCoverWorker").apply { isDaemon = true }
     }
 
-    private val translateExecutor: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+    private val translateExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "YmsNativeTranslateWorker").apply { isDaemon = true }
     }
-
-    @Volatile
-    private var awaitingOverlaySettingsResult = false
 
     @Volatile
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -261,22 +258,6 @@ class YMSNativePlugin : Plugin() {
     override fun load() {
         super.load()
         activePluginRef = WeakReference(this)
-
-        OverlayManager.setActionListener(object : FloatingBubbleController.ActionListener {
-            override fun onOverlayAction(action: String, state: FloatingBubbleController.FloatingState) {
-                try {
-                    val payload = JSObject().apply {
-                        put("action", action)
-                        put("source", "floating_overlay")
-                        put("state", state.toJSObject())
-                        put("timestamp", System.currentTimeMillis())
-                    }
-                    notifyListeners(EVENT_FLOATING_OVERLAY_ACTION, payload, false)
-                } catch (err: Throwable) {
-                    Logger.warn(TAG, "Failed to emit floatingOverlayAction: ${err.message}")
-                }
-            }
-        })
 
         PipManager.setListener(object : PipManager.PipListener {
             override fun onPipModeChanged(isInPip: Boolean, reason: String, state: PipManager.PipState) {
@@ -399,8 +380,6 @@ class YMSNativePlugin : Plugin() {
     override fun handleOnResume() {
         super.handleOnResume()
         activePluginRef = WeakReference(this)
-        val returningFromOverlay = awaitingOverlaySettingsResult
-        awaitingOverlaySettingsResult = false
 
         try {
             val ctx = context.applicationContext
@@ -413,14 +392,13 @@ class YMSNativePlugin : Plugin() {
                 detail = "exoCreated=${NativeLocalAudioEngine.isPlayerCreated()} hasQueue=${NativeLocalAudioEngine.hasLoadedQueue()} pendingCmds=${PlaybackStateStore.getPendingCommandCount()}"
             )
             val statusPayload = buildPermissionsPayload(ctx).apply {
-                put("overlayShowing", OverlayManager.isOverlayShowing())
-                put("overlayStateSnapshot", OverlayManager.getCurrentStateSnapshot(ctx).toJSObject())
+                put("overlayShowing", false)
                 put("pendingMediaCommandCount", PlaybackStateStore.getPendingCommandCount())
-                put("returningFromOverlaySettings", returningFromOverlay)
+                put("returningFromOverlaySettings", false)
             }
             notifyListeners(EVENT_OVERLAY_PERMISSION_CHANGED, statusPayload, false)
         } catch (err: Throwable) {
-            Logger.warn(TAG, "handleOnResume overlay sync warning: ${err.message}")
+            Logger.warn(TAG, "handleOnResume permission sync warning: ${err.message}")
         }
     }
 
@@ -436,7 +414,6 @@ class YMSNativePlugin : Plugin() {
                 PlaybackStateStore.setCommandDispatcher(null)
             }
             unifiedCommandDispatcher = null
-            OverlayManager.setActionListener(null)
             PipManager.setListener(null)
             activePluginRef = null
         } else {
@@ -642,9 +619,9 @@ class YMSNativePlugin : Plugin() {
             put("hasNotificationPermission", hasNotificationPermission(ctx))
             put("notificationChannelEnabled", YMSMediaService.isChannelNotificationEnabled(ctx))
             put("lockscreenVisibilityPublic", YMSMediaService.isLockscreenVisibilityPublic(ctx))
-            put("hasOverlayPermission", OverlayManager.hasOverlayPermission(ctx))
+            put("hasOverlayPermission", false)
             put("canEnterPip", PipManager.canEnterPip(ctx))
-            put("overlayShowing", OverlayManager.isOverlayShowing())
+            put("overlayShowing", false)
             put("pipActive", PipManager.isInPipMode())
             put("mediaServiceRunning", YMSMediaService.isRunning)
             put("mediaSessionActive", MediaSessionManager.isSessionActive())
@@ -740,64 +717,15 @@ class YMSNativePlugin : Plugin() {
     @PluginMethod
     fun requestOverlayPermission(call: PluginCall) {
         val ctx = context.applicationContext
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            call.resolve(JSObject().apply {
-                put("available", true)
-                put("success", true)
-                put("granted", true)
-                put("state", "granted")
-                put("openedSettings", false)
-            })
-            return
-        }
-        if (OverlayManager.hasOverlayPermission(ctx)) {
-            call.resolve(JSObject().apply {
-                put("available", true)
-                put("success", true)
-                put("granted", true)
-                put("state", "granted")
-                put("openedSettings", false)
-                put("permissions", buildPermissionsPayload(ctx).getJSObject("permissions"))
-            })
-            return
-        }
-
-        val intents = buildOverlaySettingsCandidates(ctx)
-        for (intent in intents) {
-            if (canResolveIntent(ctx, intent)) {
-                try {
-                    awaitingOverlaySettingsResult = true
-                    startActivityForResult(call, intent, "overlaySettingsCallback")
-                    return
-                } catch (t: Throwable) {
-                    Logger.warn(TAG, "Overlay settings candidate failed: ${t.message}")
-                }
-            }
-        }
-        awaitingOverlaySettingsResult = false
         call.resolve(JSObject().apply {
             put("available", true)
             put("success", false)
             put("granted", false)
-            put("state", "not_granted")
+            put("supported", false)
+            put("state", "unavailable")
             put("openedSettings", false)
-            put("code", "SETTINGS_UNAVAILABLE")
-            put("message", "Không thể mở màn hình Cài đặt Hiển thị trên ứng dụng khác.")
-        })
-    }
-
-    @ActivityCallback
-    @Suppress("UNUSED_PARAMETER")
-    fun overlaySettingsCallback(call: PluginCall, result: ActivityResult) {
-        awaitingOverlaySettingsResult = false
-        val ctx = context.applicationContext
-        val granted = OverlayManager.hasOverlayPermission(ctx)
-        call.resolve(JSObject().apply {
-            put("available", true)
-            put("success", true)
-            put("granted", granted)
-            put("state", if (granted) "granted" else "not_granted")
-            put("openedSettings", true)
+            put("code", "OVERLAY_REMOVED")
+            put("message", "Cửa sổ nổi tự tạo đã được gỡ bỏ. Vui lòng sử dụng Android System PiP.")
             put("permissions", buildPermissionsPayload(ctx).getJSObject("permissions"))
         })
     }
@@ -867,54 +795,37 @@ class YMSNativePlugin : Plugin() {
     }
 
     // -------------------------------------------------------------------------
-    // Floating Overlay
+    // Floating Overlay (Removed — stubs kept for bridge compatibility)
     // -------------------------------------------------------------------------
 
     @PluginMethod
     fun startFloating(call: PluginCall) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            call.resolve(JSObject().apply {
-                put("available", true)
-                put("success", false)
-                put("code", CODE_UNSUPPORTED_ANDROID)
-                put("message", "Floating Overlay requires Android 6.0+.")
-            })
-            return
-        }
-        val ctx = context.applicationContext
-        PlaybackStateStore.updateFromJSObject(ctx, call.data, "start_floating")
-        val prev = OverlayManager.loadPersistedState(ctx)
-        val next = FloatingBubbleController.FloatingState.fromJSObject(call.data, prev).copy(
-            active = true,
-            lastAction = "start",
-            updatedAt = System.currentTimeMillis()
-        )
-        val op = MusicOverlayService.startOrUpdate(ctx, next, MusicOverlayService.ACTION_START_OVERLAY)
-        call.resolve(buildOverlayOpResponse(ctx, op))
+        call.resolve(JSObject().apply {
+            put("available", true)
+            put("success", false)
+            put("active", false)
+            put("showing", false)
+            put("unsupported", true)
+            put("code", "OVERLAY_REMOVED")
+            put("message", "Floating Overlay has been removed. Use System PiP instead.")
+        })
     }
 
     @PluginMethod
     fun updateFloating(call: PluginCall) {
-        val ctx = context.applicationContext
-        PlaybackStateStore.updateFromJSObject(ctx, call.data, "update_floating")
-        val prev = OverlayManager.loadPersistedState(ctx)
-        val next = FloatingBubbleController.FloatingState.fromJSObject(call.data, prev).copy(
-            active = OverlayManager.isOverlayShowing() || MusicOverlayService.isRunning,
-            updatedAt = System.currentTimeMillis()
-        )
-        val op = if (MusicOverlayService.isRunning || OverlayManager.isOverlayShowing()) {
-            MusicOverlayService.startOrUpdate(ctx, next, MusicOverlayService.ACTION_UPDATE_OVERLAY)
-        } else {
-            OverlayManager.savePersistedState(ctx, next)
-            OverlayManager.OverlayOpResult(true, "STATE_SAVED", "Overlay state saved while inactive.", false)
-        }
-        call.resolve(buildOverlayOpResponse(ctx, op))
+        call.resolve(JSObject().apply {
+            put("available", true)
+            put("success", false)
+            put("active", false)
+            put("showing", false)
+            put("unsupported", true)
+            put("code", "OVERLAY_REMOVED")
+            put("message", "Floating Overlay has been removed.")
+        })
     }
 
     @PluginMethod
     fun stopFloating(call: PluginCall) {
-        val ctx = context.applicationContext
-        MusicOverlayService.stop(ctx)
         call.resolve(JSObject().apply {
             put("available", true)
             put("success", true)
@@ -927,17 +838,16 @@ class YMSNativePlugin : Plugin() {
 
     @PluginMethod
     fun getOverlayState(call: PluginCall) {
-        val ctx = context.applicationContext
-        val snap = OverlayManager.getCurrentStateSnapshot(ctx)
-        val res = snap.toJSObject().apply {
+        call.resolve(JSObject().apply {
             put("available", true)
             put("success", true)
-            put("showing", OverlayManager.isOverlayShowing())
-            put("serviceRunning", MusicOverlayService.isRunning)
-            put("permissionGranted", OverlayManager.hasOverlayPermission(ctx))
-            put("lastError", OverlayManager.getLastWindowError())
-        }
-        call.resolve(res)
+            put("active", false)
+            put("showing", false)
+            put("serviceRunning", false)
+            put("permissionGranted", false)
+            put("unsupported", true)
+            put("lastError", "")
+        })
     }
 
     // -------------------------------------------------------------------------
@@ -3028,37 +2938,18 @@ class YMSNativePlugin : Plugin() {
             else -> "aosp"
         }
 
-        // Overlay permission details
-        val overlayManifestDeclared = hasManifestPermission(ctx, Manifest.permission.SYSTEM_ALERT_WINDOW)
-        val overlayApiSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-        val overlayGranted = OverlayManager.hasOverlayPermission(ctx)
-        val overlayCandidates = buildOverlaySettingsCandidates(ctx)
-        val stdOverlayIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
-        val stdResolvable = canResolveIntent(ctx, stdOverlayIntent)
-        val anyOverlayResolvable = overlayCandidates.any { canResolveIntent(ctx, it) }
-        val overlayState = when {
-            !overlayApiSupported || !overlayManifestDeclared -> "unavailable"
-            overlayGranted -> "granted"
-            else -> "not_granted"
-        }
+        // Overlay permission details (legacy custom overlay removed)
         val overlayObj = JSObject().apply {
-            put("state", overlayState)
-            put("granted", overlayGranted)
-            put("supported", overlayApiSupported && overlayManifestDeclared)
-            put("manifestDeclared", overlayManifestDeclared)
-            put("apiSupported", overlayApiSupported)
-            put("settingsIntentResolvable", anyOverlayResolvable)
-            put("preferredIntentType", if (stdResolvable) "android_standard_package_overlay" else "app_details_fallback")
-            put("hasColorOsFallback", isColorOs)
-            put("appOpsAllowed", overlayGranted)
-            put(
-                "reason",
-                when (overlayState) {
-                    "granted" -> "Settings.canDrawOverlays() trả về true: quyền Hiển thị trên ứng dụng khác đã được cấp."
-                    "not_granted" -> "Settings.canDrawOverlays() trả về false: cần bật quyền Hiển thị trên ứng dụng khác trong Cài đặt."
-                    else -> "Thiết bị hoặc AndroidManifest chưa hỗ trợ SYSTEM_ALERT_WINDOW."
-                }
-            )
+            put("state", "unavailable")
+            put("granted", false)
+            put("supported", false)
+            put("manifestDeclared", false)
+            put("apiSupported", false)
+            put("settingsIntentResolvable", false)
+            put("preferredIntentType", "none")
+            put("hasColorOsFallback", false)
+            put("appOpsAllowed", false)
+            put("reason", "Cửa sổ nổi tự tạo đã được gỡ bỏ. Sử dụng Android System PiP.")
         }
 
         // System PiP details
@@ -3199,27 +3090,6 @@ class YMSNativePlugin : Plugin() {
             put("hyperOsVersion", hyperOsVersion)
             put("permissions", permsContainer)
         }
-    }
-
-    private fun buildOverlayOpResponse(ctx: Context, op: OverlayManager.OverlayOpResult): JSObject {
-        val snap = OverlayManager.getCurrentStateSnapshot(ctx)
-        return snap.toJSObject().apply {
-            put("available", true)
-            put("success", op.success)
-            put("code", op.code)
-            put("message", op.message)
-            put("active", op.active)
-            put("showing", OverlayManager.isOverlayShowing())
-        }
-    }
-
-    private fun buildOverlaySettingsCandidates(ctx: Context): List<Intent> {
-        val pkgUri = Uri.parse("package:${ctx.packageName}")
-        return listOf(
-            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri),
-            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
-            buildAppDetailsIntent(ctx)
-        )
     }
 
     private fun buildAppDetailsIntent(ctx: Context): Intent {
