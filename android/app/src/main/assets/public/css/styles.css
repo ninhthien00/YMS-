@@ -147,10 +147,10 @@
       opacity: calc(var(--bg-img-opacity, 0.53) * 0.34);
     }
     .blur-image.blur-fallback-lite:not(.is-preblurred):not(.no-blur) {
-      filter: blur(min(var(--backdrop-blur), 10px)) brightness(var(--bg-img-brightness, 0.42)) saturate(var(--bg-saturation, 1.05));
+      filter: blur(min(var(--backdrop-blur), 14px)) brightness(var(--bg-img-brightness, 0.42)) saturate(var(--bg-saturation, 1.05));
     }
     body.theme-light .blur-image.blur-fallback-lite:not(.is-preblurred):not(.no-blur) {
-      filter: blur(min(var(--backdrop-blur), 10px)) brightness(calc(0.84 + var(--bg-intensity-ratio, 0.36) * 0.14)) saturate(var(--bg-saturation, 1.05));
+      filter: blur(min(var(--backdrop-blur), 14px)) brightness(calc(0.84 + var(--bg-intensity-ratio, 0.36) * 0.14)) saturate(var(--bg-saturation, 1.05));
     }
     body.is-android-webview .blur-image:not(.is-preblurred):not(.no-blur) {
       filter: blur(min(var(--backdrop-blur), 14px)) brightness(var(--bg-img-brightness, 0.42)) saturate(var(--bg-saturation, 1.05));
@@ -158,129 +158,112 @@
     body.is-android-webview.theme-light .blur-image:not(.is-preblurred):not(.no-blur) {
       filter: blur(min(var(--backdrop-blur), 14px)) brightness(calc(0.84 + var(--bg-intensity-ratio, 0.36) * 0.14)) saturate(var(--bg-saturation, 1.05));
     }
-    /* Dynamic Album Artwork Background Stage (Salt Player multi-orb crossfade) */
+    /* Dynamic Album Artwork Background Stage (3-4 distinct pre-blurred organic mist plates) */
     .dyn-bg-stage {
       position: absolute;
-      inset: -10%;
+      inset: -12%;
       pointer-events: none;
-      opacity: var(--dyn-bg-opacity, 0.38);
-      filter: blur(var(--dyn-bg-blur, 34px)) saturate(var(--bg-saturation, 1.05));
-      transform: translate3d(0, 0, 0);
+      opacity: calc(var(--dyn-bg-opacity, 0.48) + var(--dyn-bg-beat-boost, 0));
+      background: rgb(var(--dyn-bg-floor, 10, 12, 18));
+      filter: saturate(var(--bg-saturation, 1.05));
+      transform: translate3d(0, 0, 0) scale(var(--dyn-bg-beat-scale, 1));
+      transform-origin: center center;
       contain: strict;
+      overflow: hidden;
       transition: none;
     }
-    body.perf-tier-low .dyn-bg-stage,
-    body.perf-tier-medium .dyn-bg-stage,
-    body.is-android-webview .dyn-bg-stage,
-    body.yms-battery-saver .dyn-bg-stage {
-      filter: saturate(var(--bg-saturation, 1.05));
-    }
-    body.perf-tier-low .dyn-orb-4,
-    body.yms-battery-saver .dyn-orb-4 {
+    body.perf-tier-low .dyn-mist-4,
+    body.yms-battery-saver .dyn-mist-4 {
       display: none !important;
     }
     body.theme-light .dyn-bg-stage {
-      opacity: calc(var(--dyn-bg-opacity, 0.38) * 0.36);
+      opacity: calc(var(--dyn-bg-opacity, 0.48) * 0.36);
+      background: transparent;
     }
     .dyn-bg-layer {
       position: absolute;
       inset: 0;
       opacity: 0;
-      transition: opacity 0.95s cubic-bezier(0.4, 0, 0.2, 1);
+      transition: opacity 1.05s cubic-bezier(0.4, 0, 0.2, 1);
       pointer-events: none;
-      --dyn-c1: var(--dyn-bg-c1, 36, 42, 58);
-      --dyn-c2: var(--dyn-bg-c2, 26, 32, 46);
-      --dyn-c3: var(--dyn-bg-c3, 42, 38, 54);
-      --dyn-c4: var(--dyn-bg-c4, 22, 26, 36);
+      --dyn-c1: var(--dyn-bg-c1, 48, 62, 98);
+      --dyn-c2: var(--dyn-bg-c2, 76, 46, 86);
+      --dyn-c3: var(--dyn-bg-c3, 32, 74, 84);
+      --dyn-c4: var(--dyn-bg-c4, 22, 26, 42);
     }
     .dyn-bg-layer.is-active {
       opacity: 1;
     }
-    .dyn-orb {
+    .dyn-mesh,
+    .dyn-mist {
       position: absolute;
-      border-radius: 50%;
+      display: block;
       pointer-events: none;
       transform: translate3d(0, 0, 0);
+      transform-origin: center center;
       backface-visibility: hidden;
+      image-rendering: auto;
     }
-    .dyn-orb-1 {
-      width: 82vmax; height: 82vmax;
-      left: -18%; top: -18%;
-      background: radial-gradient(circle at center,
-        rgba(var(--dyn-c1), 0.78) 0%,
-        rgba(var(--dyn-c1), 0.48) 36%,
-        rgba(var(--dyn-c1), 0.14) 66%,
-        transparent 86%);
-      animation: dynOrbOrbit1 26s ease-in-out infinite;
+    .dyn-mist-1 {
+      width: 174vmax; height: 174vmax;
+      left: -58%; top: -54%;
+      animation: dynMistSwap1 42s ease-in-out infinite;
     }
-    .dyn-orb-2 {
-      width: 76vmax; height: 76vmax;
-      right: -20%; top: -8%;
-      background: radial-gradient(circle at center,
-        rgba(var(--dyn-c2), 0.74) 0%,
-        rgba(var(--dyn-c2), 0.44) 36%,
-        rgba(var(--dyn-c2), 0.12) 66%,
-        transparent 86%);
-      animation: dynOrbOrbit2 33s ease-in-out -7s infinite;
+    .dyn-mist-2 {
+      width: 168vmax; height: 168vmax;
+      right: -56%; top: -46%;
+      animation: dynMistSwap2 49s ease-in-out -11s infinite;
     }
-    .dyn-orb-3 {
-      width: 86vmax; height: 86vmax;
-      left: -12%; bottom: -22%;
-      background: radial-gradient(circle at center,
-        rgba(var(--dyn-c3), 0.72) 0%,
-        rgba(var(--dyn-c3), 0.40) 38%,
-        rgba(var(--dyn-c3), 0.10) 68%,
-        transparent 88%);
-      animation: dynOrbOrbit3 39s ease-in-out -14s infinite;
+    .dyn-mist-3 {
+      width: 180vmax; height: 180vmax;
+      left: -52%; bottom: -60%;
+      animation: dynMistSwap3 56s ease-in-out -21s infinite;
     }
-    .dyn-orb-4 {
-      width: 70vmax; height: 70vmax;
-      right: -12%; bottom: -16%;
-      background: radial-gradient(circle at center,
-        rgba(var(--dyn-c4), 0.68) 0%,
-        rgba(var(--dyn-c4), 0.38) 36%,
-        rgba(var(--dyn-c4), 0.10) 66%,
-        transparent 86%);
-      animation: dynOrbOrbit4 47s ease-in-out -21s infinite;
+    .dyn-mist-4 {
+      width: 158vmax; height: 158vmax;
+      right: -50%; bottom: -52%;
+      animation: dynMistSwap4 64s ease-in-out -31s infinite;
     }
 
-    body.bg-mode-dynamic:not(.dyn-bg-paused):not(.theme-amoled):not(.bg-out-of-scope):not(.yms-battery-saver):not(.yms-reduced-motion) .dyn-bg-layer.is-active .dyn-orb,
-    body.bg-mode-dynamic.theme-amoled.amoled-gradient-enabled:not(.dyn-bg-paused):not(.bg-out-of-scope):not(.yms-battery-saver):not(.yms-reduced-motion) .dyn-bg-layer.is-active .dyn-orb {
+    body.bg-mode-dynamic:not(.dyn-bg-paused):not(.theme-amoled):not(.bg-out-of-scope):not(.yms-reduced-motion) .dyn-bg-layer.is-active .dyn-mesh,
+    body.bg-mode-dynamic.theme-amoled.amoled-gradient-enabled:not(.dyn-bg-paused):not(.bg-out-of-scope):not(.yms-reduced-motion) .dyn-bg-layer.is-active .dyn-mesh {
       will-change: transform;
     }
-    body.dyn-bg-paused .dyn-orb,
-    body:not(.bg-mode-dynamic) .dyn-orb,
-    body.theme-amoled:not(.amoled-gradient-enabled) .dyn-orb,
-    body.bg-out-of-scope .dyn-orb,
-    body.yms-battery-saver .dyn-orb,
-    body.yms-reduced-motion .dyn-orb {
+    body.bg-mode-dynamic.dyn-bg-beat-active:not(.dyn-bg-paused):not(.bg-out-of-scope):not(.yms-reduced-motion) .dyn-bg-stage {
+      will-change: transform, opacity;
+    }
+    body.dyn-bg-paused .dyn-mesh,
+    body:not(.bg-mode-dynamic) .dyn-mesh,
+    body.theme-amoled:not(.amoled-gradient-enabled) .dyn-mesh,
+    body.bg-out-of-scope .dyn-mesh,
+    body.yms-reduced-motion .dyn-mesh {
       animation-play-state: paused !important;
       will-change: auto;
     }
 
-    @keyframes dynOrbOrbit1 {
-      0%, 100% { transform: translate3d(0%, 0%, 0) scale(1); }
-      25%      { transform: translate3d(20%, 12%, 0) scale(1.10); }
-      50%      { transform: translate3d(30%, 26%, 0) scale(0.95); }
-      75%      { transform: translate3d(10%, 22%, 0) scale(1.07); }
+    @keyframes dynMistSwap1 {
+      0%, 100% { transform: translate3d(-3%, -2%, 0) scale(1.0) rotate(0deg); }
+      30%      { transform: translate3d(22%, 8%, 0) scale(1.07) rotate(6deg); }
+      62%      { transform: translate3d(16%, 24%, 0) scale(0.98) rotate(10deg); }
+      84%      { transform: translate3d(-1%, 12%, 0) scale(1.04) rotate(4deg); }
     }
-    @keyframes dynOrbOrbit2 {
-      0%, 100% { transform: translate3d(0%, 0%, 0) scale(1); }
-      25%      { transform: translate3d(-22%, 14%, 0) scale(0.94); }
-      50%      { transform: translate3d(-32%, -6%, 0) scale(1.11); }
-      75%      { transform: translate3d(-12%, 24%, 0) scale(1.03); }
+    @keyframes dynMistSwap2 {
+      0%, 100% { transform: translate3d(3%, -2%, 0) scale(1.01) rotate(0deg); }
+      30%      { transform: translate3d(-22%, 10%, 0) scale(0.97) rotate(-7deg); }
+      62%      { transform: translate3d(-24%, 22%, 0) scale(1.08) rotate(-11deg); }
+      84%      { transform: translate3d(-6%, 6%, 0) scale(1.03) rotate(-4deg); }
     }
-    @keyframes dynOrbOrbit3 {
-      0%, 100% { transform: translate3d(0%, 0%, 0) scale(1); }
-      25%      { transform: translate3d(18%, -16%, 0) scale(1.08); }
-      50%      { transform: translate3d(32%, -8%, 0) scale(0.92); }
-      75%      { transform: translate3d(14%, 10%, 0) scale(1.06); }
+    @keyframes dynMistSwap3 {
+      0%, 100% { transform: translate3d(-2%, 3%, 0) scale(1.0) rotate(0deg); }
+      30%      { transform: translate3d(20%, -14%, 0) scale(1.06) rotate(5deg); }
+      62%      { transform: translate3d(24%, -3%, 0) scale(0.96) rotate(9deg); }
+      84%      { transform: translate3d(7%, -18%, 0) scale(1.05) rotate(3deg); }
     }
-    @keyframes dynOrbOrbit4 {
-      0%, 100% { transform: translate3d(0%, 0%, 0) scale(1); }
-      25%      { transform: translate3d(-16%, -22%, 0) scale(1.12); }
-      50%      { transform: translate3d(-28%, -10%, 0) scale(0.94); }
-      75%      { transform: translate3d(-8%, -26%, 0) scale(1.05); }
+    @keyframes dynMistSwap4 {
+      0%, 100% { transform: translate3d(2%, 3%, 0) scale(1.02) rotate(0deg); }
+      30%      { transform: translate3d(-16%, -20%, 0) scale(1.09) rotate(-6deg); }
+      62%      { transform: translate3d(-22%, -6%, 0) scale(0.98) rotate(-10deg); }
+      84%      { transform: translate3d(-5%, -14%, 0) scale(1.04) rotate(-3deg); }
     }
 
     /* Background Mode Switching (Static / Custom Gradient / Dynamic Album Artwork) */
@@ -472,6 +455,9 @@
       -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.96) 72%, transparent 100%);
       transform: translate3d(0, 0, 0);
+      backface-visibility: hidden;
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-in-pip) .visualizer-canvas {
       will-change: transform;
     }
 
@@ -751,9 +737,7 @@
     }
     .is-vinyl.playing .vinyl-arm { transform: translate3d(0, 0, 0) rotate(-14.5deg); }
     body.on-player-tab .vinyl-disc.is-spin-active,
-    body.on-player-tab .vinyl-cover-rotor.is-spin-active,
-    body.on-player-tab:not(.yms-reduced-motion) .is-vinyl .vinyl-arm,
-    body.on-player-tab:not(.yms-reduced-motion) #tab-player.layout-half-vinyl .vinyl-arm { will-change: transform; }
+    body.on-player-tab .vinyl-cover-rotor.is-spin-active { will-change: transform; }
     body.is-android-webview #tonearm-pivot-base,
     body.is-android-webview #tonearm-moving-assembly g[filter] {
       filter: none !important;
@@ -820,8 +804,10 @@
       padding-left: 44px;
     }
     .title-marquee-track.scroll-marquee {
-      will-change: transform;
       animation: trackTitleMarquee var(--title-marquee-dur, 12s) linear infinite;
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-battery-saver) .title-marquee-track.scroll-marquee {
+      will-change: transform;
     }
     .title-marquee-track.scroll-marquee .title-marquee-clone {
       display: inline-block;
@@ -1195,7 +1181,6 @@
       box-shadow: 0 0 12px rgba(var(--primary-rgb), 0.85);
     }
     .wave-seek-wrapper.scrubbing .wave-bar.near-head-1 {
-      will-change: transform;
       transform: scaleY(1.22);
     }
 
@@ -1435,8 +1420,10 @@
       padding-left: 48px;
     }
     .hv-lyric-peek-marquee.is-marquee {
-      will-change: transform;
       animation: hvPeekMarqueeScroll var(--peek-marquee-dur, 12s) linear infinite;
+    }
+    body.on-player-tab:not(.app-hidden):not(.yms-battery-saver) .hv-lyric-peek-marquee.is-marquee {
+      will-change: transform;
     }
     .hv-lyric-peek-marquee.is-marquee .hv-lyric-peek-marquee-clone {
       display: inline-block;
@@ -2967,17 +2954,18 @@
       pointer-events: none;
       filter: saturate(var(--bg-saturation, 1.05));
       background:
-        radial-gradient(circle at 22% 24%, rgba(var(--dyn-bg-c1, 36, 42, 58), 0.82) 0%, transparent 56%),
-        radial-gradient(circle at 82% 22%, rgba(var(--dyn-bg-c2, 26, 32, 46), 0.78) 0%, transparent 56%),
-        radial-gradient(circle at 26% 84%, rgba(var(--dyn-bg-c3, 42, 38, 54), 0.76) 0%, transparent 58%),
-        radial-gradient(circle at 78% 80%, rgba(var(--dyn-bg-c4, 22, 26, 36), 0.72) 0%, transparent 56%);
+        radial-gradient(ellipse 74% 62% at 16% 20%, rgba(var(--dyn-bg-c1, 48, 62, 98), 0.80) 0%, transparent 74%),
+        radial-gradient(ellipse 68% 72% at 88% 24%, rgba(var(--dyn-bg-c2, 76, 46, 86), 0.76) 0%, transparent 76%),
+        radial-gradient(ellipse 78% 60% at 22% 86%, rgba(var(--dyn-bg-c3, 32, 74, 84), 0.74) 0%, transparent 76%),
+        radial-gradient(ellipse 64% 60% at 80% 82%, rgba(var(--dyn-bg-c4, 22, 26, 42), 0.66) 0%, transparent 74%),
+        rgb(var(--dyn-bg-floor, 10, 12, 18));
       transition: opacity 0.25s ease;
     }
     body.bg-mode-dynamic .bg-preview-pane:not(.is-disabled) .bg-preview-dyn-orbs {
-      opacity: calc(var(--dyn-bg-opacity, 0.38) * 1.15);
+      opacity: calc(var(--dyn-bg-opacity, 0.48) * 1.12);
     }
     body.bg-mode-dynamic.theme-light .bg-preview-pane:not(.is-disabled) .bg-preview-dyn-orbs {
-      opacity: calc(var(--dyn-bg-opacity, 0.38) * 0.42);
+      opacity: calc(var(--dyn-bg-opacity, 0.48) * 0.36);
     }
     body.bg-mode-dynamic .bg-preview-pane:not(.is-disabled) .bg-preview-img {
       opacity: calc(var(--bg-img-opacity, 0.53) * 0.42);
@@ -5852,51 +5840,6 @@
       border: 1px solid rgba(255, 180, 75, 0.34);
       color: #ffe2b3;
     }
-    .fpip-overlay-guide-card {
-      padding: 11px;
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.035);
-      border: 1px solid var(--glass-border);
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-    .fpip-overlay-guide-card.state-granted {
-      border-color: rgba(46, 204, 143, 0.36);
-      background: rgba(46, 204, 143, 0.06);
-    }
-    .fpip-overlay-guide-card.state-not-granted {
-      border-color: rgba(255, 179, 64, 0.38);
-      background: rgba(255, 179, 64, 0.06);
-    }
-    .fpip-overlay-guide-card.state-unsupported {
-      border-color: rgba(255, 107, 129, 0.34);
-      background: rgba(255, 107, 129, 0.055);
-    }
-    .fpip-overlay-meta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      font-size: 10.5px;
-      color: var(--outline);
-    }
-    .fpip-overlay-chip {
-      padding: 3px 8px;
-      border-radius: 99px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--glass-border);
-      color: var(--on-surface);
-      font-weight: 600;
-    }
-    .fpip-overlay-steps {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      padding-top: 4px;
-    }
-    .fpip-overlay-steps .coloros-step-item {
-      padding: 8px 9px;
-    }
     body.theme-light .fpip-cap-pill.is-limited {
       background: rgba(217, 119, 6, 0.14);
       border-color: rgba(217, 119, 6, 0.36);
@@ -5945,25 +5888,6 @@
       background: rgba(217, 119, 6, 0.10);
       border-color: rgba(217, 119, 6, 0.34);
       color: #92400e;
-    }
-    body.theme-light .fpip-overlay-guide-card {
-      background: rgba(15, 23, 42, 0.03);
-    }
-    body.theme-light .fpip-overlay-guide-card.state-granted {
-      background: rgba(22, 163, 74, 0.07);
-      border-color: rgba(22, 163, 74, 0.32);
-    }
-    body.theme-light .fpip-overlay-guide-card.state-not-granted {
-      background: rgba(217, 119, 6, 0.08);
-      border-color: rgba(217, 119, 6, 0.34);
-    }
-    body.theme-light .fpip-overlay-guide-card.state-unsupported {
-      background: rgba(220, 38, 38, 0.07);
-      border-color: rgba(220, 38, 38, 0.30);
-    }
-    body.theme-light .fpip-overlay-chip {
-      background: rgba(15, 23, 42, 0.05);
-      color: var(--on-surface);
     }
     /* ==========================================================================
        Unified Frosted Glass Blur (Floating Overlays & Fixed Navigation Only)
@@ -6578,7 +6502,7 @@
     body.yms-reduced-motion .yt-lrc-line,
     body.yms-reduced-motion .yms-fav-svg,
     body.yms-reduced-motion .yms-fav-svg .fav-sparkle-glint,
-    body.yms-reduced-motion .dyn-orb,
+    body.yms-reduced-motion .dyn-mesh,
     body.yms-reduced-motion .tab-content.active,
     body.yms-reduced-motion .player-more-popover,
     body.yms-reduced-motion .player-more-backdrop,
@@ -6638,7 +6562,7 @@
       .vinyl-disc,
       .vinyl-cover-rotor,
       .vinyl-arm,
-      .dyn-orb,
+      .dyn-mesh,
       .dyn-bg-layer,
       .settings-collapsible-body,
       .settings-collapsible-chevron {

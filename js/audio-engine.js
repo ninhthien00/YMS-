@@ -1144,6 +1144,7 @@ function syncPlaybackUI(isPlaying) {
   const artTouch = document.getElementById('art-touch-zone');
   if (artTouch) artTouch.classList.toggle('playing', playingNow);
   YMSVinylRotation.sync(playingNow);
+  if (typeof window.syncDynamicBgMotion === 'function') window.syncDynamicBgMotion(playingNow);
   if (typeof updateEqState === 'function') updateEqState(playingNow);
 
   const hvIcon = document.getElementById('hv-play-icon');

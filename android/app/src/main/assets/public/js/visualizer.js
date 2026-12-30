@@ -28,6 +28,8 @@ const vizWavePts = Array.from({ length: 64 }, () => ({ x: 0, y: 0 }));
 const vizEchoPts = Array.from({ length: 64 }, () => ({ x: 0, y: 0 }));
 let lastVizIdleDrawTs = 0;
 let lastVizDrawTs = 0;
+let vizFrameSkipToggle = false;
+let vizSmoothDt = 0.0167;
 let cachedSongListForEq = null;
 let cachedTabLyricsEl = null;
 
@@ -132,9 +134,9 @@ function shouldRunVisualizer() {
   if (!vp.enabled || !canvasCtx || document.hidden || !document.body.classList.contains('on-player-tab') || document.body.classList.contains('yms-in-pip')) return false;
   if (!vp.allowComplex && (visualizerStyle === 'liquid' || visualizerStyle === 'waveform')) return false;
   if (isVisualizerPlaybackActive()) return true;
-  if (vp.reducedMotion || !vp.idleEnabled) return false;
+  if (vp.reducedMotion) return false;
   if (visualizerStyle === 'liquid') return true;
-  return fluidState.activityMix >= 0.01;
+  return vp.idleEnabled && fluidState.activityMix >= 0.01;
 }
 
 function stopVisualizerLoop(clearCanvas = false) {
@@ -152,11 +154,15 @@ function stopVisualizerLoop(clearCanvas = false) {
 function resizeCanvas() {
   if (!canvas || !canvasCtx) return;
   const vp = getVizPerf();
-  const dpr = Math.min(window.devicePixelRatio || 1, vp.dprCap);
+  const isLiquid = visualizerStyle === 'liquid';
+  const effectiveDprCap = isLiquid
+    ? ((vp.tier === 'high' && !vp.batterySaver) ? 1.25 : 1.0)
+    : vp.dprCap;
+  const dpr = Math.min(window.devicePixelRatio || 1, effectiveDprCap);
   vizCssWidth = window.innerWidth;
   vizCssHeight = 124;
-  const nextW = Math.floor(vizCssWidth * dpr);
-  const nextH = Math.floor(vizCssHeight * dpr);
+  const nextW = Math.max(1, Math.floor(vizCssWidth * dpr));
+  const nextH = Math.max(1, Math.floor(vizCssHeight * dpr));
   if (nextW !== vizBackingW || nextH !== vizBackingH) {
     vizBackingW = nextW;
     vizBackingH = nextH;
@@ -169,7 +175,7 @@ function resizeCanvas() {
   canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   canvasCtx.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in canvasCtx) {
-    canvasCtx.imageSmoothingQuality = vp.tier === 'low' ? 'medium' : 'high';
+    canvasCtx.imageSmoothingQuality = isLiquid ? 'medium' : (vp.tier === 'low' ? 'medium' : 'high');
   }
 
   if (!cachedTabLyricsEl) cachedTabLyricsEl = document.getElementById('tab-lyrics');
@@ -245,6 +251,7 @@ function setVisualizerStyle(style) {
   window.visualizerStyle = style;
   safeSetStorage('yms_viz_style', style);
   setSegmentedActive('seg-viz-style', style);
+  resizeCanvas();
   if (shouldRunVisualizer()) startVisualizerLoop();
   else stopVisualizerLoop(true);
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
@@ -261,6 +268,8 @@ function startVisualizerLoop() {
   lastVizTs = performance.now();
   lastVizIdleDrawTs = 0;
   lastVizDrawTs = 0;
+  vizFrameSkipToggle = false;
+  vizSmoothDt = 0.0167;
   vizRafId = requestAnimationFrame(drawVisualizer);
 }
 
@@ -375,19 +384,28 @@ function drawVisualizer(now) {
   const isNativeLocalPlaying = isNativeLocalPlaybackActiveSafe();
   const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
   const isPlaying = isLocalPlaying || isNativeLocalPlaying || isYtPlaying;
-  const allowIdleLiquid = vp.idleEnabled && !vp.reducedMotion && visualizerStyle === 'liquid';
+  const allowIdleLiquid = !vp.reducedMotion && visualizerStyle === 'liquid';
 
   if (!isPlaying && !allowIdleLiquid && fluidState.activityMix < 0.01) {
     stopVisualizerLoop(true);
+    if (typeof window.applyDynamicBgBeatEnergy === 'function') {
+      window.applyDynamicBgBeatEnergy(0, 0, 0, false);
+    }
     return;
   }
 
   const frameNow = now || performance.now();
-  const minFrameMs = vp.fps >= 60 ? 0 : (1000 / vp.fps) * 0.92;
-  if (minFrameMs > 0 && lastVizDrawTs && (frameNow - lastVizDrawTs) < minFrameMs) {
-    visualizerRunning = true;
-    vizRafId = requestAnimationFrame(drawVisualizer);
-    return;
+  // Use VSync-aligned pacing: avoid uneven 45fps throttling that causes 16ms/33ms judder on 60Hz/120Hz displays.
+  const useHalfRate = (vp.tier === 'low' || vp.batterySaver) && !isPlaying;
+  if (useHalfRate) {
+    vizFrameSkipToggle = !vizFrameSkipToggle;
+    if (vizFrameSkipToggle) {
+      visualizerRunning = true;
+      vizRafId = requestAnimationFrame(drawVisualizer);
+      return;
+    }
+  } else {
+    vizFrameSkipToggle = false;
   }
   lastVizIdleDrawTs = frameNow;
   lastVizDrawTs = frameNow;
@@ -395,7 +413,9 @@ function drawVisualizer(now) {
   visualizerRunning = true;
   vizRafId = requestAnimationFrame(drawVisualizer);
 
-  const dt = Math.min(0.08, Math.max(0.001, (frameNow - lastVizTs) / 1000));
+  const rawDt = Math.min(0.05, Math.max(0.004, (frameNow - lastVizTs) / 1000));
+  vizSmoothDt += (rawDt - vizSmoothDt) * 0.25;
+  const dt = vizSmoothDt;
   lastVizTs = frameNow;
 
   const W = vizCssWidth;
@@ -446,6 +466,15 @@ function drawVisualizer(now) {
     fluidState.bassImpulse = Math.min(1.0, fluidState.bassImpulse + bassDelta * 2.6);
   }
   fluidState.bassImpulse *= Math.exp(-dt * 4.2);
+
+  if (typeof window.applyDynamicBgBeatEnergy === 'function') {
+    window.applyDynamicBgBeatEnergy(
+      fluidState.smoothBass * fluidState.activityMix,
+      fluidState.smoothMid * fluidState.activityMix,
+      fluidState.bassImpulse * fluidState.activityMix,
+      isPlaying
+    );
+  }
 
   const tp = artworkPalette.primary;
   const ts = artworkPalette.secondary;
@@ -513,11 +542,14 @@ function drawVisualizer(now) {
       vizFrontPts[i].x = x; vizFrontPts[i].y = Math.max(16, Math.min(H - 2, y3));
     }
 
-    const actBucket = Math.round(act * 25);
-    const lKey = `${H}:${pR},${pG},${pB}:${sR},${sG},${sB}:${hlR},${hlG},${hlB}:${actBucket}`;
+    const actBucket = Math.round(act * 12);
+    const qP = `${pR >> 2},${pG >> 2},${pB >> 2}`;
+    const qS = `${sR >> 2},${sG >> 2},${sB >> 2}`;
+    const qH = `${hlR >> 2},${hlG >> 2},${hlB >> 2}`;
+    const lKey = `${H}:${qP}:${qS}:${qH}:${actBucket}`;
     if (vizGradCache.liquidKey !== lKey) {
       vizGradCache.liquidKey = lKey;
-      const qAct = actBucket / 25;
+      const qAct = actBucket / 12;
 
       const grad1 = canvasCtx.createLinearGradient(0, H * 0.25, 0, H);
       grad1.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, ${0.30 + qAct * 0.14})`);
@@ -584,6 +616,7 @@ function drawVisualizer(now) {
 
     const r = Math.min(barWidth * 0.5, 4);
     const useRoundRect = typeof canvasCtx.roundRect === 'function';
+    canvasCtx.beginPath();
     for (let i = 0; i < barCount; i++) {
       const targetVal = isPlaying ? (vizData[i] / 255) : 0;
       fluidState.smoothBars[i] += (targetVal - fluidState.smoothBars[i]) * barEase;
@@ -591,13 +624,12 @@ function drawVisualizer(now) {
       const x = startX + i * (barWidth + 3.5);
       const y = H - barHeight;
       if (useRoundRect) {
-        canvasCtx.beginPath();
         canvasCtx.roundRect(x, y, barWidth, barHeight, [r, r, 0, 0]);
-        canvasCtx.fill();
       } else {
-        canvasCtx.fillRect(x, y, barWidth, barHeight);
+        canvasCtx.rect(x, y, barWidth, barHeight);
       }
     }
+    canvasCtx.fill();
   } else if (visualizerStyle === 'waveform') {
     const sliceCount = Math.min(vp.wavePoints, vizLen);
     if (sliceCount < 2) return;
@@ -664,3 +696,27 @@ window.shouldRunVisualizer = shouldRunVisualizer;
 window.startVisualizerLoop = startVisualizerLoop;
 window.stopVisualizerLoop = stopVisualizerLoop;
 window.artworkPalette = artworkPalette;
+window.sampleVisualizerBeatSource = function () {
+  const isYt = isYouTubePlaybackActiveSafe();
+  const isNative = isNativeLocalPlaybackActiveSafe();
+  const isLocal = !!(typeof audio !== 'undefined' && audio && !audio.paused && analyser && dataArray);
+  if (isLocal) {
+    analyser.getByteFrequencyData(dataArray);
+    let bass = 0;
+    const bassBins = Math.min(8, bufferLength);
+    for (let i = 0; i < bassBins; i++) bass += dataArray[i];
+    bass /= (bassBins * 255);
+    let mid = 0;
+    const midStart = bassBins, midEnd = Math.min(34, bufferLength);
+    for (let i = midStart; i < midEnd; i++) mid += dataArray[i];
+    mid = midEnd > midStart ? (mid / ((midEnd - midStart) * 255)) : 0;
+    return { playing: true, bass: Math.pow(bass, 1.35), mid };
+  }
+  if (isYt || isNative) {
+    const t = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+    const bass = 0.28 + 0.24 * Math.max(0, Math.sin(t * 4.1)) + 0.08 * Math.sin(t * 8.6);
+    const mid = 0.24 + 0.14 * Math.sin(t * 5.3 + 1.1);
+    return { playing: true, bass: Math.pow(bass, 1.25), mid };
+  }
+  return { playing: false, bass: 0, mid: 0 };
+};

@@ -459,6 +459,9 @@
     if (typeof root.syncDynamicBgMotion === 'function') {
       root.syncDynamicBgMotion();
     }
+    if (typeof root.refreshBackgroundSettingsUI === 'function') {
+      root.refreshBackgroundSettingsUI();
+    }
     if (root.YMSVinylRotation && typeof root.YMSVinylRotation.sync === 'function') {
       root.YMSVinylRotation.sync();
     }

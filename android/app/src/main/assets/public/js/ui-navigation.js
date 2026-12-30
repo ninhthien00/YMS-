@@ -485,10 +485,10 @@ const DEFAULT_MUTED_PALETTE = Object.freeze({
   primary: [122, 130, 150],
   secondary: [74, 82, 102],
   orbs: [
-    [36, 42, 58],
-    [26, 32, 46],
-    [42, 38, 54],
-    [22, 26, 36]
+    [48, 62, 98],
+    [76, 46, 86],
+    [32, 74, 84],
+    [22, 26, 42]
   ]
 });
 
@@ -503,22 +503,156 @@ function cloneDefaultMutedPalette() {
 function calibrateOrbColor(r, g, b, roleIdx = 0) {
   let [h, s, l] = rgbToHsl(r, g, b);
   if (s < 0.08) {
-    // Monochrome cover -> quiet smoky charcoal / muted slate depth (avoid rainbow or neon tint)
-    h = (0.62 + roleIdx * 0.025) % 1;
-    s = 0.08 + roleIdx * 0.015;
-    const monoMinL = 0.13 + (roleIdx % 2) * 0.02;
-    const monoMaxL = 0.22 - (roleIdx % 2) * 0.02;
-    l = Math.max(monoMinL, Math.min(monoMaxL, l * 0.45 + 0.11));
+    // Monochrome cover -> layered cool slate, smoky charcoal & subtle warm ash depth
+    const monoShifts = [0.61, 0.72, 0.56, 0.65];
+    h = monoShifts[roleIdx % monoShifts.length];
+    s = 0.09 + (roleIdx % 2) * 0.04;
+    const monoLs = [0.24, 0.19, 0.22, 0.15];
+    l = Math.max(0.12, Math.min(0.28, monoLs[roleIdx % monoLs.length] + (l - 0.3) * 0.16));
     return hslToRgb(h, s, l);
   }
-  if (s > 0.64) {
-    s = 0.64;
+  // Keep album color identity vivid yet tasteful (no candy/neon glare)
+  if (s > 0.44) {
+    s = Math.min(0.60, 0.44 + (s - 0.44) * 0.32);
+  } else if (s < 0.26) {
+    s = Math.min(0.32, s * 1.15);
   }
-  // Keep orbs deep, muted & atmospheric: lift near-black subtly and tame bright glare
-  const targetMinL = 0.15 + (roleIdx % 2) * 0.03;
-  const targetMaxL = 0.34 - (roleIdx % 2) * 0.02;
-  l = Math.max(targetMinL, Math.min(targetMaxL, l < 0.18 ? l * 0.5 + 0.11 : (l > 0.52 ? 0.29 + (l - 0.52) * 0.12 : l)));
+  // Rich deep-cinema lightness so 3-4 distinct colors read clearly over dark/AMOLED UI
+  const targetMinL = roleIdx === 3 ? 0.13 : 0.18;
+  const targetMaxL = roleIdx === 0 ? 0.36 : (roleIdx === 3 ? 0.26 : 0.33);
+  if (l < 0.18) {
+    l = l * 0.55 + 0.14;
+  } else if (l > 0.54) {
+    l = 0.30 + (l - 0.54) * 0.10;
+  } else {
+    l = l * 0.70 + 0.07;
+  }
+  l = Math.max(targetMinL, Math.min(targetMaxL, l));
   return hslToRgb(h, s, l);
+}
+
+function _hueDeltaAbs(a, b) {
+  const d = Math.abs(a - b) % 1;
+  return d > 0.5 ? 1 - d : d;
+}
+
+function _prepareDistinctMistPalette(orbs) {
+  // Preserve 3-4 genuinely distinct colors without pulling them all back to anchor[0]
+  const rawHsls = orbs.slice(0, 4).map(rgb => rgbToHsl(rgb[0], rgb[1], rgb[2]));
+  const isChromatic = rawHsls.some(hsl => hsl[1] >= 0.16);
+  const distinct = [];
+  for (let i = 0; i < rawHsls.length; i++) {
+    let [h, s, l] = rawHsls[i];
+    if (i > 0 && isChromatic) {
+      // If a secondary/tertiary color ended up nearly identical to an earlier one, gently diversify hue
+      const tooClose = distinct.some(d => _hueDeltaAbs(d[0], h) < 0.065 && Math.abs(d[2] - l) < 0.07);
+      if (tooClose) {
+        const offsets = [0, 0.13, -0.15, 0.26];
+        h = (rawHsls[0][0] + offsets[i] + 1) % 1;
+        if (s < 0.16) s = 0.24;
+      }
+    }
+    if (s > 0.58) s = 0.58;
+    const minL = i === 3 ? 0.13 : 0.18;
+    const maxL = i === 0 ? 0.36 : (i === 3 ? 0.26 : 0.33);
+    l = Math.max(minL, Math.min(maxL, l));
+    distinct.push([h, s, l]);
+  }
+  const c = distinct.map(hsl => hslToRgb(hsl[0], hsl[1], hsl[2]));
+  // Quiet tinted shadow floor anchors the viewport edges behind all 4 drifting color plates
+  const floor = hslToRgb(distinct[0][0], Math.min(0.24, distinct[0][1] * 0.45), 0.065);
+  return { c, floor };
+}
+
+function _hashSeedFromColors(orbs) {
+  let h = 2166136261;
+  for (let i = 0; i < orbs.length; i++) {
+    const c = orbs[i];
+    h ^= (c[0] & 255); h = Math.imul(h, 16777619);
+    h ^= (c[1] & 255); h = Math.imul(h, 16777619);
+    h ^= (c[2] & 255); h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function _renderMistPlateCanvas(canvas, rgb, seedOffset, plateIdx) {
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const w = canvas.width || 96;
+  const h = canvas.height || 96;
+  const ctx = canvas.getContext('2d', { alpha: true });
+  if (!ctx) return;
+  const imgData = ctx.createImageData(w, h);
+  const data = imgData.data;
+
+  // Give each color plate its own organic stretched double-lobe silhouette (never a hard circle)
+  const rot1 = ((seedOffset + plateIdx * 137) % 628) * 0.01;
+  const rot2 = rot1 + 1.05;
+  const cos1 = Math.cos(rot1), sin1 = Math.sin(rot1);
+  const cos2 = Math.cos(rot2), sin2 = Math.sin(rot2);
+  const invSx1 = 1 / (0.34 * 0.34);
+  const invSy1 = 1 / (0.25 * 0.25);
+  const invSx2 = 1 / (0.29 * 0.29);
+  const invSy2 = 1 / (0.35 * 0.35);
+  const off2X = Math.cos(rot1 + 0.6) * 0.13;
+  const off2Y = Math.sin(rot1 + 0.6) * 0.11;
+  const baseR = rgb[0], baseG = rgb[1], baseB = rgb[2];
+  const peakAlpha = plateIdx === 3 ? 0.68 : (plateIdx === 0 ? 0.84 : 0.78);
+  const invW = 1 / w;
+  const invH = 1 / h;
+
+  let idx = 0;
+  for (let py = 0; py < h; py++) {
+    const ny = (py + 0.5) * invH;
+    // Fade smoothly to 0 before canvas edge so rectangular plate boundaries are completely invisible
+    const ey = Math.min(1, ny * 2, (1 - ny) * 2);
+    const edgeY = ey * ey * (3 - 2 * ey);
+    for (let px = 0; px < w; px++) {
+      const nx = (px + 0.5) * invW;
+      const ex = Math.min(1, nx * 2, (1 - nx) * 2);
+      const edgeMask = edgeY * ex * ex * (3 - 2 * ex);
+
+      // Gentle low-frequency warp breaks up geometric oval symmetry
+      const wx = nx - 0.5 + Math.sin(ny * 4.4 + seedOffset * 0.21 + plateIdx) * 0.055;
+      const wy = ny - 0.5 + Math.cos(nx * 4.1 - seedOffset * 0.17 + plateIdx * 1.7) * 0.055;
+
+      const rx1 = wx * cos1 + wy * sin1;
+      const ry1 = -wx * sin1 + wy * cos1;
+      const g1 = Math.exp(-(rx1 * rx1 * invSx1 + ry1 * ry1 * invSy1) * 1.12);
+
+      const dx2 = wx - off2X;
+      const dy2 = wy - off2Y;
+      const rx2 = dx2 * cos2 + dy2 * sin2;
+      const ry2 = -dx2 * sin2 + dy2 * cos2;
+      const g2 = Math.exp(-(rx2 * rx2 * invSx2 + ry2 * ry2 * invSy2) * 1.20) * 0.76;
+
+      const density = Math.min(1, (g1 + g2 * (1 - g1 * 0.48)) * edgeMask);
+      // Deterministic micro-dither removes 8-bit dark gradient banding on AMOLED panels
+      let n = (px * 374761393 + py * 668265263 + (seedOffset + plateIdx * 97) * 1442695041) | 0;
+      n = ((n ^ (n >>> 13)) * 1274126177) | 0;
+      const dither = (((n ^ (n >>> 16)) & 255) / 255 - 0.5) * 2.6;
+
+      const outR = baseR + dither;
+      const outG = baseG + dither;
+      const outB = baseB + dither;
+      data[idx]     = outR < 0 ? 0 : (outR > 255 ? 255 : outR);
+      data[idx + 1] = outG < 0 ? 0 : (outG > 255 ? 255 : outG);
+      data[idx + 2] = outB < 0 ? 0 : (outB > 255 ? 255 : outB);
+      data[idx + 3] = Math.max(0, Math.min(255, Math.round(Math.pow(density, 1.05) * peakAlpha * 255)));
+      idx += 4;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+function renderDynamicMeshLayer(layer, pal) {
+  if (!layer || !pal || !Array.isArray(pal.c) || pal.c.length < 4) return;
+  const seed = _hashSeedFromColors(pal.c);
+  for (let i = 0; i < 4; i++) {
+    const canvas = layer.querySelector(`.dyn-mist-${i + 1}`);
+    if (canvas) {
+      _renderMistPlateCanvas(canvas, pal.c[i], seed & 4095, i);
+    }
+  }
 }
 
 function _setRootVarCached(rootEl, name, val) {
@@ -537,11 +671,13 @@ function updateDynamicBgStage(orbs, immediate = false) {
   const signature = safeOrbs.map(c => c.join(',')).join('|');
   if (signature === _lastDynStageSignature) return;
 
+  const pal = _prepareDistinctMistPalette(safeOrbs);
   const docRoot = document.documentElement;
   if (docRoot && docRoot.style) {
     for (let i = 0; i < 4; i++) {
-      _setRootVarCached(docRoot, `--dyn-bg-c${i + 1}`, safeOrbs[i].join(', '));
+      _setRootVarCached(docRoot, `--dyn-bg-c${i + 1}`, pal.c[i].join(', '));
     }
+    _setRootVarCached(docRoot, '--dyn-bg-floor', pal.floor.join(', '));
   }
 
   const stage = document.getElementById('dyn-bg-stage');
@@ -554,8 +690,9 @@ function updateDynamicBgStage(orbs, immediate = false) {
 
   const applyColorsToLayer = (layer) => {
     for (let i = 0; i < 4; i++) {
-      layer.style.setProperty(`--dyn-c${i + 1}`, safeOrbs[i].join(', '));
+      layer.style.setProperty(`--dyn-c${i + 1}`, pal.c[i].join(', '));
     }
+    renderDynamicMeshLayer(layer, pal);
   };
 
   if (immediate || typeof requestAnimationFrame !== 'function') {
@@ -564,6 +701,7 @@ function updateDynamicBgStage(orbs, immediate = false) {
     applyColorsToLayer(activeLayer);
     activeLayer.classList.add('is-active');
     idleLayer.classList.remove('is-active');
+    if (typeof syncDynamicBgMotion === 'function') syncDynamicBgMotion();
     return;
   }
 
@@ -2379,6 +2517,11 @@ const YMS_DELEGATED_ACTIONS = {
       setDynBgVisibility(param !== undefined && param !== '' ? Number(param) : el.value);
     }
   },
+  setDynBgBeatSync: (el) => {
+    if (typeof setDynBgBeatSync === 'function') {
+      setDynBgBeatSync(!!el.checked);
+    }
+  },
   setBgScope: (_el, param) => {
     if (typeof setBgScope === 'function') setBgScope(param);
   },
@@ -2435,7 +2578,6 @@ const YMS_DELEGATED_ACTIONS = {
       window.YMSFloatingPiP.updateSetting(key, val);
     }
   },
-  fpipRequestOverlayPermission: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.requestOverlayPermission) window.YMSFloatingPiP.requestOverlayPermission(); },
   fpipEnterSystemPipNow: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.enterSystemPipNow) window.YMSFloatingPiP.enterSystemPipNow(); },
   fpipLaunchExternalDocPiP: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.launchExternalDocPiP) window.YMSFloatingPiP.launchExternalDocPiP(); },
   fpipToggleSystemPip: (el) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.toggleSystemPip) window.YMSFloatingPiP.toggleSystemPip(!!el.checked); },
@@ -2610,9 +2752,7 @@ const YMS_DELEGATED_ACTIONS = {
   confirmBatchAddTracksToPlaylist: () => { if (typeof confirmBatchAddTracksToPlaylist === 'function') confirmBatchAddTracksToPlaylist(); },
   copyWebViewBridgeSpec: () => { if (typeof copyWebViewBridgeSpec === 'function') copyWebViewBridgeSpec(); },
   fpipOpenAppSettings: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openAppSettings) window.YMSFloatingPiP.openAppSettings(); },
-  fpipRecheckPermissions: (_el, param) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.recheckPermissions) window.YMSFloatingPiP.recheckPermissions(param); },
-  fpipDeclineOverlayPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.declineOverlayPermissionPrompt) window.YMSFloatingPiP.declineOverlayPermissionPrompt(); },
-  fpipOpenOverlaySettingsFromPrompt: () => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.openOverlaySettingsFromPrompt) window.YMSFloatingPiP.openOverlaySettingsFromPrompt(); }
+  fpipRecheckPermissions: (_el, param) => { if (window.YMSFloatingPiP && window.YMSFloatingPiP.recheckPermissions) window.YMSFloatingPiP.recheckPermissions(param); }
 };
 
 function runDelegatedAction(actionName, el, event) {

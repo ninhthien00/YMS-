@@ -2522,10 +2522,56 @@ function initLyricScrollController() {
       lrcStack.resizeObserver.observe(vp);
     }
     if (!lrcStack.cardResizeObserver) {
+      let resizeBatchRaf = 0;
+      let resizeBatchMinIdx = Infinity;
+      const flushCardResizeBatch = () => {
+        resizeBatchRaf = 0;
+        const minChangedIdx = resizeBatchMinIdx;
+        resizeBatchMinIdx = Infinity;
+        if (!cachedLrcCards.length || !lrcStack.metrics.length) return;
+        cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
+        if (cachedLyricsTabEl?.classList.contains('active')) {
+          const safeAnchor = Math.max(0, Math.min(cachedLrcCards.length - 1, lastActiveLrcIdx));
+          const prevBaseTrackY = (lrcStack.lineTops.length === cachedLrcCards.length) ? computeTargetTrackY(safeAnchor) : 0;
+          if (!lrcStack.userInteracting && computeLineTops()) {
+            const winStart = Math.max(0, lrcStack.windowStart);
+            const winEnd = Math.min(cachedLrcCards.length - 1, lrcStack.windowEnd);
+            const nextTrackY = computeTargetTrackY(safeAnchor);
+            const deltaTrackY = nextTrackY - prevBaseTrackY;
+            if (isSafeLyricAnimEnabled()) {
+              for (let i = winStart; i <= winEnd; i++) {
+                applyCardTopToDOM(cachedLrcCards[i], lrcStack.animState[i], lrcStack.lineTops[i]);
+              }
+              if (minChangedIdx <= safeAnchor && Math.abs(deltaTrackY) > 0.05) {
+                lrcStack.trackY += deltaTrackY;
+                lrcStack.targetTrackY = nextTrackY;
+                applyTrackTransformToDOM(lrcStack.trackSettled);
+              }
+            } else {
+              for (let i = winStart; i <= winEnd; i++) {
+                const st = lrcStack.animState[i];
+                if (st && st.initialized && st.layoutMode === 'normal') {
+                  const nextY = lrcStack.lineTops[i] + nextTrackY;
+                  st.targetY = nextY;
+                  if (st.moveDone) {
+                    st.y = nextY;
+                    applyCardVisualStateToDOM(cachedLrcCards[i], st, i);
+                  }
+                }
+              }
+            }
+            lrcStack.metricsDirty = false;
+          } else {
+            lrcStack.metricsDirty = true;
+            reflowVirtualStack(true);
+          }
+        } else {
+          lrcStack.metricsDirty = true;
+        }
+      };
       lrcStack.cardResizeObserver = new ResizeObserver((entries) => {
         if (!cachedLrcCards.length || !lrcStack.metrics.length) return;
         let changed = false;
-        let minChangedIdx = Infinity;
         for (let k = 0; k < entries.length; k++) {
           const el = entries[k].target;
           const idx = Number(el && el.dataset ? el.dataset.lrcIdx : -1);
@@ -2536,49 +2582,13 @@ function initLyricScrollController() {
             lrcStack.metrics[idx].height = h;
             lrcStack.metrics[idx].measured = true;
             changed = true;
-            if (idx < minChangedIdx) minChangedIdx = idx;
+            if (idx < resizeBatchMinIdx) resizeBatchMinIdx = idx;
           }
         }
-        if (changed) {
-          cachedLyricsTabEl = getLyricsDomEl(cachedLyricsTabEl, 'tab-lyrics');
-          if (cachedLyricsTabEl?.classList.contains('active')) {
-            const safeAnchor = Math.max(0, Math.min(cachedLrcCards.length - 1, lastActiveLrcIdx));
-            const prevBaseTrackY = (lrcStack.lineTops.length === cachedLrcCards.length) ? computeTargetTrackY(safeAnchor) : 0;
-            if (!lrcStack.userInteracting && computeLineTops()) {
-              const winStart = Math.max(0, lrcStack.windowStart);
-              const winEnd = Math.min(cachedLrcCards.length - 1, lrcStack.windowEnd);
-              const nextTrackY = computeTargetTrackY(safeAnchor);
-              const deltaTrackY = nextTrackY - prevBaseTrackY;
-              if (isSafeLyricAnimEnabled()) {
-                for (let i = winStart; i <= winEnd; i++) {
-                  applyCardTopToDOM(cachedLrcCards[i], lrcStack.animState[i], lrcStack.lineTops[i]);
-                }
-                if (minChangedIdx <= safeAnchor && Math.abs(deltaTrackY) > 0.05) {
-                  lrcStack.trackY += deltaTrackY;
-                  lrcStack.targetTrackY = nextTrackY;
-                  applyTrackTransformToDOM(lrcStack.trackSettled);
-                }
-              } else {
-                for (let i = winStart; i <= winEnd; i++) {
-                  const st = lrcStack.animState[i];
-                  if (st && st.initialized && st.layoutMode === 'normal') {
-                    const nextY = lrcStack.lineTops[i] + nextTrackY;
-                    st.targetY = nextY;
-                    if (st.moveDone) {
-                      st.y = nextY;
-                      applyCardVisualStateToDOM(cachedLrcCards[i], st, i);
-                    }
-                  }
-                }
-              }
-              lrcStack.metricsDirty = false;
-            } else {
-              lrcStack.metricsDirty = true;
-              reflowVirtualStack(true);
-            }
-          } else {
-            lrcStack.metricsDirty = true;
-          }
+        if (changed && !resizeBatchRaf) {
+          resizeBatchRaf = (typeof requestAnimationFrame === 'function')
+            ? requestAnimationFrame(flushCardResizeBatch)
+            : (flushCardResizeBatch(), 0);
         }
       });
     }

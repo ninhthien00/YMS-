@@ -40,16 +40,16 @@
     <img id="bg-blur" class="blur-image" src="./assets/images/default-cover.svg" alt="">
     <div id="dyn-bg-stage" class="dyn-bg-stage" aria-hidden="true">
       <div class="dyn-bg-layer dyn-bg-layer-a is-active">
-        <span class="dyn-orb dyn-orb-1"></span>
-        <span class="dyn-orb dyn-orb-2"></span>
-        <span class="dyn-orb dyn-orb-3"></span>
-        <span class="dyn-orb dyn-orb-4"></span>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-1" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="96" height="96"></canvas>
       </div>
       <div class="dyn-bg-layer dyn-bg-layer-b">
-        <span class="dyn-orb dyn-orb-1"></span>
-        <span class="dyn-orb dyn-orb-2"></span>
-        <span class="dyn-orb dyn-orb-3"></span>
-        <span class="dyn-orb dyn-orb-4"></span>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-1" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="96" height="96"></canvas>
       </div>
     </div>
     <div class="blur-vignette"></div>
@@ -590,6 +590,14 @@
                       <div class="blur-slider-row">
                         <input type="range" id="dyn-bg-speed-slider" class="blur-range-input" min="0.4" max="2.0" step="0.05" value="1.0" data-input-action="setDynBgSpeed">
                       </div>
+                    </div>
+
+                    <div class="set-row inline" id="set-row-dyn-bg-beat-sync">
+                      <div class="set-row-copy">
+                        <span class="setting-label" data-i18n="dyn_bg_beat_sync">Chuyển động nền theo nhịp nhạc</span>
+                        <div class="set-row-sub" id="dyn-bg-beat-sync-sub" data-i18n="dyn_bg_beat_sync_sub">Nền động phản ứng nhẹ theo nhịp bass ở hiệu năng cao; tự trôi êm ở mức thấp hơn</div>
+                      </div>
+                      <label class="switch"><input type="checkbox" id="toggle-dyn-bg-beat-sync" checked="" data-change-action="setDynBgBeatSync"><span class="slider"></span></label>
                     </div>
 
                     <div class="set-row" id="set-row-bg-gradient">
@@ -1718,16 +1726,13 @@ window.onSafFolderGranted();      // báo đã cấp quyền thư mục SAF
 window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
 
 // 2. WebView -&gt; Native (@JavascriptInterface AndroidMusicBridge):
-// - checkAllPermissions()        -&gt; JSON { pip, overlay, background, battery, deviceInfo }
+// - checkAllPermissions()        -&gt; JSON { pip, background, battery, deviceInfo }
 // - checkPipSupport()            -&gt; JSON { deviceSupported, manifestDeclared, canEnterPip, sdkInt }
-// - checkOverlayPermission()     -&gt; boolean (Settings.canDrawOverlays)
-// - requestOverlayPermission()   -&gt; mở Settings.ACTION_MANAGE_OVERLAY_PERMISSION
 // - checkBackgroundPermission()  -&gt; JSON { status: 'granted'|'not_granted'|'unsupported', reason }
 // - openBackgroundSettings()     -&gt; mở ColorOS Background/AutoLaunch hoặc App Info fallback
 // - checkBatteryOptimization()   -&gt; JSON { ignored: boolean, status }
 // - openBatterySettings()        -&gt; mở Battery Optimization / App Info fallback
 // - openAppSettings()            -&gt; mở Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-// - showFloatingPip(jsonPayload) / updateFloatingPip(jsonPayload) / hideFloatingPip()
 // - enterPictureInPicture(jsonPayload) // cần android:supportsPictureInPicture="true"
 // - pickMusicFolder() / scanAllMusic() / scanMediaStore()
 // - getStreamUrl(uri) / getCoverUrl(id) / hasPersistedAccess()

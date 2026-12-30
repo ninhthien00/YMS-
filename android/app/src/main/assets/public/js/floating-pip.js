@@ -1,6 +1,5 @@
 /* ==========================================================================
-   YMS Floating PiP, System Picture-in-Picture & ColorOS Permission Manager
-   - Custom Floating Overlay (SYSTEM_ALERT_WINDOW via YMSNative / Bridge)
+   YMS System Picture-in-Picture & ColorOS Permission Manager
    - Android System PiP & Unified Native MediaService State Synchronization
    - Document PiP Fallback for Supported Browsers
    ========================================================================== */
@@ -63,7 +62,6 @@
       let lastOverlayToastAt = 0;
       let nativeCheckCache = null;
       let nativeStatusCache = null;
-      let overlayStepsForceVisible = null;
       let permDetailsExpanded = null;
       let nativeListenerInstalled = false;
 
@@ -456,91 +454,6 @@
         showToast(msg);
       }
 
-      function closeOverlayPermissionModal(keepPending = false) {
-        const modalEl = document.getElementById('fpip-overlay-permission-modal');
-        if (!modalEl) return;
-        const wasActive = modalEl.classList.contains('active');
-        modalEl.classList.remove('active');
-        if (!keepPending) {
-          pendingEnableAfterOverlayGrant = false;
-        }
-        if (wasActive) {
-          const anyOtherModal = ['queue-sheet', 'webview-bridge-modal', 'coloros-pip-guide-modal', 'playlist-context-sheet', 'playlist-editor-modal', 'playlist-batch-add-modal', 'yt-playlist-add-modal', 'lib-options-sheet', 'pl-track-context-sheet']
-            .some(id => document.getElementById(id)?.classList.contains('active'));
-          if (!anyOtherModal) {
-            document.getElementById('sheet-backdrop')?.classList.remove('active');
-          }
-        }
-      }
-
-      function renderOverlayPermissionModal(report) {
-        const modalEl = document.getElementById('fpip-overlay-permission-modal');
-        if (!modalEl || !report) return;
-        const badgeEl = document.getElementById('fpip-modal-overlay-badge');
-        const descEl = document.getElementById('fpip-modal-overlay-desc');
-        const subEl = document.getElementById('fpip-modal-overlay-subpath');
-        const stepsEl = document.getElementById('fpip-modal-overlay-steps');
-        const openBtn = document.getElementById('btn-fpip-modal-open-settings');
-        const appInfoBtn = document.getElementById('btn-fpip-modal-appinfo');
-        const declineBtn = document.getElementById('btn-fpip-modal-decline');
-
-        const ov = report.items.overlay;
-        const isGranted = ov.state === PERM_STATE.GRANTED;
-        const isNotGranted = ov.state === PERM_STATE.NOT_GRANTED;
-        const isUnavailable = ov.state === PERM_STATE.UNSUPPORTED;
-
-        if (subEl) {
-          const model = report.deviceInfo?.model || (report.env.isColorOsUa ? 'OnePlus · ColorOS' : 'Android');
-          subEl.innerText = `YMS · Floating Mode · ${model}`;
-        }
-
-        if (badgeEl) {
-          badgeEl.className = 'fpip-state-badge ' + (
-            isGranted ? 'state-granted' : (isNotGranted ? 'state-not-granted' : 'state-unsupported')
-          );
-          badgeEl.innerText = isGranted ? '✓ Đã cấp' : (isNotGranted ? '! Chưa cấp' : '⊘ Không khả dụng');
-        }
-
-        if (descEl) {
-          descEl.classList.remove('is-warn', 'is-ok');
-          if (isGranted) {
-            descEl.classList.add('is-ok');
-            descEl.innerText = 'Quyền Hiển thị trên ứng dụng khác (Settings.canDrawOverlays = true) đã sẵn sàng. Bạn có thể kích hoạt Floating Mode ngay.';
-          } else if (isNotGranted) {
-            descEl.classList.add('is-warn');
-            descEl.innerText = 'Floating Mode cần quyền Hiển thị trên ứng dụng khác (SYSTEM_ALERT_WINDOW). Nếu không cấp quyền, Floating Mode giữ nguyên trạng thái chưa kích hoạt và việc nghe nhạc vẫn hoạt động bình thường.';
-          } else {
-            descEl.classList.add('is-warn');
-            descEl.innerText = ov.detail || 'Thiết bị hoặc môi trường Web/WebView hiện tại không hỗ trợ quyền Overlay. Floating Mode giữ trạng thái chưa kích hoạt và mọi tính năng nghe nhạc vẫn bình thường.';
-          }
-        }
-
-        if (stepsEl) {
-          stepsEl.style.display = isGranted ? 'none' : 'flex';
-        }
-        if (openBtn) {
-          openBtn.style.display = isNotGranted ? 'inline-flex' : 'none';
-        }
-        if (appInfoBtn) {
-          appInfoBtn.style.display = report.env.bridgePresent ? 'inline-flex' : 'none';
-        }
-        if (declineBtn) {
-          declineBtn.innerText = isUnavailable ? 'Đóng' : 'Để sau';
-        }
-      }
-
-      function openOverlayPermissionModal(report) {
-        const modalEl = document.getElementById('fpip-overlay-permission-modal');
-        if (!modalEl) return;
-        const r = report || permissionReport || checkAllPermissions({ interactive: false, source: 'modal', skipNativeAsync: true });
-        renderOverlayPermissionModal(r);
-        if (modalEl.classList.contains('active')) return;
-        if (typeof pushOverlayState === 'function') pushOverlayState('modal');
-        document.getElementById('sheet-backdrop')?.classList.add('active');
-        modalEl.classList.add('active');
-        if (typeof vibrate === 'function') vibrate();
-      }
-
       async function refreshNativePermissionsAsync(opts = {}) {
         const capPlugin = getCapacitorNativePlugin();
         if (!capPlugin || !capPlugin.isAvailable()) {
@@ -817,123 +730,6 @@
 
       let nativeUpdateInFlight = false;
 
-      function pushNativeIncrementalUpdate(forceAll = false) {
-        const b = getBridge();
-        const capPlugin = getCapacitorNativePlugin();
-        const useCapacitor = !!(capPlugin && capPlugin.isAvailable() && typeof capPlugin.updateFloating === 'function');
-        if ((!b && !useCapacitor) || activeBackend !== 'native-overlay') return;
-        const snap = getTrackSnapshotSafe();
-        const curr = (typeof getActivePlaybackCurrentTime === 'function') ? Number(getActivePlaybackCurrentTime() || 0) : 0;
-        const dur = (typeof getActivePlaybackDuration === 'function') ? Number(getActivePlaybackDuration() || 0) : 0;
-        const playing = (typeof isAppPlayingNow === 'function') ? !!isAppPlayingNow() : false;
-        const lyricWin = getSyncedLyricWindow(curr, snap.key || '');
-
-        const album = snap.album || 'YMS Music';
-        const rawArt = snap.nativeCoverUrl || snap.coverUrl || '';
-        const artUrl = (rawArt && !String(rawArt).startsWith('data:image/svg') && !String(rawArt).startsWith('blob:')) ? String(rawArt) : '';
-        const artSig = snap.artworkSig || (artUrl.length > 96 ? `${artUrl.length}:${artUrl.slice(0, 24)}` : artUrl);
-        const metaSig = `${snap.key}|${snap.title}|${snap.artist}|${album}|${artSig}|${snap.source}`;
-        const lyricSig = `${lyricWin.status}|${lyricWin.hasLyrics}|${lyricWin.activeIndex}|${lyricWin.current}|${lyricWin.next.join('\n')}`;
-        const secPos = Math.floor(curr);
-        const secDur = Math.floor(dur);
-
-        const metaChanged = forceAll || metaSig !== lastNativeMetaSig;
-        const lyricChanged = forceAll || metaChanged || lyricSig !== lastNativeLyricSig;
-        const playChanged = forceAll || playing !== lastNativePlaying;
-
-        const nowMs = Date.now();
-        const minPosIntervalMs = isExpanded ? 2000 : 5000;
-        const durChanged = secDur !== lastNativeDurSec;
-        const posWindowElapsed = (nowMs - lastNativePosSyncAt) >= minPosIntervalMs;
-        const posMovedEnough = Math.abs(secPos - lastNativePosSec) >= (isExpanded ? 2 : 5);
-        const timeChanged = forceAll || durChanged || (playing && posWindowElapsed && posMovedEnough);
-
-        if (!metaChanged && !lyricChanged && !playChanged && !timeChanged) return;
-
-        if (useCapacitor && nativeUpdateInFlight && !forceAll) {
-          if (metaChanged || lyricChanged || playChanged) {
-            pendingNativeDirty = true;
-          }
-          return;
-        }
-
-        lastNativeMetaSig = metaSig;
-        lastNativeLyricSig = lyricSig;
-        lastNativePlaying = playing;
-        lastNativePosSec = secPos;
-        lastNativeDurSec = secDur;
-        lastNativePosSyncAt = nowMs;
-
-        const diff = {
-          trackId: snap.key || '',
-          state: isExpanded ? 'expanded' : 'bubble',
-          isPlaying: playing,
-          position: Math.max(0, Math.round(curr * 10) / 10),
-          positionMs: Math.max(0, Math.round(curr * 1000)),
-          duration: Math.max(0, Math.round(dur * 10) / 10),
-          durationMs: Math.max(0, Math.round(dur * 1000))
-        };
-        if (metaChanged) {
-          diff.artworkUrl = artUrl;
-          diff.track = {
-            id: snap.key || '',
-            key: snap.key || '',
-            source: snap.source,
-            title: snap.title || 'YMS Music',
-            artist: snap.artist || 'YMS',
-            album,
-            artworkUrl: artUrl,
-            coverUrl: artUrl
-          };
-        }
-        if (lyricChanged) {
-          diff.lyricCue = lyricWin;
-        }
-        if (forceAll) {
-          diff.config = {
-            showLyrics: settings.showLyrics,
-            lyricsAnimation: settings.lyricsAnimation,
-            animationStyle: settings.animationStyle,
-            autoSnap: settings.autoSnap
-          };
-        }
-        if (useCapacitor) {
-          nativeUpdateInFlight = true;
-          pendingNativeDirty = false;
-          Promise.resolve(capPlugin.updateFloating(diff))
-            .then((res) => {
-              nativeUpdateInFlight = false;
-              if (res && (res.code === 'PERMISSION_DENIED' || res.code === 'OVERLAY_NOT_ACTIVE') && activeBackend === 'native-overlay') {
-                isActive = false;
-                activeBackend = 'none';
-                pendingNativeDirty = false;
-                stopSyncLoop();
-              } else {
-                if (res && res.state && typeof res.state === 'object') {
-                  if (res.state.side === 'left' || res.state.side === 'right') settings.side = res.state.side;
-                  if (typeof res.state.yRatio === 'number' && isFinite(res.state.yRatio)) {
-                    settings.yRatio = clamp(0, res.state.yRatio, 1);
-                  }
-                }
-                if (pendingNativeDirty && isActive && activeBackend === 'native-overlay') {
-                  pendingNativeDirty = false;
-                  setTimeout(() => pushNativeIncrementalUpdate(false), 0);
-                }
-              }
-            })
-            .catch(() => {
-              nativeUpdateInFlight = false;
-              pendingNativeDirty = false;
-            });
-          return;
-        }
-        try {
-          if (b && typeof b.updateFloatingPip === 'function') {
-            b.updateFloatingPip(JSON.stringify(diff));
-          }
-        } catch (e) {}
-      }
-
       function onTrackSwitched() {
         lastNativeMetaSig = '';
         lastNativeLyricSig = '';
@@ -941,15 +737,13 @@
         lastSystemPipSig = '';
         lastUnifiedSig = '';
         syncAllPlaybackSurfaces(true, { reason: 'track_switched', startIfNeeded: isAppPlayingNow() });
-        if (isActive && activeBackend === 'native-overlay') {
-          pushNativeIncrementalUpdate(false);
-        } else if (isActive && activeBackend === 'document-pip' && docPipApi) {
+        if (isActive && activeBackend === 'document-pip' && docPipApi) {
           docPipApi.render(true);
         }
       }
 
       function needsLiveLyricNativeSync() {
-        if (isActive && (activeBackend === 'native-overlay' || activeBackend === 'native-system-pip')) {
+        if (isActive && activeBackend === 'native-system-pip') {
           return true;
         }
         if (typeof document !== 'undefined') {
@@ -965,9 +759,7 @@
         if (!liveNative && !liveDocPip) return;
 
         lastNativeLyricSig = '';
-        if (isActive && activeBackend === 'native-overlay') {
-          pushNativeIncrementalUpdate(false);
-        } else if (liveDocPip) {
+        if (liveDocPip) {
           docPipApi.render(true);
         }
         if (liveNative) {
@@ -980,9 +772,7 @@
         lastNativeLyricSig = '';
         lastNativePosSyncAt = 0;
         lastUnifiedSig = '';
-        if (isActive && activeBackend === 'native-overlay') {
-          pushNativeIncrementalUpdate(false);
-        } else if (isActive && activeBackend === 'document-pip' && docPipApi) {
+        if (isActive && activeBackend === 'document-pip' && docPipApi) {
           docPipApi.render(true);
         }
         syncAllPlaybackSurfaces(true, { reason: 'position_seek', startIfNeeded: isAppPlayingNow() });
@@ -2597,14 +2387,12 @@
             }
             return;
           }
-          if (activeBackend === 'native-overlay') {
-            pushNativeIncrementalUpdate(false);
-          } else if (activeBackend === 'document-pip' && docPipApi) {
+          if (activeBackend === 'document-pip' && docPipApi) {
             docPipApi.render(false);
           } else if (activeBackend === 'native-system-pip') {
             try {
               if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(false);
-              syncSystemPipProgressBar(false);
+              if (!pipProgressRafId) syncSystemPipProgressBar(false);
             } catch (e) {}
             syncSystemPipParams(false);
           }
@@ -2654,93 +2442,6 @@
       let lastPermListSig = '';
       let enableFloatingReqInFlight = false;
 
-      function renderOverlayGuideCard(report) {
-        const cardEl = document.getElementById('fpip-overlay-guide-card');
-        const badgeEl = document.getElementById('fpip-overlay-guide-badge');
-        const detailEl = document.getElementById('fpip-overlay-guide-detail');
-        const devChip = document.getElementById('fpip-overlay-device-chip');
-        const methodChip = document.getElementById('fpip-overlay-method-chip');
-        const openBtn = document.getElementById('btn-fpip-overlay-open-settings');
-        const stepsEl = document.getElementById('fpip-overlay-guide-steps');
-        if (!cardEl || !report) return;
-
-        const item = report.items.overlay;
-        const ovRaw = nativeCheckCache?.permissions?.overlay || {};
-        const isGranted = item.state === PERM_STATE.GRANTED;
-        const isNotGranted = item.state === PERM_STATE.NOT_GRANTED;
-        const stateCls = isGranted ? 'state-granted' : (isNotGranted ? 'state-not-granted' : 'state-unsupported');
-
-        toggleClassIfChanged(cardEl, 'state-granted', isGranted);
-        toggleClassIfChanged(cardEl, 'state-not-granted', isNotGranted);
-        toggleClassIfChanged(cardEl, 'state-unsupported', !isGranted && !isNotGranted);
-
-        if (badgeEl) {
-          setClassNameIfChanged(badgeEl, 'fpip-state-badge ' + stateCls);
-          setTextIfChanged(
-            badgeEl,
-            isGranted ? '✓ Đã cấp' : (isNotGranted ? '! Chưa cấp' : '⊘ Không khả dụng')
-          );
-        }
-
-        if (devChip) {
-          const model = report.deviceInfo?.model || (report.env.isColorOsUa ? 'OnePlus / ColorOS' : (report.env.isAndroid ? 'Android' : 'Web Browser'));
-          const romTxt = report.env.isColorOsUa ? (report.deviceInfo?.colorOsVersion ? ` · ColorOS ${report.deviceInfo.colorOsVersion}` : ' · ColorOS') : '';
-          const sdkTxt = report.deviceInfo?.androidRelease ? ` · Android ${report.deviceInfo.androidRelease}` : '';
-          setTextIfChanged(devChip, `Thiết bị: ${model}${romTxt}${sdkTxt}`);
-        }
-
-        if (methodChip) {
-          let nextMethodTxt = 'Nguồn: Không có Native Plugin';
-          if (report.env.capacitorNativePresent) {
-            const intentLabel = ovRaw.preferredIntentType === 'android_standard_package_overlay'
-              ? 'Intent chuẩn Android'
-              : (ovRaw.preferredIntentType ? ovRaw.preferredIntentType : 'YMSNative Kotlin');
-            nextMethodTxt = `Nguồn: ${intentLabel}`;
-          } else if (report.env.legacyBridgePresent) {
-            nextMethodTxt = 'Nguồn: WebView Bridge';
-          }
-          setTextIfChanged(methodChip, nextMethodTxt);
-        }
-
-        setTextIfChanged(detailEl, item.detail || '');
-
-        if (openBtn) {
-          let nextBtnActive = false;
-          let nextBtnText = '';
-          let nextBtnDisabled = false;
-          if (isGranted) {
-            nextBtnActive = false;
-            nextBtnText = 'Xem cài đặt Overlay';
-            nextBtnDisabled = false;
-          } else if (isNotGranted) {
-            nextBtnActive = true;
-            nextBtnText = 'Mở cài đặt Overlay';
-            nextBtnDisabled = false;
-          } else {
-            nextBtnActive = false;
-            nextBtnText = report.env.capacitorNativePresent ? 'Không khả dụng' : 'Cần bản APK Capacitor';
-            nextBtnDisabled = !report.env.capacitorNativePresent && !report.env.legacyBridgePresent;
-          }
-          toggleClassIfChanged(openBtn, 'active', nextBtnActive);
-          setTextIfChanged(openBtn, nextBtnText);
-          if (openBtn.disabled !== nextBtnDisabled) openBtn.disabled = nextBtnDisabled;
-        }
-
-        if (stepsEl) {
-          const showSteps = overlayStepsForceVisible !== null
-            ? !!overlayStepsForceVisible
-            : (isNotGranted || !!manualFallbackNotice.overlay);
-          setDisplayIfChanged(stepsEl, showSteps ? 'flex' : 'none');
-        }
-      }
-
-      function toggleOverlayGuideSteps() {
-        const stepsEl = document.getElementById('fpip-overlay-guide-steps');
-        const currentlyVisible = stepsEl ? stepsEl.style.display !== 'none' : false;
-        overlayStepsForceVisible = !currentlyVisible;
-        if (permissionReport) renderOverlayGuideCard(permissionReport);
-      }
-
       function togglePermissionDetails() {
         const listEl = document.getElementById('fpip-perm-list');
         const currentlyExpanded = listEl ? !listEl.hidden : !!permDetailsExpanded;
@@ -2754,8 +2455,6 @@
         const envPillEl = document.getElementById('fpip-perm-env-pill');
         const detailsBtn = document.getElementById('btn-fpip-toggle-perm-details');
         if (!listEl || !report) return;
-
-        renderOverlayGuideCard(report);
 
         const items = [report.items.pip, report.items.background, report.items.battery];
         const grantedCount = items.filter(i => i.state === PERM_STATE.GRANTED).length;
@@ -3008,10 +2707,8 @@
           settings.enabled = false;
           saveSettings();
           syncSettingsUI({ skipPermissionCheck: true });
-          pendingEnableAfterOverlayGrant = (overlayState === PERM_STATE.NOT_GRANTED);
-          overlayStepsForceVisible = true;
+          pendingEnableAfterOverlayGrant = false;
           renderPermissionSetup(report);
-          openOverlayPermissionModal(report);
           return false;
         } finally {
           enableFloatingReqInFlight = false;
@@ -3019,9 +2716,7 @@
       }
 
       function openOverlaySettingsFromPrompt() {
-        pendingEnableAfterOverlayGrant = true;
-        awaitingReturnFromOverlaySettings = true;
-        return requestOverlayPermission();
+        return Promise.resolve(false);
       }
 
       function declineOverlayPermissionPrompt() {
@@ -3029,7 +2724,6 @@
         awaitingReturnFromOverlaySettings = false;
         settings.enabled = false;
         saveSettings();
-        closeOverlayPermissionModal(false);
         syncSettingsUI({ skipPermissionCheck: true });
         return false;
       }
@@ -3073,97 +2767,12 @@
         if (isActive) {
           if (activeBackend === 'native-system-pip') {
             scheduleSystemPipMarqueeRefresh();
-          } else if (activeBackend === 'native-overlay') pushNativeIncrementalUpdate(true);
-          else if (activeBackend === 'document-pip' && docPipApi) docPipApi.render(true);
+          } else if (activeBackend === 'document-pip' && docPipApi) docPipApi.render(true);
         }
       }
 
       async function requestOverlayPermission() {
-        const capPlugin = getCapacitorNativePlugin();
-        if (capPlugin && capPlugin.isAvailable()) {
-          pendingOverlayReturnWarning = true;
-          awaitingReturnFromOverlaySettings = true;
-          try {
-            const res = await capPlugin.requestOverlayPermission({ openSettings: true });
-            if (res && res.overlay) {
-              nativeCheckCache = nativeCheckCache || { available: true, permissions: {} };
-              nativeCheckCache.permissions = nativeCheckCache.permissions || {};
-              nativeCheckCache.permissions.overlay = res.overlay;
-            }
-            if (res && res.state === 'unavailable') {
-              pendingOverlayReturnWarning = false;
-              awaitingReturnFromOverlaySettings = false;
-              pendingEnableAfterOverlayGrant = false;
-              manualFallbackNotice.overlay = true;
-              await refreshNativePermissionsAsync({ interactive: false, source: 'overlay-unavailable' });
-              showOverlayToastOnce(res.message || 'Quyền Overlay không khả dụng trên thiết bị này');
-              return false;
-            }
-            if (res && res.granted) {
-              pendingOverlayReturnWarning = false;
-              awaitingReturnFromOverlaySettings = false;
-              manualFallbackNotice.overlay = false;
-              if (pendingEnableAfterOverlayGrant) {
-                pendingEnableAfterOverlayGrant = false;
-                settings.enabled = true;
-                saveSettings();
-                closeOverlayPermissionModal(false);
-              }
-              await refreshNativePermissionsAsync({ interactive: false, source: 'overlay-granted' });
-              showOverlayToastOnce(settings.enabled
-                ? 'Đã cấp quyền Overlay — Floating Mode đã được kích hoạt'
-                : 'Đã cấp quyền Hiển thị trên ứng dụng khác (SYSTEM_ALERT_WINDOW)');
-              return true;
-            }
-            if (res && res.returnedFromSettings) {
-              pendingOverlayReturnWarning = false;
-              awaitingReturnFromOverlaySettings = false;
-              pendingEnableAfterOverlayGrant = false;
-              manualFallbackNotice.overlay = true;
-              overlayStepsForceVisible = true;
-              settings.enabled = false;
-              saveSettings();
-              await refreshNativePermissionsAsync({ interactive: false, source: 'overlay-returned-not-granted' });
-              showOverlayToastOnce('Chưa cấp quyền Overlay — Floating Mode giữ nguyên chưa kích hoạt');
-              return false;
-            }
-            scheduleResumeRecheck('overlay-capacitor-intent');
-            return !!(res && res.success);
-          } catch (e) {
-            awaitingReturnFromOverlaySettings = false;
-            manualFallbackNotice.overlay = true;
-            if (permissionReport) renderPermissionSetup(permissionReport);
-            showOverlayToastOnce('Không thể mở cài đặt Overlay tự động — xem hướng dẫn thủ công ColorOS');
-            return false;
-          }
-        }
-
-        const b = getBridge();
-        if (b && typeof b.requestOverlayPermission === 'function') {
-          try {
-            b.requestOverlayPermission();
-            manualFallbackNotice.overlay = false;
-            pendingOverlayReturnWarning = true;
-            awaitingReturnFromOverlaySettings = true;
-            scheduleResumeRecheck('overlay-intent');
-            return true;
-          } catch (e) {}
-        }
-        if (b && typeof b.openAppSettings === 'function') {
-          try {
-            b.openAppSettings();
-            manualFallbackNotice.overlay = true;
-            pendingOverlayReturnWarning = true;
-            awaitingReturnFromOverlaySettings = true;
-            if (permissionReport) renderPermissionSetup(permissionReport);
-            scheduleResumeRecheck('overlay-app-info');
-            return true;
-          } catch (e) {}
-        }
-        manualFallbackNotice.overlay = true;
-        overlayStepsForceVisible = true;
-        if (permissionReport) renderPermissionSetup(permissionReport);
-        showOverlayToastOnce('Đang ở WebView/Browser không có Native Plugin — quyền ở trạng thái Không khả dụng');
+        showOverlayToastOnce('Cửa sổ nổi tự tạo đã được gỡ bỏ. Vui lòng dùng Android System PiP.');
         return false;
       }
 
@@ -3277,10 +2886,6 @@
           return openColorOsGuideModal();
         }
         if (permId === 'overlay') {
-          if (item.actionType === 'request_overlay') return requestOverlayPermission();
-          manualFallbackNotice.overlay = true;
-          overlayStepsForceVisible = true;
-          renderPermissionSetup(report);
           return openColorOsGuideModal();
         }
         if (permId === 'background') {
@@ -3327,7 +2932,6 @@
             pendingOverlayReturnWarning = false;
             settings.enabled = true;
             saveSettings();
-            closeOverlayPermissionModal(false);
             syncSettingsUI({ skipPermissionCheck: true });
             showOverlayToastOnce('Đã cấp quyền Overlay — Floating Mode đã được kích hoạt');
           } else if (awaitingReturnFromOverlaySettings || pendingOverlayReturnWarning) {
@@ -3402,7 +3006,6 @@
           }
           persistAppStateSnapshot(getCurrentAppLayoutSnapshot());
         } catch (e) {}
-        pushNativeIncrementalUpdate(true);
         if (systemPipEnabled || activeBackend === 'native-system-pip') {
           syncSystemPipParams(true);
         }
@@ -3415,7 +3018,6 @@
       async function executeMediaCommandSequentially(act) {
         if (act === 'play' || act === 'pause' || act === 'toggle') {
           if (!hasAnyTrackLoaded() && act === 'pause') {
-            pushNativeIncrementalUpdate(true);
             return;
           }
           enforceSingleAudioEngineInvariant();
@@ -3439,7 +3041,6 @@
 
         if (act === 'next' || act === 'prev') {
           if (!hasAnyTrackLoaded()) {
-            pushNativeIncrementalUpdate(true);
             return;
           }
           lastNativeMetaSig = '';
@@ -3541,23 +3142,15 @@
           const sec = parseFloat(act.slice(5));
           if (isFinite(sec)) {
             if (typeof seekActivePlayback === 'function') seekActivePlayback(sec);
-            pushNativeIncrementalUpdate(true);
             syncAllPlaybackSurfaces(true, { reason: 'seek' });
           }
           return Promise.resolve();
         }
         if (act === 'seek' && isFinite(Number(data.position))) {
           if (typeof seekActivePlayback === 'function') seekActivePlayback(Number(data.position));
-          pushNativeIncrementalUpdate(true);
           syncAllPlaybackSurfaces(true, { reason: 'seek' });
         } else if (act === 'expand' || act === 'collapse') {
           isExpanded = (act === 'expand');
-          if (!data._fromCapacitorNative) {
-            pushNativeIncrementalUpdate(true);
-          } else if (isExpanded && (Date.now() - lastNativePosSyncAt) >= 1200) {
-            lastNativePosSyncAt = 0;
-            pushNativeIncrementalUpdate(false);
-          }
         } else if (act === 'restore') {
           handlePipRestoreAction('native-long-press');
         } else if (act === 'close') {
@@ -3806,7 +3399,6 @@
         openBackgroundSettings,
         openBatterySettings,
         openAppSettings,
-        toggleOverlayGuideSteps,
         togglePermissionDetails,
         triggerPermissionAction,
         openColorOsGuideModal,

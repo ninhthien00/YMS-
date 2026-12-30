@@ -203,6 +203,9 @@
       dyn_bg_enable_sub: 'Trích xuất 4 màu chủ đạo chuyển động hữu cơ & crossfade mượt khi đổi bài',
       dyn_bg_speed: 'Animation Speed (Tốc độ nền động)',
       dyn_bg_speed_sub: 'Tốc độ chuyển động quỹ đạo của các vùng màu nền',
+      dyn_bg_beat_sync: 'Chuyển động nền theo nhịp nhạc',
+      dyn_bg_beat_sync_sub: 'Nền động phản ứng nhẹ theo nhịp bass ở hiệu năng cao; tự trôi êm ở mức thấp hơn',
+      dyn_bg_beat_sync_sub_auto_low: 'Đang dùng chế độ trôi chậm êm để ưu tiên độ mượt (sẽ tự bật theo nhịp khi chuyển lên hiệu năng cao)',
       dyn_bg_visibility: 'Mức độ hiển thị nền động',
       dyn_bg_visibility_sub: 'Điều chỉnh độ nổi bật của các lớp màu động so với nội dung',
       bg_gradient: 'Background Gradient', bg_gradient_sub: 'Cường độ lớp phủ màu gradient từ Không đến Tối đa',
@@ -306,6 +309,9 @@
       dyn_bg_enable_sub: 'Extracts 4 dominant artwork colors with organic drift & crossfade',
       dyn_bg_speed: 'Animation Speed',
       dyn_bg_speed_sub: 'Orbital motion speed of animated artwork color regions',
+      dyn_bg_beat_sync: 'Beat-Reactive Background Motion',
+      dyn_bg_beat_sync_sub: 'Gently pulses with bass on High performance; drifts calmly on lower tiers',
+      dyn_bg_beat_sync_sub_auto_low: 'Using calm slow drift for smoothness (auto-enables beat pulse on High performance)',
       dyn_bg_visibility: 'Dynamic Background Visibility',
       dyn_bg_visibility_sub: 'Balance dynamic color presence without overpowering foreground UI',
       bg_gradient: 'Background Gradient', bg_gradient_sub: 'Overlay gradient strength from None to Max',
@@ -450,6 +456,7 @@
   var BG_SETTINGS_DEFAULTS = Object.freeze({
     bgMode: 'dynamic',
     dynBgSpeed: 1.0,
+    dynBgBeatSync: true,
     dynBgVisibility: 56,
     bgGradIntensity: 32,
     bgGradColorMode: 'auto',
@@ -475,6 +482,8 @@
   root.dynBgSpeed = isFinite(parsedDynBgSpeed)
     ? Math.max(0.4, Math.min(2.0, Math.round(parsedDynBgSpeed * 20) / 20))
     : BG_SETTINGS_DEFAULTS.dynBgSpeed;
+  var savedDynBgBeatSync = safeGetStorage('yms_dyn_bg_beat_sync', BG_SETTINGS_DEFAULTS.dynBgBeatSync ? 'true' : 'false');
+  root.dynBgBeatSync = savedDynBgBeatSync !== 'false';
   var parsedDynBgVis = parseInt(safeGetStorage('yms_dyn_bg_visibility', String(BG_SETTINGS_DEFAULTS.dynBgVisibility)), 10);
   root.dynBgVisibility = isFinite(parsedDynBgVis)
     ? Math.max(20, Math.min(100, parsedDynBgVis))
@@ -791,34 +800,180 @@
     return active && active.id ? active.id.replace('tab-', '') : 'player';
   };
 
-  root.syncDynamicBgMotion = function () {
+  var _dynBeatRafId = 0;
+  var _dynBeatSmoothBass = 0;
+  var _dynBeatSmoothMid = 0;
+  var _dynBeatLastScale = 1;
+  var _dynBeatLastBoost = 0;
+  var _dynBeatLastTs = 0;
+  var _dynBeatStageEl = null;
+
+  function getDynBeatStageEl() {
+    if (_dynBeatStageEl && _dynBeatStageEl.isConnected) return _dynBeatStageEl;
+    _dynBeatStageEl = (typeof document !== 'undefined') ? document.getElementById('dyn-bg-stage') : null;
+    return _dynBeatStageEl;
+  }
+
+  function isDynBgBeatEligible() {
+    if (typeof document === 'undefined' || !document.body) return false;
+    var body = document.body;
+    if ((root.bgMode || 'dynamic') !== 'dynamic') return false;
+    if (!root.dynBgBeatSync) return false;
+    if (document.hidden || body.classList.contains('yms-in-pip')) return false;
+    var isAmoled = body.classList.contains('theme-amoled');
+    if (isAmoled && !root.amoledGradientEnabled) return false;
+    var tab = root.getActiveTabName();
+    if (tab !== 'player' && tab !== 'lyrics') return false;
+    var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+    if (perfProf) {
+      if (perfProf.tier !== 'high' || perfProf.batterySaver || perfProf.reducedMotion) return false;
+    } else if (body.classList.contains('yms-battery-saver') || body.classList.contains('yms-reduced-motion') || !body.classList.contains('perf-tier-high')) {
+      return false;
+    }
+    return true;
+  }
+
+  function resetDynBgBeatVars() {
+    if (_dynBeatLastScale !== 1 || _dynBeatLastBoost !== 0) {
+      _dynBeatLastScale = 1;
+      _dynBeatLastBoost = 0;
+      _dynBeatSmoothBass = 0;
+      _dynBeatSmoothMid = 0;
+      var stage = getDynBeatStageEl();
+      if (stage && stage.style) {
+        stage.style.setProperty('--dyn-bg-beat-scale', '1');
+        stage.style.setProperty('--dyn-bg-beat-boost', '0');
+      }
+    }
+  }
+
+  root.applyDynamicBgBeatEnergy = function (bass, mid, kick, isPlaying) {
+    if (!isDynBgBeatEligible()) {
+      resetDynBgBeatVars();
+      return;
+    }
+    var b = isPlaying ? Math.max(0, Math.min(1, Number(bass) || 0)) : 0;
+    var m = isPlaying ? Math.max(0, Math.min(1, Number(mid) || 0)) : 0;
+    var k = isPlaying ? Math.max(0, Math.min(1, Number(kick) || 0)) : 0;
+    var targetScale = 1 + Math.min(0.065, b * 0.045 + k * 0.025 + m * 0.012);
+    var targetBoost = Math.min(0.14, b * 0.10 + k * 0.05);
+    var ease = isPlaying ? 0.22 : 0.08;
+    _dynBeatSmoothBass += (targetScale - _dynBeatSmoothBass - 1) * ease;
+    var nextScale = 1 + _dynBeatSmoothBass;
+    if (Math.abs(nextScale - 1) < 0.001) nextScale = 1;
+    _dynBeatSmoothMid += (targetBoost - _dynBeatSmoothMid) * ease;
+    var nextBoost = _dynBeatSmoothMid < 0.002 ? 0 : _dynBeatSmoothMid;
+    if (Math.abs(nextScale - _dynBeatLastScale) > 0.002 || Math.abs(nextBoost - _dynBeatLastBoost) > 0.004 || (nextScale === 1 && _dynBeatLastScale !== 1)) {
+      _dynBeatLastScale = nextScale;
+      _dynBeatLastBoost = nextBoost;
+      var stage = getDynBeatStageEl();
+      if (stage && stage.style) {
+        stage.style.setProperty('--dyn-bg-beat-scale', nextScale.toFixed(4));
+        stage.style.setProperty('--dyn-bg-beat-boost', nextBoost.toFixed(3));
+      }
+    }
+  };
+
+  function stopDynBgLyricsBeatLoop() {
+    if (_dynBeatRafId) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(_dynBeatRafId);
+      _dynBeatRafId = 0;
+    }
+    _dynBeatLastTs = 0;
+  }
+
+  function tickDynBgLyricsBeat(now) {
+    _dynBeatRafId = 0;
+    if (!isDynBgBeatEligible() || root.getActiveTabName() !== 'lyrics') {
+      resetDynBgBeatVars();
+      return;
+    }
+    var t = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (_dynBeatLastTs && (t - _dynBeatLastTs) < 28) {
+      _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
+      return;
+    }
+    _dynBeatLastTs = t;
+    var sample = (typeof root.sampleVisualizerBeatSource === 'function') ? root.sampleVisualizerBeatSource() : null;
+    if (sample && sample.playing) {
+      root.applyDynamicBgBeatEnergy(sample.bass, sample.mid, Math.max(0, sample.bass - 0.35), true);
+      _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
+    } else {
+      root.applyDynamicBgBeatEnergy(0, 0, 0, false);
+      if (_dynBeatLastScale !== 1 || _dynBeatLastBoost !== 0) {
+        _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
+      }
+    }
+  }
+
+  function syncDynBgLyricsBeatLoop() {
+    var wantLyricsLoop = isDynBgBeatEligible() && root.getActiveTabName() === 'lyrics';
+    if (!wantLyricsLoop) {
+      stopDynBgLyricsBeatLoop();
+      return;
+    }
+    if (!_dynBeatRafId && typeof requestAnimationFrame === 'function') {
+      _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
+    }
+  }
+
+  root.syncDynamicBgMotion = function (explicitPlaying) {
     if (typeof document === 'undefined') return;
     var body = document.body;
-    var stage = document.getElementById('dyn-bg-stage');
+    var stage = getDynBeatStageEl();
     var speed = Math.max(0.4, Math.min(2.0, Number(root.dynBgSpeed) || 1.0));
     var isDynMode = (root.bgMode || 'dynamic') === 'dynamic';
     var isAmoled = !!(body && body.classList.contains('theme-amoled'));
     var amoledBlocked = isAmoled && !root.amoledGradientEnabled;
-    var outOfScope = !!(body && body.classList.contains('bg-out-of-scope'));
+    var activeTab = root.getActiveTabName();
+    var alwaysMoveTab = (activeTab === 'player' || activeTab === 'lyrics');
+    var outOfScope = !!(body && body.classList.contains('bg-out-of-scope')) && !alwaysMoveTab;
     var docHidden = !!(document.hidden);
+    var inPip = !!(body && body.classList.contains('yms-in-pip'));
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     var reducedMotion = !!(perfProf ? perfProf.reducedMotion : (body && body.classList.contains('yms-reduced-motion')));
     var batterySaver = !!(perfProf ? perfProf.batterySaver : (body && body.classList.contains('yms-battery-saver')));
-    var shouldAnimate = isDynMode && !amoledBlocked && !outOfScope && !docHidden && !reducedMotion && !batterySaver;
-
-    if (body && body.classList.contains('dyn-bg-paused') !== !shouldAnimate) {
-      body.classList.toggle('dyn-bg-paused', !shouldAnimate);
+    var isPlayingNow = false;
+    if (typeof explicitPlaying === 'boolean') {
+      isPlayingNow = explicitPlaying;
+    } else {
+      var btnPrimary = document.getElementById('btn-play-primary');
+      if (btnPrimary && btnPrimary.classList) {
+        isPlayingNow = btnPrimary.classList.contains('is-playing');
+      } else if (typeof root.sampleVisualizerBeatSource === 'function') {
+        var beatSnap = root.sampleVisualizerBeatSource();
+        isPlayingNow = !!(beatSnap && beatSnap.playing);
+      }
     }
+    // Battery saver intentionally keeps a calm slow drift alive instead of freezing the background.
+    // When music is paused, halve the effective drift rate for a serene resting atmosphere.
+    var shouldAnimate = isDynMode && !amoledBlocked && !outOfScope && !docHidden && !inPip && !reducedMotion;
+    var beatActive = isDynBgBeatEligible();
+    var baseSpeed = batterySaver ? Math.min(speed, 0.75) : speed;
+    var effectiveSpeed = isPlayingNow ? baseSpeed : (baseSpeed * 0.5);
+
+    if (body) {
+      if (body.classList.contains('dyn-bg-paused') !== !shouldAnimate) {
+        body.classList.toggle('dyn-bg-paused', !shouldAnimate);
+      }
+      if (body.classList.contains('dyn-bg-beat-active') !== beatActive) {
+        body.classList.toggle('dyn-bg-beat-active', beatActive);
+      }
+    }
+    if (!beatActive) {
+      resetDynBgBeatVars();
+    }
+    syncDynBgLyricsBeatLoop();
     if (!stage || typeof stage.querySelectorAll !== 'function') return;
-    var orbs = stage.querySelectorAll('.dyn-orb');
-    for (var i = 0; i < orbs.length; i++) {
-      var orb = orbs[i];
+    var meshes = stage.querySelectorAll('.dyn-mesh');
+    for (var i = 0; i < meshes.length; i++) {
+      var orb = meshes[i];
       if (typeof orb.getAnimations === 'function') {
         var anims = orb.getAnimations();
         for (var j = 0; j < anims.length; j++) {
           var anim = anims[j];
-          if (Math.abs((anim.playbackRate || 1) - speed) > 0.01) {
-            try { anim.playbackRate = speed; } catch (e) {}
+          if (Math.abs((anim.playbackRate || 1) - effectiveSpeed) > 0.01) {
+            try { anim.playbackRate = effectiveSpeed; } catch (e) {}
           }
           if (shouldAnimate && anim.playState === 'paused') {
             try { anim.play(); } catch (e) {}
@@ -885,7 +1040,7 @@
       var dynVisRatio = dynVis / 100;
       var dynStageOpacity = bgInt <= 0
         ? '0'
-        : Math.min(0.88, (0.16 + dynVisRatio * 0.56) * (0.42 + intRatio * 0.58)).toFixed(3);
+        : Math.min(0.92, (0.26 + dynVisRatio * 0.62) * (0.48 + intRatio * 0.52)).toFixed(3);
       setRootCssVarIfChanged(docRoot, '--bg-intensity-ratio', intRatio.toFixed(3));
       setRootCssVarIfChanged(docRoot, '--bg-img-opacity', imgOpacity);
       setRootCssVarIfChanged(docRoot, '--bg-img-brightness', imgBrightness);
@@ -1019,6 +1174,21 @@
     if (speedBadge && speedBadge.innerText !== speedLabel) speedBadge.innerText = speedLabel;
     root.setSegmentedActive('seg-dyn-bg-speed', dynSpeed === 1 ? '1' : (dynSpeed === 2 ? '2' : String(dynSpeed)));
 
+    var beatToggle = document.getElementById('toggle-dyn-bg-beat-sync');
+    if (beatToggle && beatToggle.checked !== !!root.dynBgBeatSync) {
+      beatToggle.checked = !!root.dynBgBeatSync;
+    }
+    var beatSub = document.getElementById('dyn-bg-beat-sync-sub');
+    if (beatSub) {
+      var perfProfUi = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
+      var isHighReady = perfProfUi ? (perfProfUi.tier === 'high' && !perfProfUi.batterySaver && !perfProfUi.reducedMotion) : true;
+      var subKey = (root.dynBgBeatSync && !isHighReady) ? 'dyn_bg_beat_sync_sub_auto_low' : 'dyn_bg_beat_sync_sub';
+      var uiDict = (i18nDict && i18nDict[lang]) ? i18nDict[lang] : null;
+      if (uiDict && uiDict[subKey] && beatSub.innerText !== uiDict[subKey]) {
+        beatSub.innerText = uiDict[subKey];
+      }
+    }
+
     var visSlider = document.getElementById('dyn-bg-vis-slider');
     var visBadge = document.getElementById('dyn-bg-vis-val-badge');
     if (visSlider && parseInt(visSlider.value, 10) !== dynVis) visSlider.value = dynVis;
@@ -1121,6 +1291,7 @@
     var bgModeRow = document.getElementById('set-row-bg-mode');
     var dynVisRow = document.getElementById('set-row-dyn-bg-visibility');
     var dynSpeedRow = document.getElementById('set-row-dyn-bg-speed');
+    var dynBeatRow = document.getElementById('set-row-dyn-bg-beat-sync');
     var bgGradRow = document.getElementById('set-row-bg-gradient');
     var bgGradColorRow = document.getElementById('set-row-bg-grad-color');
     var blurRow = document.getElementById('set-row-blur');
@@ -1135,6 +1306,7 @@
     setBgRowHidden(bgModeRow, !effectsActive);
     setBgRowHidden(dynVisRow, !effectsActive || !isDynMode);
     setBgRowHidden(dynSpeedRow, !effectsActive || !isDynMode);
+    setBgRowHidden(dynBeatRow, !effectsActive || !isDynMode);
     setBgRowHidden(bgGradRow, !effectsActive || !isGradMode);
     setBgRowHidden(bgGradColorRow, !effectsActive || !isGradMode);
     setBgRowHidden(blurRow, !effectsActive || isAmoled);
@@ -1194,6 +1366,13 @@
     root.dynBgSpeed = clamped;
     if (!skipPersist) safeSetStorage('yms_dyn_bg_speed', String(clamped));
     root.applyBackgroundSettingsToDOM();
+  };
+
+  root.setDynBgBeatSync = function (enabled, skipPersist) {
+    root.dynBgBeatSync = !!enabled;
+    if (!skipPersist) safeSetStorage('yms_dyn_bg_beat_sync', root.dynBgBeatSync ? 'true' : 'false');
+    root.applyBackgroundSettingsToDOM();
+    if (!skipPersist) vibrate();
   };
 
   root.setDynBgVisibility = function (val, skipPersist) {
@@ -1283,6 +1462,7 @@
     root.bgMode = BG_SETTINGS_DEFAULTS.bgMode;
     root.lastNonDynBgMode = 'gradient';
     root.dynBgSpeed = BG_SETTINGS_DEFAULTS.dynBgSpeed;
+    root.dynBgBeatSync = BG_SETTINGS_DEFAULTS.dynBgBeatSync;
     root.dynBgVisibility = BG_SETTINGS_DEFAULTS.dynBgVisibility;
     root.bgGradIntensity = BG_SETTINGS_DEFAULTS.bgGradIntensity;
     root.bgGradColorMode = BG_SETTINGS_DEFAULTS.bgGradColorMode;
@@ -1296,6 +1476,7 @@
     safeSetStorage('yms_bg_mode', BG_SETTINGS_DEFAULTS.bgMode);
     safeSetStorage('yms_bg_non_dyn_mode', 'gradient');
     safeSetStorage('yms_dyn_bg_speed', String(BG_SETTINGS_DEFAULTS.dynBgSpeed));
+    safeSetStorage('yms_dyn_bg_beat_sync', BG_SETTINGS_DEFAULTS.dynBgBeatSync ? 'true' : 'false');
     safeSetStorage('yms_dyn_bg_visibility', String(BG_SETTINGS_DEFAULTS.dynBgVisibility));
     safeSetStorage('yms_bg_grad_intensity', String(BG_SETTINGS_DEFAULTS.bgGradIntensity));
     safeSetStorage('yms_bg_grad_color_mode', BG_SETTINGS_DEFAULTS.bgGradColorMode);
