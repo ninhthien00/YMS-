@@ -559,7 +559,7 @@
     var safe = isFinite(n) ? n : 0;
     return Math.max(-12, Math.min(12, Math.round(safe * 2) / 2));
   });
-  root.eqEnabled = safeGetStorage('yms_eq_enabled', 'true') !== 'false';
+  root.eqEnabled = safeGetStorage('yms_eq_enabled', 'false') === 'true';
   root.savedEqPreset = safeGetStorage('yms_eq_preset', '');
 
   root.abortInFlightLyricsRequests = function () {
@@ -795,16 +795,12 @@
       root._lastEffectiveBlurPx = effectiveBlur;
       lastAppliedBlurKey = blurKey;
       var scale = (1 + (effectiveBlur / 90) * 0.34).toFixed(3);
-      var isWebView = typeof document !== 'undefined' && document.body && document.body.classList.contains('is-android-webview');
-      var glowBlur = (!isWebView && !batterySaver && tierName === 'high') ? Math.min(12, Math.round(effectiveBlur * 0.25)) : 0;
-      var powerampGlowBlur = (!isWebView && !batterySaver && tierName === 'high')
-        ? (effectiveBlur === 0 ? 0 : Math.max(26, Math.min(46, Math.round(22 + effectiveBlur * 0.42))))
-        : 0;
+      var glowBlur = effectiveBlur === 0 ? 0 : Math.min(12, Math.max(4, Math.round(effectiveBlur * 0.25)));
+      var powerampGlowBlur = effectiveBlur === 0 ? 0 : Math.max(24, Math.min(46, Math.round(20 + effectiveBlur * 0.42)));
       var uiGlassBlur = uiBlurDisabled ? 0 : 16;
-      // Feathered multi-stop radial orbs don't need an expensive fullscreen Gaussian pass on mid/low Android GPUs
-      var dynOrbBlur = (effectiveBlur === 0 || batterySaver || isWebView || tierName !== 'high')
+      var dynOrbBlur = effectiveBlur === 0
         ? 0
-        : Math.max(10, Math.min(36, Math.round(effectiveBlur * 0.56)));
+        : Math.max(10, Math.min(36, Math.round(effectiveBlur * (tierName === 'low' ? 0.36 : 0.56))));
 
       var docRoot = document.documentElement;
       setRootCssVarIfChanged(docRoot, '--backdrop-blur', effectiveBlur + 'px');

@@ -26,9 +26,9 @@ import java.security.MessageDigest
  */
 object YmsArtworkExtractor {
 
-    private const val MAX_TAG_INSPECT_BYTES = 16 * 1024 * 1024 // 16 MB
-    private const val MAX_EXTERNAL_IMAGE_BYTES = 12 * 1024 * 1024 // 12 MB
-    private const val MAX_FLAC_PICTURE_BYTES = 16 * 1024 * 1024 // 16 MB
+    private const val MAX_TAG_INSPECT_BYTES = 6 * 1024 * 1024 // 6 MB cap to prevent GC/OOM spikes
+    private const val MAX_EXTERNAL_IMAGE_BYTES = 6 * 1024 * 1024 // 6 MB
+    private const val MAX_FLAC_PICTURE_BYTES = 6 * 1024 * 1024 // 6 MB
 
     private val FOLDER_COVER_REGEX = Regex(
         "^(cover|folder|album|front|artwork)\\.(jpg|jpeg|png|webp)$",
@@ -723,9 +723,19 @@ object YmsArtworkExtractor {
             }
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                // Use RGB_565 (half memory vs ARGB_8888) for JPEG/opaque artwork output.
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
-            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            try {
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            } catch (_: OutOfMemoryError) {
+                decodeOpts.inSampleSize = (sampleSize * 2).coerceAtLeast(2)
+                try {
+                    BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+            }
         } catch (_: Throwable) {
             null
         }

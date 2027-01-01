@@ -1957,6 +1957,7 @@
       let pipProgAnchorTrackKey = '';
       let pipProgWasPlaying = false;
       let pipProgLastDrawnRatio = -1;
+      let pipProgLastTickMs = 0;
 
       function getPipNowMs() {
         return (typeof performance !== 'undefined' && typeof performance.now === 'function')
@@ -1987,6 +1988,7 @@
           pipProgLastDrawnRatio = -1;
           pipProgAnchorTrackKey = '';
           pipProgWasPlaying = false;
+          pipProgLastTickMs = 0;
         }
       }
 
@@ -2004,10 +2006,14 @@
         if (!playingNow || !pipProgWasPlaying) {
           return;
         }
-        if (pipProgAnchorDur > 0 && isFinite(pipProgAnchorDur)) {
-          const elapsedSec = Math.max(0, (getPipNowMs() - pipProgAnchorPerfMs) / 1000);
-          const interpolatedPos = Math.min(pipProgAnchorDur, Math.max(0, pipProgAnchorPos + elapsedSec));
-          writePipProgressRatio(interpolatedPos / pipProgAnchorDur, false);
+        const nowMs = getPipNowMs();
+        if (!pipProgLastTickMs || (nowMs - pipProgLastTickMs) >= 32) {
+          pipProgLastTickMs = nowMs;
+          if (pipProgAnchorDur > 0 && isFinite(pipProgAnchorDur)) {
+            const elapsedSec = Math.max(0, (nowMs - pipProgAnchorPerfMs) / 1000);
+            const interpolatedPos = Math.min(pipProgAnchorDur, Math.max(0, pipProgAnchorPos + elapsedSec));
+            writePipProgressRatio(interpolatedPos / pipProgAnchorDur, false);
+          }
         }
         if (typeof requestAnimationFrame === 'function') {
           pipProgressRafId = requestAnimationFrame(tickPipProgressRaf);

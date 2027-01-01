@@ -1498,6 +1498,9 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       qDesc.currentIndex >= 0 &&
       !qDesc.hasHybridYouTube;
 
+    const eqGainsList = Array.isArray(window.savedEqGains) ? [...window.savedEqGains] : new Array(10).fill(0);
+    const hasActiveNonZeroEq = !!window.eqEnabled && eqGainsList.some(g => Math.abs(Number(g) || 0) > 0.05);
+
     const nativePromise = sameQueue
       ? window.YMSNativeBridge.nativePlayIndex({
           index: qDesc.currentIndex,
@@ -1514,8 +1517,8 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
           queueSignature: qDesc.queueSignature,
           playlistId: qDesc.playlistId || '',
           queueTitle: qDesc.queueTitle || '',
-          eqEnabled: !!window.eqEnabled,
-          eqGains: Array.isArray(window.savedEqGains) ? [...window.savedEqGains] : new Array(10).fill(0),
+          eqEnabled: hasActiveNonZeroEq,
+          eqGains: eqGainsList,
           sleepTimerMode: String(window.sleepTimerType || 'off')
         });
 

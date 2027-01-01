@@ -41,11 +41,11 @@
       visualizerLiquidSegments: 32,
       visualizerBarCount: 36,
       visualizerWavePoints: 44,
-      backdropBlurCapPx: 8,
-      uiBackdropFilter: 'none',
-      lyricsBlurEnabled: false,
-      lyricsBlurWindow: 0,
-      lyricsBlurScale: 0,
+      backdropBlurCapPx: 32,
+      uiBackdropFilter: 'full',
+      lyricsBlurEnabled: true,
+      lyricsBlurWindow: 3,
+      lyricsBlurScale: 0.78,
       lyricsSyncFps: 45,
       lyricsDomWindowRadius: 14,
       waveformTargetFps: 18,
@@ -66,11 +66,11 @@
       visualizerLiquidSegments: 36,
       visualizerBarCount: 42,
       visualizerWavePoints: 52,
-      backdropBlurCapPx: 14,
-      uiBackdropFilter: 'none',
+      backdropBlurCapPx: 56,
+      uiBackdropFilter: 'full',
       lyricsBlurEnabled: true,
-      lyricsBlurWindow: 2,
-      lyricsBlurScale: 0.72,
+      lyricsBlurWindow: 5,
+      lyricsBlurScale: 1.0,
       lyricsSyncFps: 50,
       lyricsDomWindowRadius: 16,
       waveformTargetFps: 26,
@@ -360,26 +360,21 @@
       reducedMotion: reducedMotion
     });
     if (isWv) {
-      prof.backdropBlurCapPx = Math.min(prof.backdropBlurCapPx, 14);
       prof.lyricsDomWindowRadius = Math.min(prof.lyricsDomWindowRadius, 18);
     }
     if (batterySaver) {
       prof.visualizerFps = Math.min(prof.visualizerFps, 30);
       prof.visualizerDprCap = Math.min(prof.visualizerDprCap, 1.5);
-      prof.lyricsBlurEnabled = false;
-      prof.lyricsBlurWindow = 0;
-      prof.lyricsBlurScale = 0;
+      prof.lyricsBlurEnabled = true;
+      prof.lyricsBlurWindow = Math.min(prof.lyricsBlurWindow, 3);
+      prof.lyricsBlurScale = Math.min(prof.lyricsBlurScale, 0.7);
       prof.lyricsSyncFps = Math.min(prof.lyricsSyncFps, 36);
       prof.waveformTargetFps = Math.min(prof.waveformTargetFps, 16);
-      prof.backdropBlurCapPx = Math.min(prof.backdropBlurCapPx, 8);
+      prof.backdropBlurCapPx = Math.min(prof.backdropBlurCapPx, 24);
       prof.hqCoverMaxDim = Math.min(prof.hqCoverMaxDim, 512);
-      prof.uiBackdropFilter = 'none';
     }
     if (reducedMotion) {
       prof.visualizerIdleEnabled = false;
-      prof.lyricsBlurEnabled = false;
-      prof.lyricsBlurWindow = 0;
-      prof.lyricsBlurScale = 0;
     }
     return prof;
   }
@@ -568,9 +563,55 @@
   var rtSmoothMs = 0;
   var rtLastSwitchCooldownUntil = 0;
 
-  function reportRuntimeFrame() {
-    // Hardware-tier classification is applied deterministically at init/mode change
-    // to prevent mid-session visual tier oscillation (blur/shadow flashes on WebView).
+  function reportRuntimeFrame(deltaMs) {
+    if (currentMode !== 'auto') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    var dt = Number(deltaMs);
+    if (!isFinite(dt) || dt <= 0 || dt > 250) return;
+
+    var now = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+      ? performance.now()
+      : Date.now();
+    if (now < rtLastSwitchCooldownUntil) return;
+
+    rtWindowSumMs += dt;
+    rtWindowCount++;
+    if (rtWindowCount < 24) return;
+
+    var avgMs = rtWindowSumMs / rtWindowCount;
+    var windowTotalMs = rtWindowSumMs;
+    rtWindowSumMs = 0;
+    rtWindowCount = 0;
+
+    var active = getActiveTier();
+    if (avgMs >= 36.0) {
+      rtSlowWindows++;
+      rtSmoothWindows = 0;
+      rtSmoothMs = 0;
+      if (rtSlowWindows >= 2) {
+        rtSlowWindows = 0;
+        var downTarget = active === 'high' ? 'medium' : 'low';
+        if (applyAutoDowngrade(downTarget)) {
+          rtLastSwitchCooldownUntil = now + 10000;
+        }
+      }
+    } else if (avgMs <= 19.5) {
+      rtSlowWindows = 0;
+      rtSmoothWindows++;
+      rtSmoothMs += windowTotalMs;
+      if (rtSmoothWindows >= 8 && rtSmoothMs >= 4500 && active !== detectedTier) {
+        rtSmoothWindows = 0;
+        rtSmoothMs = 0;
+        var upTarget = active === 'low' ? 'medium' : 'high';
+        if (applyAutoUpgrade(upTarget)) {
+          rtLastSwitchCooldownUntil = now + 12000;
+        }
+      }
+    } else {
+      rtSlowWindows = Math.max(0, rtSlowWindows - 1);
+      rtSmoothWindows = 0;
+      rtSmoothMs = 0;
+    }
   }
 
   var watchdogSampled = false;
@@ -587,8 +628,34 @@
     }
   }
   function runLightweightFrameWatchdog() {
+    if (watchdogSampled) return;
     watchdogSampled = true;
     cancelWatchdog();
+    if (currentMode !== 'auto') return;
+    if (typeof requestAnimationFrame !== 'function') return;
+
+    // Wait briefly for initial paint, then sample ~2.4s of frames to catch sustained cold-start jank.
+    watchdogTimerId = setTimeout(function () {
+      watchdogTimerId = null;
+      if (currentMode !== 'auto' || (typeof document !== 'undefined' && document.hidden)) return;
+      var lastTs = 0;
+      var collected = 0;
+      var MAX_SAMPLES = 72;
+      var tick = function (ts) {
+        watchdogRafId = null;
+        if (currentMode !== 'auto' || (typeof document !== 'undefined' && document.hidden)) return;
+        if (lastTs > 0) {
+          var delta = ts - lastTs;
+          reportRuntimeFrame(delta);
+          collected++;
+        }
+        lastTs = ts;
+        if (collected < MAX_SAMPLES) {
+          watchdogRafId = requestAnimationFrame(tick);
+        }
+      };
+      watchdogRafId = requestAnimationFrame(tick);
+    }, 900);
   }
 
   function init() {

@@ -239,7 +239,7 @@ class YMSNativePlugin : Plugin() {
         Thread(runnable, "YmsNativeScanWorker").apply { isDaemon = true }
     }
 
-    private val coverExecutor: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+    private val coverExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "YmsNativeCoverWorker").apply { isDaemon = true }
     }
 

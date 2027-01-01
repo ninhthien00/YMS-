@@ -198,7 +198,7 @@ function initMiniPlayerSwipe() {
   miniEl.addEventListener('touchcancel', endMiniSwipe, { passive: true });
 }
 
-const NO_TAB_SWIPE_SELECTOR = '#mini-player, #art-touch-zone, #wave-seek-wrapper, #player-more-popover, #lyrics-quick-popover, .btn-player-more, .eq-fader-zone, .eq-band-col, .ytm-hscroll, .ytm-home-card, .ytm-artist-card, .ytm-lib-segment, .yt-chips-row, .lrc-tools-group, .alphabet-index, .lib-nav-pills, .pa-cover-strip, .pa-lib-toolbar, .pa-pl-toolbar, .pa-pl-actions-grid, .pa-pl-actions-bar, .pa-pl-hub-actions, .pa-pl-back-bar, .pa-drag-handle, .blur-slider-row, .segmented-group, [role="slider"], [data-no-tab-swipe="1"], input, textarea, select';
+const NO_TAB_SWIPE_SELECTOR = '.bottom-nav, #mini-player, #art-touch-zone, #wave-seek-wrapper, #player-more-popover, #lyrics-quick-popover, .btn-player-more, .eq-fader-zone, .eq-band-col, .ytm-hscroll, .ytm-home-card, .ytm-artist-card, .ytm-lib-segment, .yt-chips-row, .lrc-tools-group, .alphabet-index, .lib-nav-pills, .pa-cover-strip, .pa-lib-toolbar, .pa-pl-toolbar, .pa-pl-actions-grid, .pa-pl-actions-bar, .pa-pl-hub-actions, .pa-pl-back-bar, .pa-drag-handle, .blur-slider-row, .segmented-group, [role="slider"], [data-no-tab-swipe="1"], input, textarea, select';
 
 function lockHorizontalScrollElement(el) {
   if (!el || el.nodeType !== 1) return;
@@ -266,7 +266,190 @@ function didAncestorScrollX(snaps) {
   return false;
 }
 
+function initBottomNavScrub() {
+  const navEl = document.querySelector('.bottom-nav');
+  if (!navEl || (navEl.dataset && navEl.dataset.navScrubInit === '1')) return;
+  if (navEl.dataset) navEl.dataset.navScrubInit = '1';
+
+  const getIndicator = () => document.getElementById('nav-active-indicator');
+
+  let pointerId = null;
+  let tracking = false;
+  let isDragging = false;
+  let suppressClickUntil = 0;
+  let startX = 0;
+  let startY = 0;
+  let navLeft = 0;
+  let padLeft = 5;
+  let slotWidth = 0;
+  let itemCount = 5;
+  let curActiveIdx = 0;
+  let startSlotIdx = 0;
+  let items = [];
+  let indicatorEl = null;
+
+  const getCurrentActiveIdx = () => {
+    const idx = items.findIndex((btn) => btn.classList.contains('active'));
+    if (idx !== -1) return idx;
+    const raw = parseInt(navEl.style.getPropertyValue('--nav-active-idx') || '0', 10);
+    return Number.isFinite(raw) ? Math.max(0, Math.min(items.length - 1, raw)) : 0;
+  };
+
+  const releaseCapture = (id) => {
+    if (id == null || typeof navEl.releasePointerCapture !== 'function') return;
+    try {
+      if (typeof navEl.hasPointerCapture !== 'function' || navEl.hasPointerCapture(id)) {
+        navEl.releasePointerCapture(id);
+      }
+    } catch (e) {}
+  };
+
+  const computePct = (clientX) => {
+    const maxOffset = Math.max(0, slotWidth * (itemCount - 1));
+    const dx = clientX - startX;
+    const rawX = (startSlotIdx === curActiveIdx)
+      ? (curActiveIdx * slotWidth + dx)
+      : (clientX - navLeft - padLeft - slotWidth * 0.5);
+    const clampedX = Math.max(0, Math.min(maxOffset, rawX));
+    return (clampedX / slotWidth) * 100;
+  };
+
+  const finishTracking = (shouldCommit, clientX) => {
+    const pid = pointerId;
+    const wasDragging = isDragging;
+    const originIdx = curActiveIdx;
+    const ind = indicatorEl || getIndicator();
+    let targetIdx = originIdx;
+
+    if (wasDragging && shouldCommit && slotWidth > 0) {
+      const pct = computePct(clientX);
+      targetIdx = Math.max(0, Math.min(itemCount - 1, Math.round(pct / 100)));
+    }
+
+    tracking = false;
+    isDragging = false;
+    pointerId = null;
+    indicatorEl = null;
+    releaseCapture(pid);
+
+    if (wasDragging) {
+      suppressClickUntil = Date.now() + 260;
+      const finalIdx = shouldCommit ? targetIdx : originIdx;
+      const reducedMotion = document.body && document.body.classList.contains('yms-reduced-motion');
+
+      if (ind && ind.style) {
+        if (reducedMotion) {
+          ind.style.transition = '';
+          navEl.style.setProperty('--nav-active-idx', String(finalIdx));
+          ind.style.transform = '';
+        } else {
+          // Pure % -> % transition on the isolated GPU layer (zero px/% unit glitch, zero class toggle on .bottom-nav)
+          navEl.style.setProperty('--nav-active-idx', String(finalIdx));
+          ind.style.transition = 'transform var(--motion-std) var(--ease-premium)';
+          ind.style.transform = `translate3d(${finalIdx * 100}%, 0, 0)`;
+        }
+      } else {
+        navEl.style.setProperty('--nav-active-idx', String(finalIdx));
+      }
+
+      if (shouldCommit && targetIdx !== originIdx) {
+        const targetEl = items[targetIdx];
+        const targetTab = targetEl && targetEl.dataset ? targetEl.dataset.tab : null;
+        if (targetTab && typeof setTab === 'function') {
+          setTab(targetTab, targetEl, { keepIndicatorTransition: true });
+        }
+      }
+    }
+  };
+
+  const initInd = getIndicator();
+  if (initInd && !initInd.dataset.ymsTransEndBound) {
+    initInd.dataset.ymsTransEndBound = '1';
+    initInd.addEventListener('transitionend', (e) => {
+      if (e.propertyName === 'transform' && !isDragging) {
+        initInd.style.transition = '';
+        initInd.style.transform = '';
+      }
+    });
+  }
+
+  const onDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (tracking) return;
+    items = Array.from(navEl.querySelectorAll('.nav-item'));
+    itemCount = items.length;
+    if (itemCount < 2) return;
+
+    const rect = navEl.getBoundingClientRect();
+    const cs = window.getComputedStyle(navEl);
+    padLeft = parseFloat(cs.paddingLeft) || 0;
+    const padRight = parseFloat(cs.paddingRight) || padLeft;
+    const innerWidth = rect.width - padLeft - padRight;
+    if (innerWidth <= 0) return;
+
+    pointerId = e.pointerId;
+    tracking = true;
+    isDragging = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    navLeft = rect.left;
+    slotWidth = innerWidth / itemCount;
+    curActiveIdx = getCurrentActiveIdx();
+    startSlotIdx = Math.max(0, Math.min(itemCount - 1, Math.floor((e.clientX - navLeft - padLeft) / slotWidth)));
+    indicatorEl = getIndicator();
+  };
+
+  const onMove = (e) => {
+    if (!tracking || e.pointerId !== pointerId || slotWidth <= 0) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    if (!isDragging) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.6 && Math.abs(dy) > 12) {
+        finishTracking(false, e.clientX);
+        return;
+      }
+      isDragging = true;
+      if (indicatorEl && indicatorEl.style) {
+        indicatorEl.style.transition = 'none';
+      }
+      if (typeof navEl.setPointerCapture === 'function') {
+        try { navEl.setPointerCapture(pointerId); } catch (err) {}
+      }
+    }
+
+    if (indicatorEl && indicatorEl.style) {
+      const pct = computePct(e.clientX);
+      indicatorEl.style.transform = `translate3d(${pct.toFixed(3)}%, 0, 0)`;
+    }
+  };
+
+  const onUp = (e) => {
+    if (!tracking || e.pointerId !== pointerId) return;
+    finishTracking(true, e.clientX);
+  };
+
+  const onCancel = (e) => {
+    if (!tracking || e.pointerId !== pointerId) return;
+    finishTracking(false, e.clientX);
+  };
+
+  navEl.addEventListener('pointerdown', onDown, { passive: true });
+  navEl.addEventListener('pointermove', onMove, { passive: true });
+  navEl.addEventListener('pointerup', onUp, { passive: true });
+  navEl.addEventListener('pointercancel', onCancel, { passive: true });
+
+  navEl.addEventListener('click', (e) => {
+    if (Date.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+}
+
 function initMainTabSwipeNavigation() {
+  initBottomNavScrub();
   const container = document.getElementById('app-container');
   if (!container) return;
   lockHorizontalScrollContainers(document);
@@ -1009,6 +1192,13 @@ function setTab(name, el, opts = {}) {
   if (el) el.classList.add('active');
   if (nextIdx !== -1) {
     const bottomNavEl = document.querySelector('.bottom-nav');
+    if (!opts.keepIndicatorTransition) {
+      const indEl = document.getElementById('nav-active-indicator');
+      if (indEl && indEl.style && (indEl.style.transform || indEl.style.transition)) {
+        indEl.style.transition = '';
+        indEl.style.transform = '';
+      }
+    }
     if (bottomNavEl && bottomNavEl.style) {
       bottomNavEl.style.setProperty('--nav-active-idx', String(nextIdx));
     }
@@ -2947,6 +3137,10 @@ const YMS_DELEGATED_ACTIONS = {
     const cur = (typeof isLyricAnimEnabled !== 'undefined') ? !!isLyricAnimEnabled : false;
     if (typeof toggleLyricAnim === 'function') toggleLyricAnim(!cur);
   },
+  toggleWordSyncButton: () => {
+    const cur = (typeof window.isWordSyncEnabled === 'boolean') ? window.isWordSyncEnabled : true;
+    if (typeof toggleWordByWordSync === 'function') toggleWordByWordSync(!cur);
+  },
   adjustOffset: (_el, param) => { if (typeof adjustOffset === 'function') adjustOffset(parseFloat(param)); },
   resetOffset: () => { if (typeof resetOffset === 'function') resetOffset(); },
   toggleTranslation: () => { if (typeof toggleTranslation === 'function') toggleTranslation(); },
@@ -3398,6 +3592,7 @@ window.initDelegatedEventHandlers = initDelegatedEventHandlers;
 window.initGestures = initGestures;
 window.initBottomSheetSwipe = initBottomSheetSwipe;
 window.initMainTabSwipeNavigation = initMainTabSwipeNavigation;
+window.initBottomNavScrub = initBottomNavScrub;
 window.initVisualViewportKeyboardListener = initVisualViewportKeyboardListener;
 window.pushOverlayState = pushOverlayState;
 window.checkTitleMarquee = checkTitleMarquee;

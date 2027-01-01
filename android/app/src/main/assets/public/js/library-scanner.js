@@ -1005,9 +1005,13 @@ async function scheduleNativeMetadataBatchHydration() {
   );
   if (!targets.length) return;
 
-  const BATCH_SIZE = 15;
+  const BATCH_SIZE = 10;
   let dirtySinceRender = false;
   let batchesDone = 0;
+
+  // Brief cold-start yield so initial UI render and permission dialogs stay unobstructed.
+  await new Promise(r => setTimeout(r, 900));
+  if (myToken !== _nativeBatchHydrationToken || isImporting) return;
 
   for (let start = 0; start < targets.length; start += BATCH_SIZE) {
     if (myToken !== _nativeBatchHydrationToken || isImporting) return;
@@ -1098,7 +1102,7 @@ async function scheduleNativeMetadataBatchHydration() {
       }
     }
 
-    await new Promise(r => setTimeout(r, 35));
+    await new Promise(r => setTimeout(r, 120));
   }
 
   if (myToken === _nativeBatchHydrationToken) {

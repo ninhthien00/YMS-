@@ -136,7 +136,9 @@
             if (!hasPerm && root.allSongs.some(function (s) { return s && s.uri; })) {
               if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
             } else if (hasPerm && typeof root.syncNativeLibrary === 'function') {
-              root.syncNativeLibrary(true);
+              setTimeout(function () {
+                if (typeof root.syncNativeLibrary === 'function') root.syncNativeLibrary(true);
+              }, 1200);
             }
           } catch (err) {}
         } else if (typeof root.hasNativeMusicBridge === 'function' && root.hasNativeMusicBridge()) {
@@ -148,7 +150,9 @@
           if (!legacyPerm && root.allSongs.length > 0) {
             if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(true);
           } else if (typeof root.syncNativeLibrary === 'function') {
-            root.syncNativeLibrary(true);
+            setTimeout(function () {
+              if (typeof root.syncNativeLibrary === 'function') root.syncNativeLibrary(true);
+            }, 1200);
           }
         }
         resolve(root.idb);
@@ -333,7 +337,11 @@
             root.reconcileAndRepairLegacyLibraryMetadata();
           }
           if (typeof root.scheduleNativeMetadataBatchHydration === 'function') {
-            root.scheduleNativeMetadataBatchHydration();
+            setTimeout(function () {
+              if (!root.isImporting && typeof root.scheduleNativeMetadataBatchHydration === 'function') {
+                root.scheduleNativeMetadataBatchHydration();
+              }
+            }, 1800);
           }
         } else {
           root.allSongs = [];

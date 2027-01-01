@@ -32,7 +32,7 @@ class MainActivity : BridgeActivity() {
     companion object {
         private const val TAG = "YMSMainActivity"
         private const val RENDER_RECOVERY_COOLDOWN_MS = 30_000L
-        private const val BACKGROUND_SUSPEND_DELAY_MS = 350L
+        private const val BACKGROUND_SUSPEND_DELAY_MS = 4_500L
         private const val DARK_BASE_COLOR_HEX = "#0B0A10"
 
         @Volatile
@@ -180,13 +180,21 @@ class MainActivity : BridgeActivity() {
         val bridgeRef = this.bridge ?: return
         val webView = bridgeRef.webView ?: return
         val settings = webView.settings
-        settings.databaseEnabled = true
-        settings.allowContentAccess = true
-        settings.mediaPlaybackRequiresUserGesture = false
-        webView.isVerticalScrollBarEnabled = false
-        webView.isHorizontalScrollBarEnabled = false
-        webView.setBackgroundColor(Color.parseColor(DARK_BASE_COLOR_HEX))
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        try {
+            settings.databaseEnabled = true
+            settings.allowContentAccess = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            webView.isVerticalScrollBarEnabled = false
+            webView.isHorizontalScrollBarEnabled = false
+            webView.setBackgroundColor(Color.parseColor(DARK_BASE_COLOR_HEX))
+        } catch (t: Throwable) {
+            Logger.warn(TAG, "WebView settings init warning: ${t.message}")
+        }
+        try {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        } catch (t: Throwable) {
+            Logger.warn(TAG, "CookieManager third-party cookie warning: ${t.message}")
+        }
 
         if (!webViewListenerAttached) {
             webViewListenerAttached = true

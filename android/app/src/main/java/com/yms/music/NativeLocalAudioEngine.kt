@@ -256,6 +256,8 @@ object NativeLocalAudioEngine {
 
     private var sleepTimerRunnable: Runnable? = null
     private var pendingPositionSyncRunnable: Runnable? = null
+    private var volumeFadeRunnable: Runnable? = null
+    private var lastLoadElapsedMs: Long = 0L
     private var lastEmittedMetaSig: String = ""
     private var lastEmittedPosMs: Long = -1L
     private var lastEmittedElapsedMs: Long = 0L
@@ -263,7 +265,11 @@ object NativeLocalAudioEngine {
     private val playerListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
-                rebindEqualizer(audioSessionId)
+                if (hasActiveNonZeroEq()) {
+                    rebindEqualizer(audioSessionId)
+                } else {
+                    releaseEqualizer()
+                }
             }
         }
 
@@ -476,8 +482,12 @@ object NativeLocalAudioEngine {
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         val safeRepeat = repeatMode.coerceIn(0, 2)
+        // Build MediaItem list on the calling background thread so large queues never stall the UI thread.
+        val preparedItems = items.toList()
+        val mediaItems = preparedItems.map { it.toMediaItem() }
 
         return runOnMainBlocking {
+            val wasIdle = exoPlayer == null || exoPlayer?.playbackState == Player.STATE_IDLE || exoPlayer?.playbackState == Player.STATE_ENDED
             val player = getOrCreatePlayerLocked(appCtx)
             if (eqEnabled != null) this.eqEnabled = eqEnabled
             if (eqGainsDb != null && eqGainsDb.size == 10) {
@@ -485,7 +495,7 @@ object NativeLocalAudioEngine {
             }
 
             synchronized(stateLock) {
-                queueItems = items.toList()
+                queueItems = preparedItems
                 queueSignature = signature
                 this.playlistId = playlistId
                 this.queueTitle = queueTitle
@@ -496,20 +506,27 @@ object NativeLocalAudioEngine {
                 consecutiveErrors = 0
                 lastErrorMessage = ""
                 lastPositionMs = safeStartMs
-                lastDurationMs = items[safeIdx].durationMs.coerceAtLeast(0L)
+                lastDurationMs = preparedItems[safeIdx].durationMs.coerceAtLeast(0L)
                 lastPlaybackState = "loading"
                 lastAction = if (playWhenReady) "native_load_play" else "native_load_paused"
             }
 
-            val mediaItems = items.map { it.toMediaItem() }
+            // Configure or bypass Equalizer strictly BEFORE prepare()/playWhenReady to prevent OEM DSP gain transients.
+            applyEqualizerSettings()
+            lastLoadElapsedMs = SystemClock.elapsedRealtime()
+            if (playWhenReady && wasIdle) {
+                startColdStartVolumeFade(player, 150L)
+            } else {
+                cancelVolumeFadeAndRestoreFull(player)
+            }
+
             player.setMediaItems(mediaItems, safeIdx, safeStartMs)
             player.shuffleModeEnabled = shuffle
             player.repeatMode = toExoRepeatMode(safeRepeat)
             player.prepare()
             player.playWhenReady = playWhenReady
-            applyEqualizerSettings()
 
-            val currentItem = items[safeIdx]
+            val currentItem = preparedItems[safeIdx]
             maybeLoadTrackArtworkAsync(appCtx, currentItem)
             pushStateToStoreAndListeners(appCtx, lastAction, forceEmit = true)
             MediaSessionManager.syncPlayerForSource(appCtx, "local")
@@ -668,6 +685,7 @@ object NativeLocalAudioEngine {
         runOnMain {
             val player = exoPlayer
             if (player != null) {
+                cancelVolumeFadeAndRestoreFull(player)
                 try {
                     if (player.isPlaying || player.playWhenReady) {
                         player.playWhenReady = false
@@ -711,10 +729,12 @@ object NativeLocalAudioEngine {
         runOnMain {
             val player = exoPlayer ?: return@runOnMain
             if (!hasLoadedQueue()) return@runOnMain
-            if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+            val wasIdleOrEnded = player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED
+            if (wasIdleOrEnded) {
                 if (player.playbackState == Player.STATE_ENDED) {
                     player.seekTo(0L)
                 }
+                startColdStartVolumeFade(player, 120L)
                 player.prepare()
             }
             lastAction = "native_play"
@@ -731,6 +751,7 @@ object NativeLocalAudioEngine {
         runOnMain {
             val player = exoPlayer
             if (player != null) {
+                cancelVolumeFadeAndRestoreFull(player)
                 player.playWhenReady = false
                 player.pause()
                 updateCachedPlayerMetrics(player, if (hasLoadedQueue()) "paused" else "idle")
@@ -913,6 +934,7 @@ object NativeLocalAudioEngine {
         runOnMainBlocking {
             clearSleepTimerInternal()
             cancelPositionHeartbeat()
+            cancelVolumeFadeAndRestoreFull(exoPlayer)
             releaseEqualizer()
             val player = exoPlayer
             exoPlayer = null
@@ -945,6 +967,78 @@ object NativeLocalAudioEngine {
         }
     }
 
+    private fun hasActiveNonZeroEq(): Boolean {
+        if (!eqEnabled) return false
+        for (g in eqGainsDb) {
+            if (g.isFinite() && abs(g) > 0.05f) return true
+        }
+        return false
+    }
+
+    private fun startColdStartVolumeFade(player: ExoPlayer, durationMs: Long) {
+        cancelVolumeFadeOnly()
+        try {
+            player.volume = 0f
+        } catch (_: Throwable) {
+            return
+        }
+        val armMs = SystemClock.elapsedRealtime()
+        var fadeStartMs = -1L
+        val safeDuration = durationMs.coerceIn(60L, 400L).toFloat()
+        val step = object : Runnable {
+            override fun run() {
+                val active = exoPlayer
+                if (active !== player || !player.playWhenReady) {
+                    volumeFadeRunnable = null
+                    try { player.volume = 1f } catch (_: Throwable) {}
+                    return
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (fadeStartMs < 0L) {
+                    if (player.playbackState == Player.STATE_READY && player.isPlaying) {
+                        fadeStartMs = now
+                    } else if ((now - armMs) > 2500L) {
+                        // Safety timeout guarantees volume is never left muted if playback stalls or transitions.
+                        volumeFadeRunnable = null
+                        try { player.volume = 1f } catch (_: Throwable) {}
+                        return
+                    } else {
+                        volumeFadeRunnable = this
+                        mainHandler.postDelayed(this, 20L)
+                        return
+                    }
+                }
+                val elapsed = (now - fadeStartMs).coerceAtLeast(0L)
+                val t = (elapsed.toFloat() / safeDuration).coerceIn(0f, 1f)
+                val eased = t * t * (3f - 2f * t) // smoothstep
+                try {
+                    player.volume = eased
+                } catch (_: Throwable) {}
+                if (t < 1f) {
+                    volumeFadeRunnable = this
+                    mainHandler.postDelayed(this, 18L)
+                } else {
+                    volumeFadeRunnable = null
+                    try { player.volume = 1f } catch (_: Throwable) {}
+                }
+            }
+        }
+        volumeFadeRunnable = step
+        mainHandler.postDelayed(step, 20L)
+    }
+
+    private fun cancelVolumeFadeOnly() {
+        volumeFadeRunnable?.let { mainHandler.removeCallbacks(it) }
+        volumeFadeRunnable = null
+    }
+
+    private fun cancelVolumeFadeAndRestoreFull(player: ExoPlayer?) {
+        cancelVolumeFadeOnly()
+        if (player != null) {
+            try { player.volume = 1f } catch (_: Throwable) {}
+        }
+    }
+
     private fun getOrCreatePlayerLocked(appCtx: Context): ExoPlayer {
         exoPlayer?.let { return it }
         val attrs = AudioAttributes.Builder()
@@ -958,14 +1052,21 @@ object NativeLocalAudioEngine {
             .build()
         created.addListener(playerListener)
         exoPlayer = created
-        val sid = created.audioSessionId
-        if (sid != C.AUDIO_SESSION_ID_UNSET && sid > 0) {
-            rebindEqualizer(sid)
+        // Never attach hardware Equalizer eagerly during cold player creation; bind lazily only if active & non-flat.
+        if (hasActiveNonZeroEq()) {
+            val sid = created.audioSessionId
+            if (sid != C.AUDIO_SESSION_ID_UNSET && sid > 0) {
+                rebindEqualizer(sid)
+            }
         }
         return created
     }
 
     private fun rebindEqualizer(audioSessionId: Int) {
+        if (!hasActiveNonZeroEq()) {
+            releaseEqualizer()
+            return
+        }
         if (equalizer != null && equalizerSessionId == audioSessionId) {
             applyEqualizerSettings()
             return
@@ -986,10 +1087,29 @@ object NativeLocalAudioEngine {
     }
 
     private fun applyEqualizerSettings() {
+        if (!hasActiveNonZeroEq()) {
+            releaseEqualizer()
+            return
+        }
+        val player = exoPlayer
+        if (equalizer == null) {
+            val sid = player?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+            if (sid == C.AUDIO_SESSION_ID_UNSET || sid <= 0) return
+            try {
+                val eq = Equalizer(0, sid)
+                equalizer = eq
+                equalizerSessionId = sid
+                eqHardwareSupported = eq.numberOfBands > 0
+            } catch (t: Throwable) {
+                eqHardwareSupported = false
+                equalizer = null
+                equalizerSessionId = C.AUDIO_SESSION_ID_UNSET
+                Logger.warn(TAG, "Hardware Equalizer lazy-bind unavailable: ${t.message}")
+                return
+            }
+        }
         val eq = equalizer ?: return
         try {
-            eq.enabled = eqEnabled
-            if (!eqEnabled) return
             val bandCount = eq.numberOfBands.toInt()
             val levelRange = eq.bandLevelRange
             val minMb = levelRange[0].toInt()
@@ -999,6 +1119,9 @@ object NativeLocalAudioEngine {
                 val gainDb = sampleGainDbForFreq(centerHz)
                 val targetMb = (gainDb * 100f).toInt().coerceIn(minMb, maxMb).toShort()
                 eq.setBandLevel(b.toShort(), targetMb)
+            }
+            if (!eq.enabled) {
+                eq.enabled = true
             }
         } catch (t: Throwable) {
             Logger.warn(TAG, "applyEqualizerSettings warning: ${t.message}")
@@ -1064,14 +1187,18 @@ object NativeLocalAudioEngine {
                 return@execute
             }
             if (jpegBytes.isEmpty()) return@execute
-            mainHandler.post {
-                if (reqSeq != artworkRequestSeq) return@post
-                val cur = getCurrentTrackItem() ?: return@post
-                if (cur.key != trackKey) return@post
+            val applyTask = Runnable {
+                if (reqSeq != artworkRequestSeq) return@Runnable
+                val cur = getCurrentTrackItem() ?: return@Runnable
+                if (cur.key != trackKey) return@Runnable
                 cachedArtworkTrackKey = trackKey
                 cachedArtworkBytes = jpegBytes
                 applyArtworkBytesToCurrentMediaItem(trackKey, jpegBytes)
             }
+            // Defer notification artwork replacement past the cold-start window so it never perturbs initial audio output.
+            val sinceLoadMs = SystemClock.elapsedRealtime() - lastLoadElapsedMs
+            val delayMs = if (sinceLoadMs < 600L) (600L - sinceLoadMs).coerceAtLeast(150L) else 0L
+            mainHandler.postDelayed(applyTask, delayMs)
         }
     }
 
@@ -1080,6 +1207,8 @@ object NativeLocalAudioEngine {
         val curIdx = player.currentMediaItemIndex
         val curMedia = player.currentMediaItem ?: return
         if (curMedia.mediaId != trackKey || curIdx !in 0 until player.mediaItemCount) return
+        val existingBytes = curMedia.mediaMetadata.artworkData
+        if (existingBytes != null && existingBytes.contentEquals(jpegBytes)) return
         try {
             val updatedMeta = curMedia.mediaMetadata.buildUpon()
                 .setArtworkData(jpegBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
