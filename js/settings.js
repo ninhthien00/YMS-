@@ -240,8 +240,9 @@ var YMSSettings = (() => {
   let versionTapTimestamps = [];
 
   const GROUPS = {
-    appearance: { vi: 'Giao diện & Âm thanh', en: 'Appearance & Audio' },
-    lyrics: { vi: 'Lời bài hát & System PiP', en: 'Lyrics & System PiP' },
+    appearance: { vi: 'Giao diện & Nền', en: 'Appearance & Backdrop' },
+    audio: { vi: 'Âm thanh & Sóng nhạc', en: 'Audio & Visualizer' },
+    lyrics: { vi: 'Lời bài hát & PiP', en: 'Lyrics & PiP' },
     sources: { vi: 'Tài khoản & Nguồn nhạc', en: 'Accounts & Sources' },
     system: { vi: 'Hệ thống & Sao lưu', en: 'System & Backup' }
   };
@@ -314,6 +315,7 @@ var YMSSettings = (() => {
   const SETTINGS_INDEX = [
     { id: 'theme', group: 'appearance', rowId: 'set-row-theme', vi: 'Chủ đề màu (Tối / AMOLED / Sáng)', en: 'Theme Mode (Dark / AMOLED / Light)', keywords: 'theme dark amoled light mau sac chu de toi sang' },
     { id: 'dynamic-art', group: 'appearance', rowId: 'set-row-dynamic-art', vi: 'Đổi màu nền theo ảnh bìa', en: 'Dynamic cover backdrop', toggleId: 'toggle-dynamic-art', keywords: 'dynamic art anh bia mau nen phoi mau' },
+    { id: 'nav-labels', group: 'appearance', rowId: 'set-row-nav-labels', vi: 'Hiển thị nhãn thanh tab', en: 'Show Tab Bar Labels', toggleId: 'toggle-nav-labels', keywords: 'nhan chu thanh tab bottom nav icon an hien label' },
     { id: 'layout', group: 'appearance', rowId: 'set-row-layout', vi: 'Kiểu trình phát (Poweramp / Đĩa than)', en: 'Player Layout', keywords: 'layout trinh phat poweramp vinyl dia than' },
     { id: 'vinyl-cover-rotate', group: 'appearance', rowId: 'set-row-vinyl-cover-rotate', vi: 'Xoay ảnh cover theo đĩa', en: 'Rotate Cover with Vinyl', toggleId: 'toggle-vinyl-cover-rotate', keywords: 'xoay anh cover dia than vinyl rotate spin' },
     { id: 'cover-size', group: 'appearance', rowId: 'set-row-cover-size', vi: 'Kích thước ảnh cover', en: 'Cover Art Size', keywords: 'cover size kich thuoc anh bia to nho poweramp vinyl' },
@@ -331,9 +333,9 @@ var YMSSettings = (() => {
     { id: 'bg-grad-lists', group: 'appearance', rowId: 'set-row-bg-grad-lists', vi: 'Background Gradient For Lists', en: 'Background Gradient For Lists', toggleId: 'toggle-bg-grad-lists', isVisible: isBgGradListsVisible, keywords: 'background gradient lists danh sach thu vien tuy chinh nang cao' },
     { id: 'bg-scope', group: 'appearance', rowId: 'set-row-bg-scope', vi: 'Background Scope (Phạm vi áp dụng)', en: 'Background Scope', isVisible: isBgEffectsConfigurable, keywords: 'background scope pham vi player lyrics list all tuy chinh nang cao' },
     { id: 'bg-restore', group: 'appearance', rowId: 'set-row-bg-restore', vi: 'Restore Defaults (Khôi phục mặc định nền)', en: 'Restore Background Defaults', keywords: 'restore defaults khoi phuc mac dinh background' },
-    { id: 'viz', group: 'appearance', rowId: 'set-row-viz', vi: 'Sóng âm & Visualizer', en: 'Visualizer Style', keywords: 'visualizer song am liquid bars waveform' },
-    { id: 'eq-enable', group: 'appearance', rowId: 'set-row-eq-toggle', vi: 'Bật Equalizer 10 dải', en: 'Enable 10-Band Equalizer', toggleId: 'toggle-eq-enabled', keywords: 'eq equalizer am thanh bass treble 10 band' },
-    { id: 'eq-preset', group: 'appearance', rowId: 'set-row-eq-preset-picker', vi: 'Preset & Tùy chỉnh Equalizer', en: 'Equalizer Presets & Faders', keywords: 'eq preset flat bass pop rock vocal equalizer 10 dai tuy chinh' },
+    { id: 'viz', group: 'audio', rowId: 'set-row-viz', vi: 'Sóng âm & Visualizer', en: 'Visualizer Style', keywords: 'visualizer song am liquid bars waveform am thanh' },
+    { id: 'eq-enable', group: 'audio', rowId: 'set-row-eq-toggle', vi: 'Bật Equalizer 10 dải', en: 'Enable 10-Band Equalizer', toggleId: 'toggle-eq-enabled', keywords: 'eq equalizer am thanh bass treble 10 band' },
+    { id: 'eq-preset', group: 'audio', rowId: 'set-row-eq-preset-picker', vi: 'Preset & Tùy chỉnh Equalizer', en: 'Equalizer Presets & Faders', keywords: 'eq preset flat bass pop rock vocal equalizer 10 dai tuy chinh am thanh' },
 
     { id: 'lrc-fontsize', group: 'lyrics', rowId: 'set-row-lrc-fontsize', vi: 'Cỡ chữ lời bài hát', en: 'Lyrics Font Size', keywords: 'co chu font size lyrics hien thi' },
     { id: 'auto-trans', group: 'lyrics', rowId: 'set-row-auto-trans', vi: 'Dịch lời sang tiếng Việt', en: 'Translate lyrics to Vietnamese', toggleId: 'toggle-auto-trans', keywords: 'dich loi tieng viet translate lyrics' },
@@ -424,6 +426,28 @@ var YMSSettings = (() => {
     setElementProgressiveHidden(document.getElementById('set-diag-actions'), !diagOn);
   }
 
+  let transitionCleanupTimer = null;
+
+  function triggerTransientClass(el, cls, durationMs) {
+    if (!el) return;
+    if (transitionCleanupTimer) {
+      clearTimeout(transitionCleanupTimer);
+      transitionCleanupTimer = null;
+    }
+    const hadClass = el.classList.contains(cls);
+    el.classList.remove(cls);
+    if (hadClass) {
+      void el.offsetWidth;
+    }
+    el.classList.add(cls);
+    const cleanup = () => {
+      el.classList.remove(cls);
+      el.removeEventListener('animationend', cleanup);
+    };
+    el.addEventListener('animationend', cleanup, { once: true });
+    transitionCleanupTimer = setTimeout(cleanup, durationMs + 80);
+  }
+
   function focusSettingRow(rowId) {
     if (!rowId) return;
     const preRow = document.getElementById(rowId);
@@ -441,13 +465,22 @@ var YMSSettings = (() => {
       const row = document.getElementById(rowId);
       if (!row || row.hidden || row.classList.contains('set-progressive-hidden')) return;
       try { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+      row.classList.remove('set-row-flash');
+      void row.offsetWidth;
       row.classList.add('set-row-flash');
-      setTimeout(() => row.classList.remove('set-row-flash'), 1100);
-    }, expandedCollapsible ? 280 : 70);
+      setTimeout(() => row.classList.remove('set-row-flash'), 1180);
+    }, expandedCollapsible ? 300 : 120);
   }
+
+  let savedHomeScrollTop = 0;
 
   function openGroup(groupId, opts = {}) {
     if (!GROUPS[groupId]) return;
+    const prevGroup = activeGroup;
+    const tabEl = document.getElementById('tab-settings');
+    if (!prevGroup && tabEl) {
+      savedHomeScrollTop = Math.max(0, tabEl.scrollTop || 0);
+    }
     activeGroup = groupId;
 
     if ((groupId === 'lyrics' || groupId === 'system')
@@ -462,18 +495,26 @@ var YMSSettings = (() => {
     const titleEl = document.getElementById('settings-detail-title');
     setTextIfChanged(titleEl, getGroupTitle(groupId));
 
+    let activePanelEl = null;
     document.querySelectorAll('.settings-panel').forEach(p => {
       const want = p.getAttribute('data-settings-panel') === groupId;
       if (p.classList.contains('active') !== want) p.classList.toggle('active', want);
+      if (want) activePanelEl = p;
     });
 
     if (home) {
       home.classList.remove('entering');
       if (!home.classList.contains('hidden')) home.classList.add('hidden');
     }
-    if (detail && !detail.classList.contains('active')) detail.classList.add('active');
+    if (detail) {
+      if (!detail.classList.contains('active')) detail.classList.add('active');
+      triggerTransientClass(detail, 'is-entering', 300);
+    }
 
-    const tabEl = document.getElementById('tab-settings');
+    if (typeof syncSegmentedThumbs === 'function' && activePanelEl) {
+      requestAnimationFrame(() => syncSegmentedThumbs(activePanelEl, true));
+    }
+
     if (tabEl && !opts.focusRowId) tabEl.scrollTop = 0;
 
     if (opts.focusRowId) focusSettingRow(opts.focusRowId);
@@ -485,14 +526,88 @@ var YMSSettings = (() => {
     refreshAll();
     const home = document.getElementById('settings-home-view');
     const detail = document.getElementById('settings-detail-view');
-    if (detail && detail.classList.contains('active')) detail.classList.remove('active');
+    if (detail) {
+      detail.classList.remove('is-entering');
+      if (detail.classList.contains('active')) detail.classList.remove('active');
+    }
     if (home) {
-      home.classList.remove('entering');
       if (home.classList.contains('hidden')) home.classList.remove('hidden');
+      triggerTransientClass(home, 'entering', 280);
     }
     const tabEl = document.getElementById('tab-settings');
-    if (tabEl) tabEl.scrollTop = 0;
+    if (tabEl) {
+      const restoreY = savedHomeScrollTop;
+      tabEl.scrollTop = restoreY;
+      requestAnimationFrame(() => {
+        if (!activeGroup && tabEl) tabEl.scrollTop = restoreY;
+      });
+    }
     return true;
+  }
+
+  function cycleTheme() {
+    const order = ['dark', 'amoled', 'light'];
+    const cur = safeGetStorage('yms_theme_mode', 'dark');
+    const idx = order.indexOf(cur);
+    const next = order[(idx + 1) % order.length];
+    if (typeof setThemeMode === 'function') setThemeMode(next);
+  }
+
+  function toggleQuickDynArt() {
+    const next = !(typeof isDynamicArtEnabled === 'boolean' ? isDynamicArtEnabled : true);
+    const chk = document.getElementById('toggle-dynamic-art');
+    if (chk) chk.checked = next;
+    if (typeof toggleDynamicArt === 'function') toggleDynamicArt(next);
+    refreshSummaries();
+    if (typeof vibrate === 'function') vibrate();
+  }
+
+  function toggleQuickNavLabels() {
+    const next = !(typeof navShowLabels === 'boolean' ? navShowLabels : true);
+    if (typeof setNavShowLabels === 'function') setNavShowLabels(next);
+    refreshSummaries();
+    if (typeof vibrate === 'function') vibrate();
+  }
+
+  function openLayoutSheet() {
+    const lang = getLang();
+    const curLayout = (typeof playerLayout === 'string' && playerLayout) ? playerLayout : 'poweramp';
+    openOptionSheet({
+      title: lang === 'en' ? 'Player Layout' : 'Kiểu trình phát',
+      subtitle: lang === 'en' ? 'Choose how the main player screen looks' : 'Chọn giao diện hiển thị trên màn hình Player',
+      options: [
+        { val: 'poweramp', label: 'Poweramp' },
+        { val: 'half-vinyl', label: lang === 'en' ? 'Half Vinyl' : 'Nửa đĩa than' },
+        { val: 'vinyl', label: lang === 'en' ? 'Vinyl Disc' : 'Đĩa tròn' }
+      ],
+      currentVal: curLayout,
+      onSelect: (val) => {
+        if (typeof setPlayerLayout === 'function') setPlayerLayout(val);
+      }
+    });
+  }
+
+  function openQuickEq() {
+    openGroup('audio', { focusRowId: 'eq-settings-card' });
+    if (typeof vibrate === 'function') vibrate();
+  }
+
+  function openVizSheet() {
+    const lang = getLang();
+    const curViz = (typeof visualizerStyle === 'string' && visualizerStyle) ? visualizerStyle : 'liquid';
+    openOptionSheet({
+      title: 'Visualizer',
+      subtitle: lang === 'en' ? 'Choose the audio wave style' : 'Chọn kiểu sóng âm hiển thị theo nhạc',
+      options: [
+        { val: 'liquid', label: lang === 'en' ? 'Liquid' : 'Sóng lỏng' },
+        { val: 'bars', label: lang === 'en' ? 'Bars' : 'Cột' },
+        { val: 'waveform', label: lang === 'en' ? 'Waveform' : 'Sóng nét' }
+      ],
+      currentVal: curViz,
+      onSelect: (val) => {
+        if (typeof setVisualizerStyle === 'function') setVisualizerStyle(val);
+      }
+    });
   }
 
   function onSearchInput(val) {
@@ -992,13 +1107,34 @@ var YMSSettings = (() => {
     const lang = getLang();
     const theme = safeGetStorage('yms_theme_mode', 'dark');
     const themeNames = { dark: lang === 'en' ? 'Dark' : 'Tối', amoled: 'AMOLED', light: lang === 'en' ? 'Light' : 'Sáng' };
+    const themeValText = themeNames[theme] || theme;
     const layoutNames = { poweramp: 'Poweramp', 'half-vinyl': lang === 'en' ? 'Half Vinyl' : 'Nửa đĩa', vinyl: lang === 'en' ? 'Vinyl' : 'Đĩa tròn' };
     const appSum = document.getElementById('set-sum-appearance');
     if (appSum) {
-      const eqTag = isEqFeatureEnabled() ? 'EQ' : (lang === 'en' ? 'EQ Off' : 'Tắt EQ');
-      setTextIfChanged(appSum, `${themeNames[theme] || theme} · ${layoutNames[playerLayout] || playerLayout} · ${eqTag}`);
+      const bgModeMap = { static: lang === 'en' ? 'Static' : 'Tĩnh', gradient: 'Gradient', dynamic: 'Dynamic' };
+      const bgTxt = bgModeMap[getActiveBgMode()] || 'Dynamic';
+      setTextIfChanged(appSum, `${layoutNames[playerLayout] || playerLayout} · ${bgTxt}`);
     }
+    setTextIfChanged(document.getElementById('set-val-appearance'), themeValText);
 
+    // Audio & Visualizer group summary
+    const vizStyle = (typeof visualizerStyle === 'string' && visualizerStyle) ? visualizerStyle : 'liquid';
+    const vizMap = lang === 'en'
+      ? { liquid: 'Liquid', bars: 'Bars', waveform: 'Wave' }
+      : { liquid: 'Sóng lỏng', bars: 'Cột', waveform: 'Sóng nét' };
+    const curPreset = (typeof savedEqPreset === 'string' && savedEqPreset)
+      ? savedEqPreset
+      : (typeof detectMatchingEqPreset === 'function' ? detectMatchingEqPreset(savedEqGains) : 'flat');
+    const eqLabels = { flat: 'Flat', bass: 'Bass', pop: 'Pop', rock: 'Rock', vocal: 'Vocal', custom: lang === 'en' ? 'Custom' : 'Tùy chỉnh' };
+    const eqOn = isEqFeatureEnabled();
+    const eqShort = eqOn ? (eqLabels[curPreset] || 'Custom') : (lang === 'en' ? 'Off' : 'Tắt');
+    setTextIfChanged(
+      document.getElementById('set-sum-audio'),
+      `${vizMap[vizStyle] || vizStyle} · ${eqOn ? `EQ ${eqShort}` : (lang === 'en' ? 'EQ Off' : 'EQ đang tắt')}`
+    );
+    setTextIfChanged(document.getElementById('set-val-audio'), eqShort);
+
+    // Lyrics & PiP summary
     const lrcSum = document.getElementById('set-sum-lyrics');
     if (lrcSum) {
       const modeTxt = (typeof isLyricAnimEnabled === 'boolean' && isLyricAnimEnabled) ? 'Spotify Lyric' : (lang === 'en' ? 'Standard' : 'Lời thường');
@@ -1007,19 +1143,22 @@ var YMSSettings = (() => {
       const pipTxt = isSystemPipEnabled()
         ? (lang === 'en' ? 'PiP On' : 'PiP bật')
         : (lang === 'en' ? 'PiP Off' : 'PiP tắt');
-      setTextIfChanged(lrcSum, `${modeTxt} · ${currentFontSize || 20}px${spdTag} · ${pipTxt}`);
+      setTextIfChanged(lrcSum, `${modeTxt}${spdTag} · ${pipTxt}`);
     }
+    setTextIfChanged(document.getElementById('set-val-lyrics'), `${currentFontSize || 20}px`);
 
     // Accounts & Music Sources summary + detail rows
     let ytAccConnected = false;
     let ytDisplay = '';
     let ytEmail = '';
+    let ytPhoto = '';
     if (typeof YouTubeOAuthModule !== 'undefined' && typeof YouTubeOAuthModule.getState === 'function') {
       const st = YouTubeOAuthModule.getState();
       const prof = (typeof YouTubeAccountModule !== 'undefined' && typeof YouTubeAccountModule.getUserProfile === 'function') ? YouTubeAccountModule.getUserProfile() : null;
       ytAccConnected = !!(st.isConnected || st.hasPersistentSession);
       ytDisplay = (prof && prof.name) || st.userName || st.userEmail || '';
       ytEmail = (prof && prof.email) || st.userEmail || '';
+      ytPhoto = (prof && (prof.picture || prof.avatar)) || '';
     }
     const cacheStats = (typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.getCacheStats === 'function')
       ? YouTubeEngine.getCacheStats()
@@ -1064,15 +1203,68 @@ var YMSSettings = (() => {
         : (lang === 'en' ? 'No local tracks' : 'Chưa quét nhạc');
       setTextIfChanged(sourcesSum, `${ytPart} · ${libPart}`);
     }
+    setTextIfChanged(
+      document.getElementById('set-val-sources'),
+      lang === 'en' ? `${songCount} songs` : `${songCount} bài`
+    );
 
     // System summary
+    const tierRaw = window.YMSPerf ? window.YMSPerf.getTier() : 'high';
+    const tierLabelMap = lang === 'en'
+      ? { low: 'Low', medium: 'Balanced', high: 'High' }
+      : { low: 'Thấp', medium: 'Trung bình', high: 'Cao' };
+    const tierDisplay = tierLabelMap[tierRaw] || tierRaw.toUpperCase();
     const sysSum = document.getElementById('set-sum-system');
     if (sysSum) {
       const langLabel = lang === 'en' ? 'English' : 'Tiếng Việt';
-      const tierTxt = window.YMSPerf ? window.YMSPerf.getTier().toUpperCase() : 'HIGH';
       const devSuffix = isDeveloperMode() ? ' · Dev' : '';
-      setTextIfChanged(sysSum, `${langLabel} · ${tierTxt} · v1.0${devSuffix}`);
+      setTextIfChanged(sysSum, `${langLabel} · ${tierDisplay} · v1.0${devSuffix}`);
     }
+    setTextIfChanged(document.getElementById('set-val-system'), lang === 'en' ? 'EN' : 'VI');
+
+    // Home Status Summary Card
+    const statusName = document.getElementById('set-status-name');
+    const statusMeta = document.getElementById('set-status-meta');
+    const statusAvatar = document.getElementById('set-status-avatar');
+    if (statusName) {
+      setTextIfChanged(
+        statusName,
+        ytAccConnected ? (ytDisplay || 'Google Account') : (lang === 'en' ? 'Local Mode' : 'Chế độ cục bộ')
+      );
+    }
+    if (statusMeta) {
+      const countTxt = lang === 'en' ? `${songCount} tracks` : `${songCount} bài hát`;
+      setTextIfChanged(statusMeta, `${themeValText} · ${tierDisplay} · ${countTxt}`);
+    }
+    if (statusAvatar) {
+      const targetKey = ytAccConnected ? (ytPhoto ? `img:${ytPhoto}` : `init:${(ytDisplay || 'G').charAt(0).toUpperCase()}`) : 'guest';
+      if (statusAvatar.dataset.avatarKey !== targetKey) {
+        statusAvatar.dataset.avatarKey = targetKey;
+        if (ytAccConnected && ytPhoto) {
+          statusAvatar.innerHTML = `<img src="${escapeHtml(ytPhoto)}" referrerpolicy="no-referrer" alt="">`;
+        } else if (ytAccConnected && ytDisplay) {
+          statusAvatar.textContent = ytDisplay.trim().charAt(0).toUpperCase();
+        } else {
+          statusAvatar.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>';
+        }
+      }
+    }
+
+    // Home Quick Tiles (Player Layout, EQ, Visualizer)
+    const curLayoutVal = (typeof playerLayout === 'string' && playerLayout) ? playerLayout : 'poweramp';
+    const quickLayoutVal = document.getElementById('set-quick-layout-val');
+    if (quickLayoutVal) setTextIfChanged(quickLayoutVal, layoutNames[curLayoutVal] || curLayoutVal);
+
+    const quickEqBtn = document.getElementById('btn-set-quick-eq');
+    const quickEqVal = document.getElementById('set-quick-eq-val');
+    if (quickEqVal) setTextIfChanged(quickEqVal, eqShort);
+    if (quickEqBtn) {
+      quickEqBtn.classList.toggle('is-on', eqOn);
+      quickEqBtn.setAttribute('aria-pressed', eqOn ? 'true' : 'false');
+    }
+
+    const quickVizVal = document.getElementById('set-quick-viz-val');
+    if (quickVizVal) setTextIfChanged(quickVizVal, vizMap[vizStyle] || vizStyle);
   }
 
   function refreshAll() {
@@ -1136,6 +1328,12 @@ var YMSSettings = (() => {
   return {
     openGroup,
     closeGroup,
+    cycleTheme,
+    toggleQuickDynArt,
+    toggleQuickNavLabels,
+    openLayoutSheet,
+    openQuickEq,
+    openVizSheet,
     onSearchInput,
     clearSearch,
     toggleFromSearch,
@@ -1165,6 +1363,19 @@ function initSettingsModule() {
   initWebViewSettingsDiagnostics();
   YMSSettings.bindDeveloperModeTrigger();
   YMSSettings.refreshAll();
+  if (!window._ymsSegResizeBound) {
+    window._ymsSegResizeBound = true;
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (typeof syncSegmentedThumbs === 'function') {
+          const activePanel = document.querySelector('.settings-panel.active');
+          if (activePanel) syncSegmentedThumbs(activePanel, true);
+        }
+      }, 120);
+    }, { passive: true });
+  }
 }
 
 window.setSleepTimer = setSleepTimer;

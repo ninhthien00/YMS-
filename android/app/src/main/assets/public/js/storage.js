@@ -974,6 +974,7 @@
             themeMode: root.safeGetStorage('yms_theme_mode', 'dark'),
             playerLayout: root.playerLayout,
             vinylCoverRotate: root.isVinylCoverRotateEnabled,
+            navShowLabels: root.navShowLabels !== false,
             coverSize: root.playerCoverSize,
             waveformHeight: root.waveformHeight,
             visualizerStyle: root.visualizerStyle,
@@ -1071,6 +1072,7 @@
         if (typeof s.bgMode === 'string' && typeof root.setBgMode === 'function') root.setBgMode(s.bgMode);
         if (typeof s.dynBgSpeed === 'number' && isFinite(s.dynBgSpeed) && typeof root.setDynBgSpeed === 'function') root.setDynBgSpeed(s.dynBgSpeed);
         if (typeof s.dynBgBeatSync === 'boolean' && typeof root.setDynBgBeatSync === 'function') root.setDynBgBeatSync(s.dynBgBeatSync);
+        if (typeof s.navShowLabels === 'boolean' && typeof root.setNavShowLabels === 'function') root.setNavShowLabels(s.navShowLabels);
         if (typeof s.dynBgVisibility === 'number' && isFinite(s.dynBgVisibility) && typeof root.setDynBgVisibility === 'function') root.setDynBgVisibility(s.dynBgVisibility);
         if (typeof s.blurIntensity === 'number') root.setBlurIntensity(s.blurIntensity);
         if (typeof s.bgGradIntensity === 'number' && typeof root.setBgGradientIntensity === 'function') root.setBgGradientIntensity(s.bgGradIntensity);

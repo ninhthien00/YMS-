@@ -83,6 +83,20 @@
     safeCall('initVisualizer');
     safeCall('initLyricsEngine');
     safeCall('initLibraryScanner');
+    try {
+      var savedLibCat = (typeof root.safeGetStorage === 'function') ? root.safeGetStorage('yms_lib_cat', 'songs') : 'songs';
+      var validLibCats = ['songs', 'folders', 'artists', 'albums', 'playlists'];
+      if (savedLibCat && validLibCats.indexOf(savedLibCat) !== -1 && savedLibCat !== 'songs') {
+        root.currentLibCategory = savedLibCat;
+        var pillNodes = document.querySelectorAll('#lib-nav-pills .lib-pill');
+        pillNodes.forEach(function (el) {
+          el.classList.toggle('active', el.getAttribute('data-cat') === savedLibCat);
+        });
+        if (typeof root.syncLibNavIndicator === 'function') {
+          root.syncLibNavIndicator(true);
+        }
+      }
+    } catch (e) {}
     safeCall('initPlaylistManager');
 
     // 3. Apply persisted visual preferences, language & theme
@@ -97,6 +111,7 @@
     safeCall('setWaveformHeight', [root.waveformHeight, true]);
     safeCall('setLyricAnimSpeed', [root.lyricAnimSpeed, true]);
     safeCall('setVinylCoverRotateEnabled', [root.isVinylCoverRotateEnabled, true]);
+    safeCall('setNavShowLabels', [root.navShowLabels, true]);
     safeCall('applyYouTubeLyricsStyleUI');
     safeCall('applyLanguage', [root.currentLang]);
     if (typeof root.setThemeMode === 'function') {

@@ -40,16 +40,16 @@
     <img id="bg-blur" class="blur-image" src="./assets/images/default-cover.svg" alt="">
     <div id="dyn-bg-stage" class="dyn-bg-stage" aria-hidden="true">
       <div class="dyn-bg-layer dyn-bg-layer-a is-active">
-        <canvas class="dyn-mesh dyn-mist dyn-mist-1" width="96" height="96"></canvas>
-        <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="96" height="96"></canvas>
-        <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="96" height="96"></canvas>
-        <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-1" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="72" height="72"></canvas>
       </div>
       <div class="dyn-bg-layer dyn-bg-layer-b">
-        <canvas class="dyn-mesh dyn-mist dyn-mist-1" width="96" height="96"></canvas>
-        <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="96" height="96"></canvas>
-        <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="96" height="96"></canvas>
-        <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="96" height="96"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-1" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="72" height="72"></canvas>
       </div>
     </div>
     <div class="blur-vignette"></div>
@@ -193,6 +193,7 @@
             </button>
             <button type="button" id="btn-player-more" class="btn-player-more" data-action="togglePlayerMoreMenu" data-vibrate="1" aria-haspopup="menu" aria-expanded="false" aria-controls="player-more-popover" aria-label="Tùy chọn phát" title="Tùy chọn phát">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+              <span id="player-more-mode-dot" class="player-more-mode-dot" hidden aria-hidden="true"></span>
             </button>
           </div>
         </div>
@@ -216,14 +217,34 @@
         </div>
 
         <div class="controls-modern-dock">
-          <button type="button" class="btn-transport-glass" data-action="playPrev" data-vibrate="1" title="Bài trước">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path></svg>
+          <button type="button" class="btn-transport-glass btn-transport-prev" data-action="playPrev" data-vibrate="1" aria-label="Bài trước" title="Bài trước">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <g transform="translate(24 0) scale(-1 1)">
+                <g transform="translate(0.11 0.825)">
+                  <path d="M2.5 7.45c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45zm9.7 0c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45z"></path>
+                </g>
+              </g>
+            </svg>
           </button>
-          <button type="button" id="btn-play-primary" class="btn-play-modern" data-action="togglePlay" data-vibrate="1" title="Phát / Tạm dừng">
-            <svg id="svg-play-icon" class="icon-play" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>
+          <button type="button" id="btn-play-primary" class="btn-play-modern" data-action="togglePlay" data-vibrate="1" aria-label="Phát / Tạm dừng" title="Phát / Tạm dừng">
+            <span class="transport-morph-stack" aria-hidden="true">
+              <svg id="svg-play-icon" class="transport-glyph glyph-play icon-play" width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                <g transform="translate(-0.52 0.44)">
+                  <path d="M8.1 5.6c0-1.35 1.48-2.18 2.63-1.48l9.8 5.95c1.12.68 1.12 2.3 0 2.98l-9.8 5.95c-1.15.7-2.63-.13-2.63-1.48V5.6z"></path>
+                </g>
+              </svg>
+              <svg id="svg-pause-icon" class="transport-glyph glyph-pause" width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6.5" y="4.5" width="4.4" height="15" rx="2.2"></rect>
+                <rect x="13.1" y="4.5" width="4.4" height="15" rx="2.2"></rect>
+              </svg>
+            </span>
           </button>
-          <button type="button" class="btn-transport-glass" data-action="playNext" data-vibrate="1" title="Bài tiếp">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
+          <button type="button" class="btn-transport-glass btn-transport-next" data-action="playNext" data-vibrate="1" aria-label="Bài tiếp" title="Bài tiếp">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <g transform="translate(0.11 0.825)">
+                <path d="M2.5 7.45c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45zm9.7 0c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45z"></path>
+              </g>
+            </svg>
           </button>
         </div>
 
@@ -247,21 +268,24 @@
     <!-- TAB 2: LYRICS (CLEAN, RESPONSIVE, 120HZ SINGLE-COORDINATE SYNC) -->
     <div id="tab-lyrics" class="tab-content">
       <div class="lyrics-toolbar-compact">
-        <div class="lrc-tools-group">
-          <button type="button" id="btn-toggle-spotify-lrc" class="btn-lrc-mode-pill" data-action="toggleLyricAnimButton" title="Chuyển chế độ Spotify Lyric / Lời thường">
-            <span id="lrc-mode-pill-icon">☰</span>
-            <span id="lrc-mode-pill-label">Lời thường</span>
-          </button>
-          <button type="button" class="btn-tool square-btn" data-action="adjustOffset" data-param="-0.5" title="Lùi lời 0.5s">-0.5</button>
-          <span id="offset-val" style="color:var(--primary); font-family:monospace; font-weight:800; font-size:11px; min-width:34px; text-align:center;">0.0s</span>
-          <button type="button" class="btn-tool square-btn" data-action="adjustOffset" data-param="0.5" title="Tiến lời 0.5s">+0.5</button>
-          <button type="button" class="btn-tool square-btn" data-action="resetOffset" title="Đặt lại độ trễ">↺</button>
-          <button type="button" id="btn-trans-lrc" class="btn-tool square-btn" data-action="toggleTranslation" title="Dịch tiếng Việt">VI</button>
+        <button type="button" id="btn-toggle-spotify-lrc" class="btn-lrc-mode-pill" data-action="toggleLyricAnimButton" data-vibrate="1" title="Chuyển chế độ Spotify Lyric / Lời thường">
+          <span id="lrc-mode-pill-icon" aria-hidden="true">☰</span>
+          <span id="lrc-mode-pill-label">Lời thường</span>
+        </button>
+        <div class="lrc-font-stepper" role="group" aria-label="Cỡ chữ lời">
+          <button type="button" class="lrc-font-btn" data-action="changeFontSize" data-param="-2" data-vibrate="1" title="Giảm cỡ chữ" aria-label="Giảm cỡ chữ">A−</button>
+          <span id="font-size-val" class="lrc-font-val">20px</span>
+          <button type="button" class="lrc-font-btn" data-action="changeFontSize" data-param="2" data-vibrate="1" title="Tăng cỡ chữ" aria-label="Tăng cỡ chữ">A+</button>
         </div>
-        <div class="font-size-inline-control">
-          <button type="button" class="btn-font-step" data-action="changeFontSize" data-param="-2" title="Giảm cỡ chữ">A-</button>
-          <span id="font-size-val" class="font-size-indicator">20px</span>
-          <button type="button" class="btn-font-step" data-action="changeFontSize" data-param="2" title="Tăng cỡ chữ">A+</button>
+        <div class="lrc-toolbar-actions">
+          <button type="button" id="btn-trans-lrc" class="btn-lrc-chip" data-action="toggleTranslation" data-vibrate="1" title="Dịch tiếng Việt" aria-label="Dịch tiếng Việt">VI</button>
+          <button type="button" id="btn-lrc-quick-settings" class="btn-lrc-chip btn-lrc-offset-chip" data-action="toggleLyricsQuickPopover" data-vibrate="1" aria-haspopup="dialog" aria-expanded="false" aria-controls="lyrics-quick-popover" aria-label="Độ trễ đồng bộ lời" title="Độ trễ đồng bộ lời">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v5l3 2"></path>
+            </svg>
+            <span id="lrc-offset-chip-val">0.0s</span>
+          </button>
         </div>
       </div>
       <div class="lyrics-stage-wrapper" id="lyrics-stage-wrapper">
@@ -274,7 +298,7 @@
       </div>
     </div>
 
-    <!-- TAB 3: LIBRARY -->
+    <!-- TAB 3: LIBRARY (APPLE MUSIC-INSPIRED CLEAN HEADER & FLAT INSET LIST) -->
     <div id="tab-folders" class="tab-content">
       <div class="lib-header">
         <div class="lib-header-meta">
@@ -282,10 +306,9 @@
           <div id="lib-header-sub" class="lib-header-sub">Chưa có bài hát</div>
         </div>
         <div class="lib-header-actions">
-          <button type="button" id="btn-lib-search-toggle" class="lib-header-icon-btn" data-action="toggleLibrarySearchBar" title="Tìm kiếm" aria-label="Tìm kiếm">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <button type="button" id="btn-lib-source-sheet" class="lib-header-add-btn" data-action="openLibrarySourceSheet" title="Thêm nguồn nhạc" aria-label="Thêm nguồn nhạc">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
-          <button type="button" id="btn-lib-source-sheet" class="btn-tool active lib-source-btn" data-action="openLibrarySourceSheet">+ Nguồn nhạc</button>
         </div>
       </div>
 
@@ -319,7 +342,16 @@
         <div id="scan-status-sub" class="scan-status-sub">Đang kiểm tra các thư mục chứa nhạc...</div>
       </div>
 
+      <div id="lib-search-wrap" class="pa-search-wrap open">
+        <span class="pa-search-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><line x1="20" y1="20" x2="16.4" y2="16.4"/></svg>
+        </span>
+        <input type="text" id="search-input" class="search-bar" placeholder="Tìm bài hát, nghệ sĩ, album, thể loại..." data-input-action="debouncedFilterSongs">
+        <button type="button" id="btn-lib-search-clear" class="pa-search-clear" data-action="clearLibrarySearch" data-param="false" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">✕</button>
+      </div>
+
       <div class="lib-nav-pills" id="lib-nav-pills">
+        <span class="lib-pill-thumb" id="lib-nav-indicator" aria-hidden="true"></span>
         <button type="button" class="lib-pill active" data-cat="songs" data-action="setLibCategory" data-param="songs" data-i18n="songs">Bài hát</button>
         <button type="button" class="lib-pill" data-cat="folders" data-action="setLibCategory" data-param="folders" data-i18n="folders">Thư mục</button>
         <button type="button" class="lib-pill" data-cat="albums" data-action="setLibCategory" data-param="albums" data-i18n="albums">Album</button>
@@ -329,22 +361,17 @@
 
       <div id="pa-lib-toolbar-slot"></div>
 
-      <div id="lib-search-wrap" class="pa-search-wrap">
-        <input type="text" id="search-input" class="search-bar" placeholder="Tìm bài hát, nghệ sĩ, album, thể loại..." data-input-action="debouncedFilterSongs">
-        <button type="button" class="pa-search-clear" data-action="clearLibrarySearch" data-param="true" title="Đóng tìm kiếm">✕</button>
-      </div>
-
-      <div id="song-list"><div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Nguồn nhạc</b> để chọn bài hoặc quét thư mục.</div></div>
+      <div id="song-list"><div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+</b> ở góc phải để chọn bài hoặc quét thư mục.</div></div>
 
       <input type="file" id="folder-picker" webkitdirectory="" directory="" multiple="" style="display:none;" data-change-action="handleFallbackLocalFiles">
       <input type="file" id="files-picker" multiple="" accept="audio/*,.mp3,.flac,.wav,.m4a,.mp4,.aac,.ogg,.opus,.webm,.wma,.lrc,.jpg,.jpeg,.png,.webp" style="display:none;" data-change-action="handleFallbackLocalFiles">
     </div>
 
-    <!-- TAB 4: SETTINGS (4-GROUP HUB + SEARCH + PROGRESSIVE DISCLOSURE SUBPAGES) -->
+    <!-- TAB 4: SETTINGS (5-GROUP iOS HUB + STATUS + QUICK TOGGLES + SEARCH) -->
     <div id="tab-settings" class="tab-content slide-from-right">
       <div class="settings-shell">
 
-        <!-- HOME VIEW: TITLE + SEARCH + 4 LOGICAL GROUPS -->
+        <!-- HOME VIEW: TITLE + SEARCH + STATUS + QUICK TOGGLES + 5 GROUPS -->
         <div id="settings-home-view" class="settings-home-view">
           <div class="settings-home-header">
             <h3 class="settings-home-title" data-i18n="settings">Cài đặt</h3>
@@ -352,7 +379,7 @@
 
           <div class="settings-search-box">
             <span class="settings-search-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"></circle><line x1="20" y1="20" x2="16.4" y2="16.4"></line></svg>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"></circle><line x1="20" y1="20" x2="16.4" y2="16.4"></line></svg>
             </span>
             <input type="search" id="settings-search-input" class="settings-search-input" placeholder="Tìm nhanh cài đặt (theme, lyric, equalizer, quyền...)" aria-label="Tìm cài đặt" data-input-action="settingsSearchInput" data-esc-action="settingsSearchClearBlur">
             <button type="button" id="settings-search-clear" class="settings-search-clear" aria-label="Xóa tìm kiếm" data-action="settingsClearSearch">✕</button>
@@ -361,51 +388,110 @@
           <!-- REAL-TIME SEARCH RESULTS -->
           <div id="settings-search-results" class="settings-search-results" aria-live="polite"></div>
 
-          <!-- 4 PRIMARY SETTINGS GROUPS -->
-          <div id="settings-groups-list" class="settings-section-surface">
-            <button type="button" class="settings-group-row" data-set-group="appearance" data-action="settingsOpenGroup" data-param="appearance">
-              <span class="settings-group-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+          <!-- HOME HUB CONTENT (HIDDEN WHILE SEARCHING) -->
+          <div id="settings-groups-list" class="settings-hub-stack">
+
+            <!-- COMPACT STATUS SUMMARY CARD -->
+            <button type="button" id="settings-status-card" class="settings-status-card" data-action="settingsOpenGroup" data-param="sources">
+              <span class="settings-status-avatar" id="set-status-avatar" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
               </span>
-              <div class="settings-group-meta">
-                <div class="settings-group-name" data-i18n="set_grp_appearance">Giao diện &amp; Âm thanh</div>
-                <div class="settings-group-desc" id="set-sum-appearance">Chủ đề, kiểu phát, sóng âm, Equalizer</div>
-              </div>
-              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              <span class="settings-status-copy">
+                <span class="settings-status-name" id="set-status-name">Chế độ cục bộ</span>
+                <span class="settings-status-meta" id="set-status-meta">AMOLED · Cao · 0 bài hát</span>
+              </span>
+              <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
             </button>
 
-            <button type="button" class="settings-group-row" data-set-group="lyrics" data-action="settingsOpenGroup" data-param="lyrics">
-              <span class="settings-group-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h14"></path><circle cx="19" cy="14" r="2.5"></circle></svg>
-              </span>
-              <div class="settings-group-meta">
-                <div class="settings-group-name" data-i18n="set_grp_lyrics">Lời bài hát &amp; Cửa sổ nổi</div>
-                <div class="settings-group-desc" id="set-sum-lyrics">Spotify Lyric, dịch lời, bong bóng nổi, PiP</div>
-              </div>
-              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
-            </button>
+            <!-- QUICK TOGGLES ROW -->
+            <div class="settings-quick-grid" role="group" aria-label="Lối tắt nhanh">
+              <button type="button" id="btn-set-quick-layout" class="settings-quick-tile" data-action="settingsOpenLayoutSheet">
+                <span class="settings-quick-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3.5"></rect><rect x="7.5" y="6.5" width="9" height="7" rx="1.5"></rect><line x1="8" y1="17" x2="16" y2="17"></line></svg>
+                </span>
+                <span class="settings-quick-label" data-i18n="set_quick_layout">Kiểu Player</span>
+                <span class="settings-quick-val" id="set-quick-layout-val">Poweramp</span>
+              </button>
 
-            <button type="button" class="settings-group-row" data-set-group="sources" data-action="settingsOpenGroup" data-param="sources">
-              <span class="settings-group-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><circle cx="15" cy="13" r="2"></circle></svg>
-              </span>
-              <div class="settings-group-meta">
-                <div class="settings-group-name" data-i18n="set_grp_sources">Tài khoản &amp; Nguồn nhạc</div>
-                <div class="settings-group-desc" id="set-sum-sources">Google, YouTube Music, thư mục và quét nhạc</div>
-              </div>
-              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
-            </button>
+              <button type="button" id="btn-set-quick-eq" class="settings-quick-tile" data-action="settingsOpenQuickEq">
+                <span class="settings-quick-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="4" x2="6" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line><line x1="18" y1="4" x2="18" y2="20"></line><circle cx="6" cy="9" r="2" fill="currentColor"></circle><circle cx="12" cy="15" r="2" fill="currentColor"></circle><circle cx="18" cy="10" r="2" fill="currentColor"></circle></svg>
+                </span>
+                <span class="settings-quick-label" data-i18n="set_quick_eq">EQ</span>
+                <span class="settings-quick-val" id="set-quick-eq-val">Flat</span>
+              </button>
 
-            <button type="button" class="settings-group-row" data-set-group="system" data-action="settingsOpenGroup" data-param="system">
-              <span class="settings-group-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-              </span>
-              <div class="settings-group-meta">
-                <div class="settings-group-name" data-i18n="set_grp_system">Hệ thống &amp; Sao lưu</div>
-                <div class="settings-group-desc" id="set-sum-system">Ngôn ngữ, hiệu năng, quyền, sao lưu JSON</div>
-              </div>
-              <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
-            </button>
+              <button type="button" id="btn-set-quick-viz" class="settings-quick-tile" data-action="settingsOpenVizSheet">
+                <span class="settings-quick-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="10" x2="4" y2="14"></line><line x1="8" y1="6" x2="8" y2="18"></line><line x1="12" y1="3.5" x2="12" y2="20.5"></line><line x1="16" y1="7" x2="16" y2="17"></line><line x1="20" y1="10.5" x2="20" y2="13.5"></line></svg>
+                </span>
+                <span class="settings-quick-label" data-i18n="set_quick_viz">Visualizer</span>
+                <span class="settings-quick-val" id="set-quick-viz-val">Sóng lỏng</span>
+              </button>
+            </div>
+
+            <!-- 5 PRIMARY SETTINGS GROUPS -->
+            <div class="settings-section-surface settings-hub-card">
+              <button type="button" class="settings-group-row" data-set-group="appearance" data-action="settingsOpenGroup" data-param="appearance">
+                <span class="settings-group-icon tone-appearance" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                </span>
+                <div class="settings-group-meta">
+                  <div class="settings-group-name" data-i18n="set_grp_appearance">Giao diện &amp; Nền</div>
+                  <div class="settings-group-desc" id="set-sum-appearance">Chủ đề, kiểu phát, nền động</div>
+                </div>
+                <span class="settings-group-val" id="set-val-appearance">AMOLED</span>
+                <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+
+              <button type="button" class="settings-group-row" data-set-group="audio" data-action="settingsOpenGroup" data-param="audio">
+                <span class="settings-group-icon tone-audio" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="18" y1="20" x2="18" y2="14"></line><circle cx="6" cy="8" r="2"></circle><circle cx="12" cy="14" r="2"></circle><circle cx="18" cy="12" r="2"></circle></svg>
+                </span>
+                <div class="settings-group-meta">
+                  <div class="settings-group-name" data-i18n="set_grp_audio">Âm thanh &amp; Sóng nhạc</div>
+                  <div class="settings-group-desc" id="set-sum-audio">Visualizer, Equalizer 10 dải</div>
+                </div>
+                <span class="settings-group-val" id="set-val-audio">Flat</span>
+                <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+
+              <button type="button" class="settings-group-row" data-set-group="lyrics" data-action="settingsOpenGroup" data-param="lyrics">
+                <span class="settings-group-icon tone-lyrics" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h14"></path><circle cx="19" cy="14" r="2.5"></circle></svg>
+                </span>
+                <div class="settings-group-meta">
+                  <div class="settings-group-name" data-i18n="set_grp_lyrics">Lời bài hát &amp; PiP</div>
+                  <div class="settings-group-desc" id="set-sum-lyrics">Spotify Lyric, dịch lời, YouTube, PiP</div>
+                </div>
+                <span class="settings-group-val" id="set-val-lyrics">20px</span>
+                <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+
+              <button type="button" class="settings-group-row" data-set-group="sources" data-action="settingsOpenGroup" data-param="sources">
+                <span class="settings-group-icon tone-sources" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><circle cx="15" cy="13" r="2"></circle></svg>
+                </span>
+                <div class="settings-group-meta">
+                  <div class="settings-group-name" data-i18n="set_grp_sources">Tài khoản &amp; Nguồn nhạc</div>
+                  <div class="settings-group-desc" id="set-sum-sources">Google, YouTube Music, thư mục và quét nhạc</div>
+                </div>
+                <span class="settings-group-val" id="set-val-sources">0 bài</span>
+                <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+
+              <button type="button" class="settings-group-row" data-set-group="system" data-action="settingsOpenGroup" data-param="system">
+                <span class="settings-group-icon tone-system" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </span>
+                <div class="settings-group-meta">
+                  <div class="settings-group-name" data-i18n="set_grp_system">Hệ thống &amp; Sao lưu</div>
+                  <div class="settings-group-desc" id="set-sum-system">Ngôn ngữ, hiệu năng, quyền, sao lưu JSON</div>
+                </div>
+                <span class="settings-group-val" id="set-val-system">VI</span>
+                <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -437,6 +523,14 @@
                   <div class="set-row-sub">Phối màu chủ đạo từ bìa nhạc đang phát</div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-dynamic-art" data-change-action="toggleDynamicArt"><span class="slider"></span></label>
+              </div>
+
+              <div class="set-row inline" id="set-row-nav-labels">
+                <div class="set-row-text">
+                  <div class="setting-label" data-i18n="nav_show_labels">Hiển thị nhãn thanh tab</div>
+                  <div class="set-row-sub" data-i18n="nav_show_labels_sub">Khi tắt sẽ ẩn chữ và phóng to icon cho gọn mắt</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="toggle-nav-labels" checked="" data-change-action="toggleNavLabels"><span class="slider"></span></label>
               </div>
 
               <div class="set-row" id="set-row-layout">
@@ -712,6 +806,10 @@
               </div>
             </div>
 
+          </div>
+
+          <!-- 2. AUDIO & VISUALIZER PANEL -->
+          <div class="settings-panel" data-settings-panel="audio">
             <div class="settings-section-label">Sóng âm &amp; Visualizer</div>
             <div class="settings-section-surface">
               <div class="set-row" id="set-row-viz">
@@ -1182,95 +1280,96 @@
     <div id="tab-youtube" class="tab-content">
       <div class="yt-header-bar">
         <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 auto; overflow:hidden;">
-          <h3 class="ytm-title">YouTube Music</h3>
+          <h3 class="ytm-title">YouTube</h3>
         </div>
         <div class="ytm-header-actions">
-          <button type="button" id="yt-header-account-pill" class="yt-header-account-pill" data-action="openYouTubeAccountSheet" title="Quản lý tài khoản Google">
+          <button type="button" id="yt-header-account-pill" class="yt-header-avatar-btn" data-action="openYouTubeAccountSheet" title="Tài khoản Google" aria-label="Tài khoản Google">
             <img id="yt-header-avatar" referrerpolicy="no-referrer" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23d0bcff'%3E%3Cpath d='M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z'/%3E%3C/svg%3E" alt="">
-            <span id="yt-header-account-label">Đăng nhập</span>
           </button>
         </div>
       </div>
 
       <!-- Offline Notice -->
       <div id="yt-offline-banner" class="yt-banner-card is-warn" style="display:none;">
-        <b>Đang ngoại tuyến:</b> Cần kết nối Internet để tìm kiếm, đồng bộ và phát nhạc YouTube. Nhạc Local trên thiết bị vẫn hoạt động bình thường.
+        <b>Đang ngoại tuyến:</b> Cần kết nối Internet để tìm kiếm và phát nhạc YouTube.
       </div>
 
       <!-- Re-auth Notice (Only shown if Google requires re-consent) -->
       <div id="yt-auth-expired-banner" class="yt-banner-card is-danger" style="display:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
           <div style="flex:1; min-width:0;">
-            <div style="font-weight:800; margin-bottom:2px;">Quyền truy cập Google cần xác thực lại</div>
-            <div style="font-size:11.5px; opacity:0.92;">Phiên Google đã hết hạn hoặc bị thu hồi. Nhấn Kết nối lại để làm mới.</div>
+            <div style="font-weight:700; margin-bottom:2px;">Phiên Google đã hết hạn</div>
+            <div style="font-size:11.5px; opacity:0.88;">Nhấn Kết nối lại để đồng bộ tiếp.</div>
           </div>
-          <button type="button" class="btn-tool active" style="min-height:38px; padding:6px 12px; font-size:12px; flex-shrink:0;" data-action="ytOAuthReconnect">Kết nối lại</button>
+          <button type="button" class="btn-tool active" style="min-height:36px; padding:6px 12px; font-size:12px; flex-shrink:0;" data-action="ytOAuthReconnect">Kết nối lại</button>
         </div>
       </div>
 
       <!-- Quota Exceeded Notice (Auto-hides when quota recovers) -->
       <div id="yt-quota-banner" class="yt-banner-card is-danger" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
           <div style="flex:1; min-width:0;">
-            <div style="font-weight:800; margin-bottom:2px;">YouTube API tạm hết quota</div>
-            <div id="yt-quota-banner-desc" style="font-size:11.5px; opacity:0.92;">
-              Đang dùng dữ liệu cache. Trình phát &amp; link trực tiếp vẫn hoạt động bình thường.
+            <div style="font-weight:700; margin-bottom:2px;">YouTube API tạm hết quota</div>
+            <div id="yt-quota-banner-desc" style="font-size:11.5px; opacity:0.88;">
+              Đang dùng dữ liệu cache. Link trực tiếp vẫn phát được.
             </div>
           </div>
-          <button type="button" class="btn-tool" style="min-height:38px; padding:6px 12px; font-size:12px; flex-shrink:0;" data-action="retryYouTubeQuotaRecovery">Thử lại</button>
+          <button type="button" class="btn-tool" style="min-height:36px; padding:6px 12px; font-size:12px; flex-shrink:0;" data-action="retryYouTubeQuotaRecovery">Thử lại</button>
         </div>
       </div>
 
-      <!-- Persistent Search Bar (Focus / Input activates Inline Search Overlay) -->
+      <!-- Single Persistent Search Bar + Inline History Strip -->
       <div class="yt-search-box" id="ytm-global-search-box">
         <span class="ytm-search-leading-icon" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
         </span>
-        <input type="search" id="yt-search-input" class="yt-search-input" enterkeyhint="search" placeholder="Tìm bài hát, nghệ sĩ, album hoặc dán link YouTube..." data-focus-action="ytSearchEnterMode" data-input-action="ytSearchInput" data-enter-action="ytSearchEnterSubmit" data-esc-action="ytSearchEscExit">
+        <input type="search" id="yt-search-input" class="yt-search-input" enterkeyhint="search" placeholder="Tìm bài hát, nghệ sĩ hoặc dán link..." data-focus-action="ytSearchEnterMode" data-input-action="ytSearchInput" data-enter-action="ytSearchEnterSubmit" data-esc-action="ytSearchEscExit">
         <button type="button" id="yt-clear-btn" class="yt-clear-btn" data-action="clearYouTubeSearch" title="Xóa hoặc đóng tìm kiếm" aria-label="Xóa hoặc đóng tìm kiếm">✕</button>
-        <button type="button" class="btn-tool active square-btn ytm-search-submit-btn" data-action="ytSearchSubmitClick" title="Tìm kiếm" aria-label="Tìm kiếm">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-        </button>
       </div>
 
-      <!-- Primary 2-Category Navigation: Khám phá | Thư viện YT -->
+      <div class="yt-chips-row yt-history-strip" id="yt-history-chips" style="display:none;"></div>
+
+      <!-- Primary 2-Category Sliding Segmented Bar: Khám phá | Thư viện YT -->
       <div class="yt-subnav-bar" id="yt-subnav-bar">
+        <span class="yt-subnav-thumb" id="yt-subnav-indicator" aria-hidden="true"></span>
         <button type="button" class="yt-subtab-btn active" data-ytsub="discover" data-action="switchYouTubeSubTab" data-param="discover">Khám phá</button>
         <button type="button" class="yt-subtab-btn" data-ytsub="library" data-action="switchYouTubeSubTab" data-param="library">Thư viện YT</button>
       </div>
 
       <!-- CONTENT STAGE: Holds Browse Panes & Inline Search Overlay in a single vertical scroll -->
       <div id="ytm-stage-container" class="ytm-stage-container">
-        <!-- SUB-TAB: DISCOVER (UNIFIED HOME + EXPLORE) -->
+        <!-- SUB-TAB: DISCOVER (2 CLEAN BLOCKS) -->
         <div id="yt-subtab-discover" class="yt-subtab-pane active">
           <div id="ytm-discover-content"></div>
         </div>
 
-        <!-- SUB-TAB: LIBRARY (PLAYLISTS, SAVED/LIKES, CHANNEL UPLOADS, HISTORY) -->
+        <!-- SUB-TAB: LIBRARY (SHARED TOP SEARCH, ZERO DUPLICATE FILTER BAR) -->
         <div id="yt-subtab-library" class="yt-subtab-pane">
           <div class="ytm-lib-segment" id="ytm-lib-segment">
             <button type="button" class="yt-chip active" data-ytlibmode="playlists" data-action="ytLibSetMode" data-param="playlists">Playlist</button>
-            <button type="button" class="yt-chip" data-ytlibmode="likes" data-action="ytLibSetMode" data-param="likes">Bài hát đã lưu</button>
-            <button type="button" class="yt-chip" data-ytlibmode="uploads" data-action="ytLibSetMode" data-param="uploads">Kênh của tôi</button>
+            <button type="button" class="yt-chip" data-ytlibmode="likes" data-action="ytLibSetMode" data-param="likes">Đã lưu</button>
+            <button type="button" class="yt-chip" data-ytlibmode="uploads" data-action="ytLibSetMode" data-param="uploads">Kênh</button>
             <button type="button" class="yt-chip" data-ytlibmode="history" data-action="ytLibSetMode" data-param="history">Lịch sử</button>
           </div>
 
-          <div id="ytm-lib-filter-bar" class="ytm-lib-filter-bar">
-            <input type="search" id="ytm-lib-search-input" class="ytm-lib-search" placeholder="Lọc trong thư viện..." data-input-action="ytLibFilterInput">
-            <button type="button" id="ytm-lib-sort-btn" class="ytm-lib-sort-btn" data-action="ytLibCycleSort">Sắp xếp: Mặc định</button>
-          </div>
-
-          <!-- Mode: Playlists (Synced YouTube Playlists + YMS Playlists with YT tracks) -->
+          <!-- Mode: Playlists -->
           <div id="ytm-lib-playlists-pane" style="display:flex; flex-direction:column; flex:1;">
             <div id="yt-playlists-hub-view" style="display:flex; flex-direction:column; flex:1;">
               <div class="yt-toolbar-row">
                 <div style="min-width:0;">
-                  <div style="font-size:14px; font-weight:800;">Playlist YouTube</div>
-                  <div id="yt-playlists-sync-time" style="font-size:11.5px; color:var(--outline);">Playlist YouTube &amp; YMS</div>
+                  <div class="ytm-lib-heading">Playlist YouTube</div>
+                  <div id="yt-playlists-sync-time" class="ytm-lib-subline">YouTube &amp; YMS</div>
                 </div>
-                <div style="display:flex; gap:6px; align-items:center;">
-                  <button type="button" class="btn-tool" style="min-height:38px; padding:6px 10px; font-size:12px;" data-action="openYouTubePlaylistsShortcut" title="Mở Playlist Local YMS">Local PL</button>
-                  <button type="button" id="btn-yt-sync-playlists" class="btn-tool active" style="min-height:38px; padding:6px 12px; font-size:12px;" data-action="ytLibSyncPlaylists">↻ Đồng bộ</button>
+                <div class="ytm-toolbar-actions">
+                  <button type="button" id="ytm-lib-sort-btn" class="ytm-toolbar-icon-btn" data-action="ytLibCycleSort" title="Sắp xếp: Mặc định" aria-label="Sắp xếp: Mặc định">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15l5 5 5-5"/><path d="M7 9l5-5 5 5"/></svg>
+                  </button>
+                  <button type="button" class="ytm-toolbar-icon-btn" data-action="openYouTubePlaylistsShortcut" title="Mở Playlist Local YMS" aria-label="Mở Playlist Local YMS">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                  </button>
+                  <button type="button" id="btn-yt-sync-playlists" class="ytm-toolbar-icon-btn is-accent" data-action="ytLibSyncPlaylists" title="Đồng bộ playlist" aria-label="Đồng bộ playlist">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                  </button>
                 </div>
               </div>
               <div id="ytm-yms-yt-playlists-block" style="margin-bottom:14px;"></div>
@@ -1289,12 +1388,19 @@
           <div id="ytm-lib-tracks-pane" style="display:none; flex-direction:column; flex:1;">
             <div class="yt-toolbar-row" id="ytm-lib-tracks-toolbar">
               <div style="min-width:0;">
-                <div id="ytm-lib-tracks-heading" style="font-size:14px; font-weight:800;">Bài hát đã lưu</div>
-                <div id="yt-library-sync-time" style="font-size:11.5px; color:var(--outline);">Chưa đồng bộ</div>
+                <div id="ytm-lib-tracks-heading" class="ytm-lib-heading">Bài hát đã lưu</div>
+                <div id="yt-library-sync-time" class="ytm-lib-subline">Chưa đồng bộ</div>
               </div>
-              <div style="display:flex; gap:6px; align-items:center;">
-                <button type="button" id="btn-yt-clear-history" class="btn-tool" style="display:none; min-height:38px; padding:6px 10px; font-size:12px;" data-action="ytLibClearHistory">Xóa lịch sử</button>
-                <button type="button" id="btn-yt-sync-library" class="btn-tool active" style="min-height:38px; padding:6px 12px; font-size:12px;" data-action="ytLibSyncLibrary">↻ Đồng bộ</button>
+              <div class="ytm-toolbar-actions">
+                <button type="button" class="ytm-toolbar-icon-btn" data-action="ytLibCycleSort" title="Đổi thứ tự sắp xếp" aria-label="Đổi thứ tự sắp xếp">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15l5 5 5-5"/><path d="M7 9l5-5 5 5"/></svg>
+                </button>
+                <button type="button" id="btn-yt-clear-history" class="ytm-toolbar-icon-btn" style="display:none;" data-action="ytLibClearHistory" title="Xóa lịch sử" aria-label="Xóa lịch sử">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                </button>
+                <button type="button" id="btn-yt-sync-library" class="ytm-toolbar-icon-btn is-accent" data-action="ytLibSyncLibrary" title="Đồng bộ thư viện" aria-label="Đồng bộ thư viện">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
               </div>
             </div>
 
@@ -1304,15 +1410,13 @@
           </div>
         </div>
 
-        <!-- INLINE SEARCH OVERLAY (Keeps #yt-subnav-bar visible) -->
-        <div id="yt-subtab-search" class="yt-subtab-pane yt-search-overlay" aria-label="Tìm kiếm YouTube Music">
+        <!-- INLINE SEARCH OVERLAY -->
+        <div id="yt-subtab-search" class="yt-subtab-pane yt-search-overlay" aria-label="Tìm kiếm YouTube">
           <div class="yt-chips-row" id="yt-search-type-chips">
             <button type="button" class="yt-chip active" data-ytstype="all" data-action="ytSearchSetType" data-param="all">Tất cả</button>
             <button type="button" class="yt-chip" data-ytstype="video" data-action="ytSearchSetType" data-param="video">Bài hát</button>
             <button type="button" class="yt-chip" data-ytstype="playlist" data-action="ytSearchSetType" data-param="playlist">Playlist</button>
           </div>
-
-          <div class="yt-chips-row" id="yt-history-chips" style="display:none;"></div>
 
           <div id="yt-search-drilldown-bar" style="display:none; margin-bottom:8px;"></div>
 
@@ -1325,53 +1429,113 @@
   </div>
 
   <!-- MINI PLAYER -->
-  <div id="mini-player" class="mini-player" data-action="expandToFullPlayer">
+  <div id="mini-player" class="mini-player" data-action="expandToFullPlayer" style="--mini-progress: 0;">
     <img id="mini-art" class="mini-art" src="" alt="">
     <div class="mini-meta">
       <div id="mini-title-wrapper" class="marquee-container"><div id="mini-title" class="mini-title">Chưa có bài hát</div></div>
       <div id="mini-artist" class="mini-artist">YMS Music</div>
     </div>
     <div class="mini-controls" data-stop-prop="1">
-      <button type="button" id="btn-mini-play" class="btn-mini-icon" data-action="togglePlay" data-vibrate="1"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg></button>
-      <button type="button" class="btn-mini-icon" data-action="playNext" data-vibrate="1">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
+      <button type="button" class="btn-mini-icon btn-mini-skip btn-mini-prev" data-action="playPrev" data-vibrate="1" aria-label="Bài trước">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <g transform="translate(24 0) scale(-1 1)">
+            <path d="M2.5 7.45c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45zm9.7 0c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45z"></path>
+          </g>
+        </svg>
       </button>
+      <button type="button" id="btn-mini-play" class="btn-mini-icon btn-mini-play" data-action="togglePlay" data-vibrate="1" aria-label="Phát / Tạm dừng">
+        <span class="transport-morph-stack" aria-hidden="true">
+          <svg class="transport-glyph glyph-play" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8.1 5.6c0-1.35 1.48-2.18 2.63-1.48l9.8 5.95c1.12.68 1.12 2.3 0 2.98l-9.8 5.95c-1.15.7-2.63-.13-2.63-1.48V5.6z"></path>
+          </svg>
+          <svg class="transport-glyph glyph-pause" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6.5" y="4.5" width="4.4" height="15" rx="2.2"></rect>
+            <rect x="13.1" y="4.5" width="4.4" height="15" rx="2.2"></rect>
+          </svg>
+        </span>
+      </button>
+      <button type="button" class="btn-mini-icon btn-mini-skip btn-mini-next" data-action="playNext" data-vibrate="1" aria-label="Bài tiếp">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M2.5 7.45c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45zm9.7 0c0-1.18 1.28-1.9 2.28-1.29l6.1 3.75c.94.58.94 1.95 0 2.53l-6.1 3.75c-1 .61-2.28-.11-2.28-1.29V7.45z"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="mini-progress-track" aria-hidden="true">
+      <div id="mini-progress-fill" class="mini-progress-fill"></div>
     </div>
   </div>
 
-  <!-- FLOATING GLASS BOTTOM NAV (SWAPPED: YOUTUBE MUSIC & CÀI ĐẶT) -->
-  <div class="bottom-nav">
-    <button type="button" class="nav-item active" data-tab="player" data-action="setTab" data-param="player" data-vibrate="1">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"></path></svg>
+  <!-- FLOATING CAPSULE BOTTOM NAV -->
+  <nav class="bottom-nav" style="--nav-active-idx: 0;" aria-label="Điều hướng chính">
+    <div id="nav-active-indicator" class="nav-active-indicator" aria-hidden="true"></div>
+    <button type="button" class="nav-item active" data-tab="player" data-action="setTab" data-param="player" data-vibrate="1" aria-label="Player">
+      <div class="nav-pill" aria-hidden="true">
+        <svg class="nav-svg nav-icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <g transform="translate(0 0.18)">
+            <circle cx="7.37" cy="17.25" r="2.75"></circle>
+            <circle cx="16.92" cy="15.25" r="2.75"></circle>
+            <path d="M10.12 17.25V6.6a1.2 1.2 0 0 1 .9-1.16l7.15-1.79a1.2 1.2 0 0 1 1.5 1.16v10.44"></path>
+          </g>
+        </svg>
+        <svg class="nav-svg nav-icon-filled" viewBox="0 0 24 24" fill="currentColor">
+          <g transform="translate(0 0.18)">
+            <path d="M18.68 2.75l-7.6 1.9A2 2 0 0 0 9.57 6.6v7.78a3.63 3.63 0 1 0 1.43 2.87V8.42l8.12-2.03v6a3.63 3.63 0 1 0 1.43 2.86V4.7a2 2 0 0 0-1.87-1.95Z"></path>
+          </g>
+        </svg>
       </div>
-      <span data-i18n="player">Player</span>
+      <span class="nav-label" data-i18n="player">Player</span>
     </button>
-    <button type="button" class="nav-item" data-tab="lyrics" data-action="setTab" data-param="lyrics" data-vibrate="1">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"></path></svg>
+    <button type="button" class="nav-item" data-tab="lyrics" data-action="setTab" data-param="lyrics" data-vibrate="1" aria-label="Lời nhạc">
+      <div class="nav-pill" aria-hidden="true">
+        <svg class="nav-svg nav-icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 4.25h12A3.25 3.25 0 0 1 21.25 7.5v6.5A3.25 3.25 0 0 1 18 17.25h-6.65l-3.6 2.8a.7.7 0 0 1-1.13-.55v-2.25H6A3.25 3.25 0 0 1 2.75 14V7.5A3.25 3.25 0 0 1 6 4.25Z"></path>
+          <path d="M7.75 9.15h8.5M7.75 12.65h5.5"></path>
+        </svg>
+        <svg class="nav-svg nav-icon-filled" viewBox="0 0 24 24" fill="currentColor">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M6 3.5h12a4 4 0 0 1 4 4V14a4 4 0 0 1-4 4h-6.37l-3.42 2.66A1.4 1.4 0 0 1 5.95 19.55V18H6a4 4 0 0 1-4-4V7.5a4 4 0 0 1 4-4Zm1.75 4.85a.85.85 0 0 0 0 1.7h8.5a.85.85 0 1 0 0-1.7h-8.5Zm0 3.5a.85.85 0 0 0 0 1.7h5.5a.85.85 0 1 0 0-1.7h-5.5Z"></path>
+        </svg>
       </div>
-      <span data-i18n="lyrics">Lời nhạc</span>
+      <span class="nav-label" data-i18n="lyrics">Lời nhạc</span>
     </button>
-    <button type="button" class="nav-item" data-tab="folders" data-action="setTab" data-param="folders" data-vibrate="1">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"></path></svg>
+    <button type="button" class="nav-item" data-tab="folders" data-action="setTab" data-param="folders" data-vibrate="1" aria-label="Thư viện">
+      <div class="nav-pill" aria-hidden="true">
+        <svg class="nav-svg nav-icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6.75 5.15h10.5"></path>
+          <rect x="3.75" y="8.25" width="16.5" height="12" rx="3"></rect>
+          <path d="M8.75 12.65h6.5M8.75 15.85h4"></path>
+        </svg>
+        <svg class="nav-svg nav-icon-filled" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M6.75 4.25a.9.9 0 0 0 0 1.8h10.5a.9.9 0 1 0 0-1.8H6.75Z"></path>
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M6.75 7.5h10.5A3.75 3.75 0 0 1 21 11.25v6A3.75 3.75 0 0 1 17.25 21H6.75A3.75 3.75 0 0 1 3 17.25v-6A3.75 3.75 0 0 1 6.75 7.5Zm2 4.3a.85.85 0 0 0 0 1.7h6.5a.85.85 0 1 0 0-1.7h-6.5Zm0 3.2a.85.85 0 0 0 0 1.7h4a.85.85 0 1 0 0-1.7h-4Z"></path>
+        </svg>
       </div>
-      <span data-i18n="library">Thư viện</span>
+      <span class="nav-label" data-i18n="library">Thư viện</span>
     </button>
-    <button type="button" class="nav-item" data-tab="youtube" data-action="setTab" data-param="youtube" data-vibrate="1">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"></path></svg>
+    <button type="button" class="nav-item" data-tab="youtube" data-action="setTab" data-param="youtube" data-vibrate="1" aria-label="YouTube">
+      <div class="nav-pill" aria-hidden="true">
+        <svg class="nav-svg nav-icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.75" y="5.25" width="18.5" height="13.5" rx="4.5"></rect>
+          <path d="M10.45 9.15l4.95 2.85-4.95 2.85V9.15Z"></path>
+        </svg>
+        <svg class="nav-svg nav-icon-filled" viewBox="0 0 24 24" fill="currentColor">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M7.25 4.5h9.5A5.25 5.25 0 0 1 22 9.75v4.5a5.25 5.25 0 0 1-5.25 5.25h-9.5A5.25 5.25 0 0 1 2 14.25v-4.5A5.25 5.25 0 0 1 7.25 4.5Zm3.45 4.02a.75.75 0 0 0-1.12.65v5.66a.75.75 0 0 0 1.12.65l4.95-2.83a.75.75 0 0 0 0-1.3l-4.95-2.83Z"></path>
+        </svg>
       </div>
-      <span data-i18n="youtube">YouTube</span>
+      <span class="nav-label" data-i18n="youtube">YouTube</span>
     </button>
-    <button type="button" class="nav-item" data-tab="settings" data-action="setTab" data-param="settings" data-vibrate="1">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"></path></svg>
+    <button type="button" class="nav-item" data-tab="settings" data-action="setTab" data-param="settings" data-vibrate="1" aria-label="Cài đặt">
+      <div class="nav-pill" aria-hidden="true">
+        <svg class="nav-svg nav-icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.12 4.74L10.47 2.32Q12 1.85 13.53 2.32L13.88 4.74Q14.81 5.21 15.81 5.54L17.76 4.07Q19.18 4.82 19.93 6.24L18.46 8.19Q18.79 9.19 19.26 10.12L21.68 10.47Q22.15 12 21.68 13.53L19.26 13.88Q18.79 14.81 18.46 15.81L19.93 17.76Q19.18 19.18 17.76 19.93L15.81 18.46Q14.81 18.79 13.88 19.26L13.53 21.68Q12 22.15 10.47 21.68L10.12 19.26Q9.19 18.79 8.19 18.46L6.24 19.93Q4.82 19.18 4.07 17.76L5.54 15.81Q5.21 14.81 4.74 13.88L2.32 13.53Q1.85 12 2.32 10.47L4.74 10.12Q5.21 9.19 5.54 8.19L4.07 6.24Q4.82 4.82 6.24 4.07L8.19 5.54Q9.19 5.21 10.12 4.74Z"></path>
+          <circle cx="12" cy="12" r="3.1"></circle>
+        </svg>
+        <svg class="nav-svg nav-icon-filled" viewBox="0 0 24 24" fill="currentColor">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M10.12 4.74L10.47 2.32Q12 1.85 13.53 2.32L13.88 4.74Q14.81 5.21 15.81 5.54L17.76 4.07Q19.18 4.82 19.93 6.24L18.46 8.19Q18.79 9.19 19.26 10.12L21.68 10.47Q22.15 12 21.68 13.53L19.26 13.88Q18.79 14.81 18.46 15.81L19.93 17.76Q19.18 19.18 17.76 19.93L15.81 18.46Q14.81 18.79 13.88 19.26L13.53 21.68Q12 22.15 10.47 21.68L10.12 19.26Q9.19 18.79 8.19 18.46L6.24 19.93Q4.82 19.18 4.07 17.76L5.54 15.81Q5.21 14.81 4.74 13.88L2.32 13.53Q1.85 12 2.32 10.47L4.74 10.12Q5.21 9.19 5.54 8.19L4.07 6.24Q4.82 4.82 6.24 4.07L8.19 5.54Q9.19 5.21 10.12 4.74ZM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z"></path>
+        </svg>
       </div>
-      <span data-i18n="settings">Cài đặt</span>
+      <span class="nav-label" data-i18n="settings">Cài đặt</span>
     </button>
-  </div>
+  </nav>
 
   <!-- MAIN PLAYER FLOATING MORE MENU -->
   <div id="player-more-backdrop" class="player-more-backdrop" data-action="closePlayerMoreMenu" aria-hidden="true"></div>
@@ -1408,6 +1572,22 @@
         </span>
         <span class="player-more-label" id="player-more-shuffle-label" data-i18n="pm_shuffle">Trộn bài</span>
       </button>
+    </div>
+  </div>
+
+  <!-- LYRICS QUICK SETTINGS POPOVER -->
+  <div id="lyrics-quick-backdrop" class="lyrics-quick-backdrop" data-action="closeLyricsQuickPopover" aria-hidden="true"></div>
+  <div id="lyrics-quick-popover" class="lyrics-quick-popover" role="dialog" aria-labelledby="btn-lrc-quick-settings" aria-hidden="true">
+    <div class="lq-section">
+      <div class="lq-row-head">
+        <span class="lq-label">Độ trễ đồng bộ</span>
+        <button type="button" class="lq-reset-btn" data-action="resetOffset" title="Đặt lại độ trễ">↺ Đặt lại</button>
+      </div>
+      <div class="lq-stepper">
+        <button type="button" class="lq-step-btn" data-action="adjustOffset" data-param="-0.5" title="Lùi lời 0.5s" aria-label="Lùi lời 0.5 giây">−0.5s</button>
+        <span id="offset-val" class="lq-value">0.0s</span>
+        <button type="button" class="lq-step-btn" data-action="adjustOffset" data-param="0.5" title="Tiến lời 0.5s" aria-label="Tiến lời 0.5 giây">+0.5s</button>
+      </div>
     </div>
   </div>
 
@@ -1580,8 +1760,9 @@
         <div id="queue-sheet-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-top:2px;">0 bài hát</div>
       </div>
       <div style="display:flex; gap:6px; flex-shrink:0;">
-        <button type="button" class="btn-tool" style="padding:6px 10px; font-size:11.5px;" data-action="queueToggleShuffle">Trộn bài</button>
-        <button type="button" class="btn-tool" style="padding:6px 10px; font-size:11.5px;" data-action="closeAllOverlays">Đóng</button>
+        <button type="button" class="btn-tool queue-hdr-btn" data-action="queueToggleShuffle">Trộn bài</button>
+        <button type="button" id="btn-queue-clear-upcoming" class="btn-tool queue-hdr-btn queue-hdr-danger" data-action="queueClearUpcoming" title="Xóa các bài sắp phát sau bài hiện tại">Xóa tiếp</button>
+        <button type="button" class="btn-tool queue-hdr-btn" data-action="closeAllOverlays">Đóng</button>
       </div>
     </div>
     <div id="queue-list-container" class="queue-list-scroll"></div>

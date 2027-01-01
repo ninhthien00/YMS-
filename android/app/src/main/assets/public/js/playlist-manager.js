@@ -1241,6 +1241,7 @@ function removeItemFromPlaylist(playlistId, itemIdx, e) {
    LEVEL 1 <-> LEVEL 2 POWERAMP NAVIGATION & SORT / VIEW TOGGLES
    -------------------------------------------------------------------------- */
 function openPlaylistDetailView(playlistId) {
+  if (typeof window.saveLibScrollPos === 'function') window.saveLibScrollPos('playlists');
   exitPlaylistHubMultiSelectMode(true);
   activePlaylistDetailId = playlistId;
   lastPlaylistNavDirection = 'open';
@@ -1264,8 +1265,7 @@ function closePlaylistDetailView() {
   if (searchInp) searchInp.value = '';
   updateLibrarySearchPlaceholderForCategory();
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  const libTab = document.getElementById('tab-folders');
-  if (libTab) libTab.scrollTop = 0;
+  if (typeof window.restoreLibScrollPos === 'function') window.restoreLibScrollPos('playlists');
   vibrate();
 }
 
@@ -2184,6 +2184,11 @@ renderLibraryView = function(expandAll = false) {
       toolbarSlot._lastToolbarHtml = '';
       toolbarSlot.innerHTML = '';
     }
+    const navThumbEl = document.getElementById('lib-nav-indicator');
+    if (navThumbEl && !navThumbEl.classList.contains('is-ready') && typeof window.syncLibNavIndicator === 'function') {
+      requestAnimationFrame(() => window.syncLibNavIndicator(true));
+    }
+    if (typeof syncLibSearchClearState === 'function') syncLibSearchClearState();
     if (typeof updateAlphaIndexVisibility === 'function') updateAlphaIndexVisibility();
     ensurePlaylistLazyScrollListener();
     if (!box) return;
@@ -2242,6 +2247,7 @@ renderLibraryView = function(expandAll = false) {
 
       const wrap = document.createElement('div');
       wrap.className = `pa-pl-shell${animCls ? ' ' + animCls : ''}`;
+      if (animCls && typeof window.bindLibViewAnimCleanup === 'function') window.bindLibViewAnimCleanup(wrap);
 
       const backBar = document.createElement('div');
       backBar.className = 'pa-pl-back-bar';
@@ -2274,7 +2280,7 @@ renderLibraryView = function(expandAll = false) {
           <div class="pa-pl-primary-cta-group">
             <button type="button" class="pa-pl-cta-play" onclick="playFavoritesPlaylist(false)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-              <span>Phát</span>
+              <span>Phát tất cả</span>
             </button>
             <button type="button" class="pa-pl-cta-shuffle ${isShuffle && qState.playlistId === FAVORITES_PLAYLIST_ID ? 'active' : ''}" onclick="playFavoritesPlaylist(true)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
@@ -2458,6 +2464,7 @@ renderLibraryView = function(expandAll = false) {
 
       const wrap = document.createElement('div');
       wrap.className = `pa-pl-shell${animCls ? ' ' + animCls : ''}`;
+      if (animCls && typeof window.bindLibViewAnimCleanup === 'function') window.bindLibViewAnimCleanup(wrap);
 
       const backBar = document.createElement('div');
       backBar.className = 'pa-pl-back-bar';
@@ -2487,7 +2494,7 @@ renderLibraryView = function(expandAll = false) {
           <div class="pa-pl-primary-cta-group">
             <button type="button" class="pa-pl-cta-play" onclick="playEntirePlaylist('${escapeHtml(pl.id)}', false)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-              <span>Phát</span>
+              <span>Phát tất cả</span>
             </button>
             <button type="button" class="pa-pl-cta-shuffle ${isShuffle && qState.playlistId === pl.id ? 'active' : ''}" onclick="playEntirePlaylist('${escapeHtml(pl.id)}', true)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>

@@ -2022,32 +2022,115 @@ function sortGroupsByMode(groups, mode = libGroupSortMode) {
   return list;
 }
 
+const libScrollMap = Object.create(null);
+let _libNavResizeBound = false;
+let _libNavResizeTimer = null;
+
+function getLibScrollKey() {
+  if (currentLibCategory === 'playlists' && typeof activePlaylistDetailId !== 'undefined' && activePlaylistDetailId) {
+    return 'pl:' + activePlaylistDetailId;
+  }
+  if (activeLibGroupDetail && activeLibGroupDetail.category) {
+    return 'detail:' + activeLibGroupDetail.category + ':' + activeLibGroupDetail.key;
+  }
+  return String(currentLibCategory || 'songs');
+}
+
+function saveLibScrollPos(keyOverride = null) {
+  const libTab = document.getElementById('tab-folders');
+  if (!libTab) return;
+  const key = keyOverride || getLibScrollKey();
+  libScrollMap[key] = libTab.scrollTop || 0;
+}
+window.saveLibScrollPos = saveLibScrollPos;
+
+function restoreLibScrollPos(keyOverride = null) {
+  const libTab = document.getElementById('tab-folders');
+  if (!libTab) return;
+  const key = keyOverride || getLibScrollKey();
+  const targetTop = typeof libScrollMap[key] === 'number' ? libScrollMap[key] : 0;
+  libTab.scrollTop = targetTop;
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      const el = document.getElementById('tab-folders');
+      if (el && (el.scrollTop !== targetTop)) el.scrollTop = targetTop;
+    });
+  }
+}
+window.restoreLibScrollPos = restoreLibScrollPos;
+
+function syncLibNavIndicator(instant = false) {
+  const nav = document.getElementById('lib-nav-pills');
+  const thumb = document.getElementById('lib-nav-indicator');
+  if (!nav || !thumb) return;
+  const activePill = nav.querySelector('.lib-pill.active');
+  if (!activePill || !activePill.offsetWidth) return;
+
+  const x = activePill.offsetLeft;
+  const w = activePill.offsetWidth;
+  if (instant) {
+    thumb.style.transition = 'none';
+    thumb.style.width = `${w}px`;
+    thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+    void thumb.offsetWidth;
+    thumb.style.transition = '';
+  } else {
+    thumb.style.width = `${w}px`;
+    thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+  }
+  thumb.classList.add('is-ready');
+  nav.classList.add('has-sliding-thumb');
+
+  if (!_libNavResizeBound) {
+    _libNavResizeBound = true;
+    window.addEventListener('resize', () => {
+      if (_libNavResizeTimer) clearTimeout(_libNavResizeTimer);
+      _libNavResizeTimer = setTimeout(() => {
+        if (document.getElementById('tab-folders')?.classList.contains('active')) {
+          syncLibNavIndicator(true);
+        }
+      }, 90);
+    }, { passive: true });
+  }
+}
+window.syncLibNavIndicator = syncLibNavIndicator;
+
+function bindLibViewAnimCleanup(el) {
+  if (!el || !el.classList || (!el.classList.contains('pa-view-enter-right') && !el.classList.contains('pa-view-enter-left'))) return;
+  el.addEventListener('animationend', () => {
+    el.classList.remove('pa-view-enter-right', 'pa-view-enter-left');
+  }, { once: true });
+}
+window.bindLibViewAnimCleanup = bindLibViewAnimCleanup;
+
+function syncLibSearchClearState() {
+  const wrap = document.getElementById('lib-search-wrap');
+  const inp = document.getElementById('search-input');
+  if (!wrap) return;
+  const hasQuery = !!(inp && inp.value && inp.value.trim().length > 0);
+  wrap.classList.toggle('has-query', hasQuery);
+}
+
 function toggleLibrarySearchBar(forceOpen = null) {
   const wrap = document.getElementById('lib-search-wrap');
   const inp = document.getElementById('search-input');
-  const hdrBtn = document.getElementById('btn-lib-search-toggle');
   if (!wrap) return;
-  const shouldOpen = forceOpen !== null ? !!forceOpen : !wrap.classList.contains('open');
-  wrap.classList.toggle('open', shouldOpen);
-  if (hdrBtn) hdrBtn.classList.toggle('active', shouldOpen);
-  if (shouldOpen && inp) {
+  wrap.classList.add('open');
+  if (forceOpen !== false && inp) {
     setTimeout(() => { inp.focus(); }, 40);
-  } else if (!shouldOpen && inp && inp.value) {
-    inp.value = '';
-    renderLibraryView();
   }
-  if (typeof renderLibToolbarFromState === 'function') renderLibToolbarFromState();
+  syncLibSearchClearState();
   vibrate();
 }
 
 function clearLibrarySearch(close = false) {
   const inp = document.getElementById('search-input');
   const wrap = document.getElementById('lib-search-wrap');
-  const hdrBtn = document.getElementById('btn-lib-search-toggle');
   if (inp) inp.value = '';
-  if (close && wrap) {
-    wrap.classList.remove('open');
-    if (hdrBtn) hdrBtn.classList.remove('active');
+  if (wrap) wrap.classList.add('open');
+  syncLibSearchClearState();
+  if (inp && !close) {
+    try { inp.focus({ preventScroll: true }); } catch (_) {}
   }
   renderLibraryView();
   vibrate();
@@ -2086,13 +2169,17 @@ function updateAlphaIndexVisibility(tabNameOverride = null) {
 
 function setLibCategoryBase(cat, btn) {
   if (cat === 'favs') {
+    saveLibScrollPos();
     window.currentLibCategory = 'playlists';
     if (typeof window !== 'undefined') window.activePlaylistDetailId = '__yms_favorites__';
     btn = document.querySelector('#lib-nav-pills .lib-pill[data-cat="playlists"]');
     document.querySelectorAll('.lib-pill').forEach(b => b.classList.remove('active'));
     if (btn) btn.classList.add('active');
+    syncLibNavIndicator(false);
     exitLocalMultiSelectMode(true);
     renderLibraryView();
+    const libTab = document.getElementById('tab-folders');
+    if (libTab) libTab.scrollTop = 0;
     vibrate();
     return;
   }
@@ -2103,7 +2190,9 @@ function setLibCategoryBase(cat, btn) {
     if (typeof openLibOptionsSheet === 'function') openLibOptionsSheet('tracks');
     return;
   }
-  if (cat !== currentLibCategory) {
+  const switchingCat = (cat !== currentLibCategory);
+  if (switchingCat) {
+    saveLibScrollPos();
     activeLibGroupDetail = null;
     libNavDirection = 'none';
   }
@@ -2111,18 +2200,26 @@ function setLibCategoryBase(cat, btn) {
     btn = document.querySelector(`#lib-nav-pills .lib-pill[data-cat="${cat}"]`);
   }
   window.currentLibCategory = cat;
+  if (['songs', 'folders', 'artists', 'albums', 'playlists'].indexOf(cat) !== -1 && typeof safeSetStorage === 'function') {
+    safeSetStorage('yms_lib_cat', cat);
+  }
   const chunkSz = getLibChunkSize();
   libRenderLimit = chunkSz;
   libGroupRenderLimit = chunkSz;
   document.querySelectorAll('.lib-pill').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
+  syncLibNavIndicator(false);
   exitLocalMultiSelectMode(true);
   renderLibraryView();
+  if (switchingCat) {
+    restoreLibScrollPos(cat);
+  }
   vibrate();
 }
 var setLibCategory = setLibCategoryBase;
 
 function openLocalCategoryDetail(category, key, title, sub = '') {
+  saveLibScrollPos(currentLibCategory);
   activeLibGroupDetail = { category, key, title, sub };
   libNavDirection = 'open';
   libRenderLimit = getLibChunkSize();
@@ -2139,8 +2236,7 @@ function closeLocalCategoryDetail() {
   libNavDirection = 'back';
   libRenderLimit = getLibChunkSize();
   renderLibraryView();
-  const libTab = document.getElementById('tab-folders');
-  if (libTab) libTab.scrollTop = 0;
+  restoreLibScrollPos(currentLibCategory);
   vibrate();
 }
 
@@ -2318,33 +2414,55 @@ function renderLibToolbarFromState() {
   const isGroupGridCat = !inDetail && (currentLibCategory === 'folders' || currentLibCategory === 'albums' || currentLibCategory === 'artists');
   const filterActive = hasActiveLibFilters();
 
-  const nextHtml = `
-    <div class="pa-lib-toolbar">
-      <div class="pa-toolbar-group">
-        <button type="button" class="pa-tool-btn primary" onclick="playCurrentLibContext(true)" title="Phát ngẫu nhiên">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
-          <span>Trộn</span>
-        </button>
-        <button type="button" class="pa-tool-btn" onclick="playCurrentLibContext(false)" title="Phát tất cả">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-          <span>Phát</span>
-        </button>
-        ${!isGroupGridCat ? `
-          <button type="button" class="pa-tool-btn ${isLocalMultiSelectMode ? 'active' : ''}" onclick="toggleLocalMultiSelectMode()" title="Chọn nhiều bài">☑ Chọn</button>
-        ` : ''}
-      </div>
-      <div class="pa-toolbar-group">
-        ${(!inDetail && currentLibCategory === 'albums') ? `
-          <button type="button" class="pa-tool-btn icon-only" onclick="toggleLibAlbumViewMode()" title="Chuyển Lưới / Danh sách">
-            ${libAlbumViewMode === 'grid'
-              ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>'
-              : '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></svg>'}
-          </button>
-        ` : ''}
-        <button type="button" class="pa-tool-btn ${filterActive ? 'active' : ''}" onclick="openLibOptionsSheet('${isGroupGridCat ? 'groups' : 'tracks'}')" title="Sắp xếp & Bộ lọc">⇅ Lọc${filterActive ? ' •' : ''}</button>
-      </div>
-    </div>
+  const sortBtnHtml = `
+    <button type="button" class="pa-tool-btn ${filterActive ? 'active' : ''}" onclick="openLibOptionsSheet('${isGroupGridCat ? 'groups' : 'tracks'}')" title="Sắp xếp & Bộ lọc" aria-label="Sắp xếp & Bộ lọc">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15l5 5 5-5"/><path d="M7 9l5-5 5 5"/></svg>
+      <span>Sắp xếp${filterActive ? ' •' : ''}</span>
+    </button>
   `;
+  const selectBtnHtml = !isGroupGridCat ? `
+    <button type="button" class="pa-tool-btn icon-only ${isLocalMultiSelectMode ? 'active' : ''}" onclick="toggleLocalMultiSelectMode()" title="Chọn nhiều bài" aria-label="Chọn nhiều bài">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    </button>
+  ` : '';
+  const albumViewBtnHtml = (!inDetail && currentLibCategory === 'albums') ? `
+    <button type="button" class="pa-tool-btn icon-only" onclick="toggleLibAlbumViewMode()" title="Chuyển Lưới / Danh sách" aria-label="Chuyển Lưới / Danh sách">
+      ${libAlbumViewMode === 'grid'
+        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></svg>'}
+    </button>
+  ` : '';
+
+  const nextHtml = inDetail
+    ? `
+      <div class="pa-lib-toolbar is-compact">
+        <div class="pa-toolbar-group">
+          ${selectBtnHtml}
+          ${sortBtnHtml}
+        </div>
+      </div>
+    `
+    : `
+      <div class="pa-lib-toolbar">
+        <div class="pa-toolbar-cta-pair">
+          <button type="button" class="pa-tool-btn primary" onclick="playCurrentLibContext(false)" title="Phát tất cả">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <span>Phát tất cả</span>
+          </button>
+          <button type="button" class="pa-tool-btn" onclick="playCurrentLibContext(true)" title="Trộn bài">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+            <span>Trộn bài</span>
+          </button>
+        </div>
+        <div class="pa-toolbar-group">
+          ${albumViewBtnHtml}
+          ${selectBtnHtml}
+          <button type="button" class="pa-tool-btn icon-only ${filterActive ? 'active' : ''}" onclick="openLibOptionsSheet('${isGroupGridCat ? 'groups' : 'tracks'}')" title="Sắp xếp & Bộ lọc" aria-label="Sắp xếp & Bộ lọc">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15l5 5 5-5"/><path d="M7 9l5-5 5 5"/></svg>
+          </button>
+        </div>
+      </div>
+    `;
   if (slot._lastToolbarHtml === nextHtml) return;
   slot._lastToolbarHtml = nextHtml;
   slot.innerHTML = nextHtml;
@@ -2426,11 +2544,10 @@ function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
   const normChar = getFirstAlphaChar(song.title);
 
   const card = document.createElement('div');
-  card.className = `song-card${isSelected ? ' is-selected' : ''}${song.missing ? ' is-missing' : ''}`;
+  card.className = `song-card${isCurrent ? ' is-playing' : ''}${isSelected ? ' is-selected' : ''}${song.missing ? ' is-missing' : ''}`;
   card.setAttribute('data-firstchar', normChar);
   card.dataset.songKey = song.key;
   card.dataset.songId = String(song.id);
-  card.style.borderColor = isCurrent ? 'var(--primary)' : (isSelected ? 'var(--primary)' : 'var(--glass-border)');
 
   const checkbox = document.createElement('span');
   checkbox.className = `pa-pl-checkbox${isSelected ? ' checked' : ''}`;
@@ -2455,7 +2572,7 @@ function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
   const info = document.createElement('div');
   info.className = 'song-info';
   info.innerHTML = `
-    <span class="song-card-title" style="${isCurrent ? 'color:var(--primary);' : ''}">${escapeHtml(song.title)}</span>
+    <span class="song-card-title">${escapeHtml(song.title)}</span>
     <span class="song-card-sub">${fmtBadge}<span>${escapeHtml(song.artist)}${durLabel}</span></span>
   `;
 
@@ -2579,10 +2696,9 @@ function renderAlbumGridCard(group, idx) {
 
 function patchLibraryRenderedSelectionAndActive(box) {
   if (!box) return;
-  const listWrap = box.querySelector('.pa-local-multiselect-active') || box.querySelector('div');
   const cards = box.querySelectorAll('.song-card[data-song-key]');
   if (cards.length && cards[0].parentElement) {
-    cards[0].parentElement.className = isLocalMultiSelectMode ? 'pa-local-multiselect-active' : '';
+    cards[0].parentElement.classList.toggle('pa-local-multiselect-active', !!isLocalMultiSelectMode);
   }
   const activeId = (typeof curIndex === 'number') ? curIndex : -1;
   const isLocalPlaying = !!(typeof audio !== 'undefined' && audio && !audio.paused);
@@ -2593,19 +2709,16 @@ function patchLibraryRenderedSelectionAndActive(box) {
     const isSel = selectedLocalSongKeys.has(key);
     const isCurrent = (songId === activeId);
     card.classList.toggle('is-selected', isSel);
+    card.classList.toggle('is-playing', isCurrent);
+    if (card.style.borderColor) card.style.borderColor = '';
     const cb = card.querySelector('.pa-pl-checkbox');
     if (cb) {
       cb.classList.toggle('checked', isSel);
       const nextChk = isSel ? '✓' : '';
       if (cb.innerText !== nextChk) cb.innerText = nextChk;
     }
-    const nextBorder = isCurrent ? 'var(--primary)' : (isSel ? 'var(--primary)' : 'var(--glass-border)');
-    if (card.style.borderColor !== nextBorder) card.style.borderColor = nextBorder;
     const titleEl = card.querySelector('.song-card-title');
-    if (titleEl) {
-      const nextCol = isCurrent ? 'var(--primary)' : '';
-      if (titleEl.style.color !== nextCol) titleEl.style.color = nextCol;
-    }
+    if (titleEl && titleEl.style.color) titleEl.style.color = '';
     const eq = card.querySelector('.eq-wave');
     if (eq) eq.classList.toggle('playing', isCurrent && isLocalPlaying);
   }
@@ -2622,6 +2735,11 @@ function renderLibraryViewBase(expandAll = false) {
   }
   window._libViewDirty = false;
   initLibraryDelegatedEvents();
+  syncLibSearchClearState();
+  const navThumbEl = document.getElementById('lib-nav-indicator');
+  if (navThumbEl && !navThumbEl.classList.contains('is-ready')) {
+    requestAnimationFrame(() => syncLibNavIndicator(true));
+  }
   const box = getLibDomRef('song-list');
   if (box) box._plRenderSig = '';
   updateAlphaIndexVisibility();
@@ -2633,7 +2751,7 @@ function renderLibraryViewBase(expandAll = false) {
     if (box) {
       if (box._libRenderSig === 'empty' && box.firstElementChild) return;
       box._libRenderSig = 'empty';
-      box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+ Nguồn nhạc</b> để chọn bài hoặc quét thư mục.</div>`;
+      box.innerHTML = `<div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm nút <b>+</b> góc trên bên phải để thêm nguồn nhạc.</div>`;
     }
     return;
   }
@@ -2669,7 +2787,10 @@ function renderLibraryViewBase(expandAll = false) {
     if (box) box._libRenderSig = detailSig;
 
     const wrap = document.createElement('div');
-    if (animCls) wrap.className = animCls;
+    if (animCls) {
+      wrap.className = animCls;
+      bindLibViewAnimCleanup(wrap);
+    }
 
     const catBackNames = { folders: 'Tất cả Thư mục', albums: 'Tất cả Album', artists: 'Tất cả Ca sĩ', genres: 'Tất cả Thể loại' };
     const backBar = document.createElement('div');
@@ -2698,7 +2819,7 @@ function renderLibraryViewBase(expandAll = false) {
     hero.innerHTML = `
       <div class="pa-pl-hero-top">
         <div class="pa-pl-mosaic pa-pl-hero-art">
-          <img src="${escapeHtml(heroCover)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img src="${escapeHtml(heroCover)}" loading="lazy" decoding="async" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
         </div>
         <div class="pa-pl-hero-meta">
           <div class="pa-pl-hero-title">${escapeHtml(d.title)}</div>
@@ -2707,6 +2828,18 @@ function renderLibraryViewBase(expandAll = false) {
             <span class="pa-pl-stat-chip accent">${groupSongs.length} bài hát</span>
             ${totalSec > 0 ? `<span class="pa-pl-stat-chip">${durStr}</span>` : ''}
           </div>
+        </div>
+      </div>
+      <div class="pa-pl-actions-bar">
+        <div class="pa-pl-primary-cta-group">
+          <button type="button" class="pa-pl-cta-play" onclick="playCurrentLibContext(false)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <span>Phát tất cả</span>
+          </button>
+          <button type="button" class="pa-pl-cta-shuffle" onclick="playCurrentLibContext(true)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.45 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+            <span>Trộn bài</span>
+          </button>
         </div>
       </div>
     `;
@@ -2730,7 +2863,7 @@ function renderLibraryViewBase(expandAll = false) {
     }
 
     const listEl = document.createElement('div');
-    listEl.className = isLocalMultiSelectMode ? 'pa-local-multiselect-active' : '';
+    listEl.className = `lib-flat-list${isLocalMultiSelectMode ? ' pa-local-multiselect-active' : ''}`;
     slice.forEach(song => listEl.appendChild(buildLocalSongCardEl(song, groupSongs, d.title)));
     wrap.appendChild(listEl);
 
@@ -2780,7 +2913,10 @@ function renderLibraryViewBase(expandAll = false) {
     if (box) box._libRenderSig = groupsSig;
 
     const wrap = document.createElement('div');
-    if (backAnimCls) wrap.className = backAnimCls;
+    if (backAnimCls) {
+      wrap.className = backAnimCls;
+      bindLibViewAnimCleanup(wrap);
+    }
 
     const catNames = { folders: 'Thư mục nhạc', albums: 'Album', artists: 'Nghệ sĩ' };
     const hdr = document.createElement('div');
@@ -2862,7 +2998,7 @@ function renderLibraryViewBase(expandAll = false) {
   frag.appendChild(header);
 
   const listContainer = document.createElement('div');
-  listContainer.className = isLocalMultiSelectMode ? 'pa-local-multiselect-active' : '';
+  listContainer.className = `lib-flat-list${isLocalMultiSelectMode ? ' pa-local-multiselect-active' : ''}`;
   slice.forEach(song => listContainer.appendChild(buildLocalSongCardEl(song, filtered, queueCtxTitle)));
   frag.appendChild(listContainer);
 
@@ -2972,6 +3108,7 @@ function initAlphabetScrubber() {
 
 let searchDebounceTimer = null;
 function debouncedFilterSongs() {
+  syncLibSearchClearState();
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
     const chunkSz = getLibChunkSize();
@@ -3054,11 +3191,10 @@ function updateLibraryNowPlayingState() {
     if (id < 0) return;
     const card = box.querySelector(`.song-card[data-song-id="${id}"]`);
     if (!card) return;
-    const key = card.dataset.songKey || '';
-    const isSel = selectedLocalSongKeys.has(key);
-    card.style.borderColor = on ? 'var(--primary)' : (isSel ? 'var(--primary)' : 'var(--glass-border)');
+    card.classList.toggle('is-playing', !!on);
+    if (card.style.borderColor) card.style.borderColor = '';
     const titleEl = card.querySelector('.song-card-title');
-    if (titleEl) titleEl.style.color = on ? 'var(--primary)' : '';
+    if (titleEl && titleEl.style.color) titleEl.style.color = '';
     const eq = card.querySelector('.eq-wave');
     if (eq) eq.classList.toggle('playing', on && isLocalPlaying);
   };

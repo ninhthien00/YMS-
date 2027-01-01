@@ -172,8 +172,11 @@
       ready: 'Sẵn sàng', playing: 'Đang phát', paused: 'Tạm dừng',
       songs: 'Bài hát', folders: 'Thư mục', artists: 'Nghệ sĩ', albums: 'Album',
       genres: 'Thể loại', playlists: 'Playlist',
-      set_grp_appearance: 'Giao diện & Âm thanh', set_grp_lyrics: 'Lời bài hát & Cửa sổ nổi',
+      set_grp_appearance: 'Giao diện & Nền', set_grp_audio: 'Âm thanh & Sóng nhạc',
+      set_grp_lyrics: 'Lời bài hát & PiP',
       set_grp_sources: 'Tài khoản & Nguồn nhạc', set_grp_system: 'Hệ thống & Sao lưu',
+      set_quick_theme: 'Chủ đề', set_quick_dynart: 'Màu bìa', set_quick_navlabels: 'Nhãn tab',
+      set_quick_layout: 'Kiểu Player', set_quick_eq: 'EQ', set_quick_viz: 'Visualizer',
       grp_player_ui: 'Giao diện & Trình phát', player_layout: 'Kiểu trình phát',
       cover_size: 'Kích thước ảnh cover',
       vinyl_cover_rotate: 'Xoay ảnh cover theo đĩa',
@@ -183,6 +186,8 @@
       waveform_height_reset: 'Đặt lại',
       theme_mode: 'Chủ đề màu', blur_intensity: 'Cường độ Blur nền',
       dynamic_art: 'Đổi màu nền theo ảnh bìa',
+      nav_show_labels: 'Hiển thị nhãn thanh tab',
+      nav_show_labels_sub: 'Khi tắt sẽ ẩn chữ và phóng to icon cho gọn mắt',
       grp_bg_settings: 'Kiểu nền',
       bg_collapsible_sub: 'Tùy chỉnh phong cách và hiệu ứng nền Player',
       bg_advanced_btn: 'Cài đặt nâng cao cho nền',
@@ -204,7 +209,7 @@
       dyn_bg_speed: 'Animation Speed (Tốc độ nền động)',
       dyn_bg_speed_sub: 'Tốc độ chuyển động quỹ đạo của các vùng màu nền',
       dyn_bg_beat_sync: 'Chuyển động nền theo nhịp nhạc',
-      dyn_bg_beat_sync_sub: 'Nền động phản ứng nhẹ theo nhịp bass ở hiệu năng cao; tự trôi êm ở mức thấp hơn',
+      dyn_bg_beat_sync_sub: 'Nền động phản ứng nhẹ theo nhịp bass trên màn hình phát (hiệu năng cao); tự trôi êm khi xem lời',
       dyn_bg_beat_sync_sub_auto_low: 'Đang dùng chế độ trôi chậm êm để ưu tiên độ mượt (sẽ tự bật theo nhịp khi chuyển lên hiệu năng cao)',
       dyn_bg_visibility: 'Mức độ hiển thị nền động',
       dyn_bg_visibility_sub: 'Điều chỉnh độ nổi bật của các lớp màu động so với nội dung',
@@ -278,8 +283,11 @@
       ready: 'Ready', playing: 'Playing', paused: 'Paused',
       songs: 'Songs', folders: 'Folders', artists: 'Artists', albums: 'Albums',
       genres: 'Genres', playlists: 'Playlists',
-      set_grp_appearance: 'Appearance & Audio', set_grp_lyrics: 'Lyrics & Floating Window',
+      set_grp_appearance: 'Appearance & Backdrop', set_grp_audio: 'Audio & Visualizer',
+      set_grp_lyrics: 'Lyrics & PiP',
       set_grp_sources: 'Accounts & Sources', set_grp_system: 'System & Backup',
+      set_quick_theme: 'Theme', set_quick_dynart: 'Art Tint', set_quick_navlabels: 'Tab Labels',
+      set_quick_layout: 'Player Style', set_quick_eq: 'EQ', set_quick_viz: 'Visualizer',
       grp_player_ui: 'Display & Appearance', player_layout: 'Player Layout',
       cover_size: 'Cover Art Size',
       vinyl_cover_rotate: 'Rotate Cover with Vinyl',
@@ -289,6 +297,8 @@
       waveform_height_reset: 'Reset',
       theme_mode: 'Theme Mode', blur_intensity: 'Backdrop Blur Intensity',
       dynamic_art: 'Dynamic cover backdrop',
+      nav_show_labels: 'Show Tab Bar Labels',
+      nav_show_labels_sub: 'Hides text and enlarges icons for a cleaner bar',
       grp_bg_settings: 'Background Style',
       bg_collapsible_sub: 'Customize player background style and effects',
       bg_advanced_btn: 'Advanced background settings',
@@ -310,7 +320,7 @@
       dyn_bg_speed: 'Animation Speed',
       dyn_bg_speed_sub: 'Orbital motion speed of animated artwork color regions',
       dyn_bg_beat_sync: 'Beat-Reactive Background Motion',
-      dyn_bg_beat_sync_sub: 'Gently pulses with bass on High performance; drifts calmly on lower tiers',
+      dyn_bg_beat_sync_sub: 'Gently pulses with bass on the Player screen (High performance); drifts calmly on Lyrics',
       dyn_bg_beat_sync_sub_auto_low: 'Using calm slow drift for smoothness (auto-enables beat pulse on High performance)',
       dyn_bg_visibility: 'Dynamic Background Visibility',
       dyn_bg_visibility_sub: 'Balance dynamic color presence without overpowering foreground UI',
@@ -433,6 +443,20 @@
 
   root.isDynamicArtEnabled = safeGetStorage('yms_dynamic_art', 'true') !== 'false';
   root.isVinylCoverRotateEnabled = safeGetStorage('yms_vinyl_cover_rotate', 'true') !== 'false';
+  root.navShowLabels = safeGetStorage('yms_nav_show_labels', 'true') !== 'false';
+  root.setNavShowLabels = function (enabled, skipPersist) {
+    var show = !!enabled;
+    root.navShowLabels = show;
+    if (!skipPersist) safeSetStorage('yms_nav_show_labels', show ? 'true' : 'false');
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('nav-hide-labels', !show);
+    }
+    var tog = (typeof document !== 'undefined') ? document.getElementById('toggle-nav-labels') : null;
+    if (tog && tog.checked !== show) tog.checked = show;
+    if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.refreshSummaries === 'function') {
+      root.YMSSettings.refreshSummaries();
+    }
+  };
   root.isLyricAnimEnabled = safeGetStorage('yms_lyric_anim', 'true') !== 'false';
   var parsedAnimSpeed = parseFloat(safeGetStorage('yms_lrc_anim_speed', '1'));
   root.lyricAnimSpeed = isFinite(parsedAnimSpeed)
@@ -679,6 +703,53 @@
     }
   };
 
+  function positionSegmentedThumb(box, instant) {
+    if (!box) return;
+    var activeBtn = box.querySelector('.seg-btn.active');
+    var thumb = box.querySelector('.seg-active-thumb');
+    if (!activeBtn) {
+      if (thumb) {
+        thumb.style.opacity = '0';
+        thumb.classList.remove('is-ready');
+      }
+      box.classList.remove('has-sliding-thumb');
+      return;
+    }
+    var boxRect = box.getBoundingClientRect();
+    if (!boxRect.width || !activeBtn.offsetWidth) {
+      return;
+    }
+    if (!thumb) {
+      thumb = document.createElement('span');
+      thumb.className = 'seg-active-thumb';
+      thumb.setAttribute('aria-hidden', 'true');
+      box.insertBefore(thumb, box.firstChild);
+    }
+    var btnLeft = activeBtn.offsetLeft;
+    var btnWidth = activeBtn.offsetWidth;
+    if (instant || !thumb.classList.contains('is-ready')) {
+      thumb.style.transition = 'none';
+      thumb.style.width = btnWidth + 'px';
+      thumb.style.transform = 'translate3d(' + btnLeft + 'px, 0, 0)';
+      thumb.classList.add('is-ready');
+      box.classList.add('has-sliding-thumb');
+      thumb.offsetWidth;
+      thumb.style.transition = '';
+    } else {
+      box.classList.add('has-sliding-thumb');
+      thumb.style.width = btnWidth + 'px';
+      thumb.style.transform = 'translate3d(' + btnLeft + 'px, 0, 0)';
+    }
+  }
+
+  root.syncSegmentedThumbs = function (scopeEl, instant) {
+    var host = scopeEl && scopeEl.querySelectorAll ? scopeEl : document;
+    var groups = host.querySelectorAll('.segmented-group');
+    for (var i = 0; i < groups.length; i++) {
+      positionSegmentedThumb(groups[i], !!instant);
+    }
+  };
+
   root.setSegmentedActive = function (containerId, val) {
     var box = document.getElementById(containerId);
     if (!box) return;
@@ -691,6 +762,7 @@
         btn.classList.toggle('active', want);
       }
     }
+    positionSegmentedThumb(box, false);
   };
 
   var lastAppliedBlurKey = '';
@@ -800,12 +872,10 @@
     return active && active.id ? active.id.replace('tab-', '') : 'player';
   };
 
-  var _dynBeatRafId = 0;
   var _dynBeatSmoothBass = 0;
   var _dynBeatSmoothMid = 0;
   var _dynBeatLastScale = 1;
   var _dynBeatLastBoost = 0;
-  var _dynBeatLastTs = 0;
   var _dynBeatStageEl = null;
 
   function getDynBeatStageEl() {
@@ -823,7 +893,7 @@
     var isAmoled = body.classList.contains('theme-amoled');
     if (isAmoled && !root.amoledGradientEnabled) return false;
     var tab = root.getActiveTabName();
-    if (tab !== 'player' && tab !== 'lyrics') return false;
+    if (tab !== 'player') return false;
     var perfProf = (root.YMSPerf && typeof root.YMSPerf.getProfile === 'function') ? root.YMSPerf.getProfile() : null;
     if (perfProf) {
       if (perfProf.tier !== 'high' || perfProf.batterySaver || perfProf.reducedMotion) return false;
@@ -874,49 +944,6 @@
     }
   };
 
-  function stopDynBgLyricsBeatLoop() {
-    if (_dynBeatRafId) {
-      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(_dynBeatRafId);
-      _dynBeatRafId = 0;
-    }
-    _dynBeatLastTs = 0;
-  }
-
-  function tickDynBgLyricsBeat(now) {
-    _dynBeatRafId = 0;
-    if (!isDynBgBeatEligible() || root.getActiveTabName() !== 'lyrics') {
-      resetDynBgBeatVars();
-      return;
-    }
-    var t = now || (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    if (_dynBeatLastTs && (t - _dynBeatLastTs) < 28) {
-      _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
-      return;
-    }
-    _dynBeatLastTs = t;
-    var sample = (typeof root.sampleVisualizerBeatSource === 'function') ? root.sampleVisualizerBeatSource() : null;
-    if (sample && sample.playing) {
-      root.applyDynamicBgBeatEnergy(sample.bass, sample.mid, Math.max(0, sample.bass - 0.35), true);
-      _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
-    } else {
-      root.applyDynamicBgBeatEnergy(0, 0, 0, false);
-      if (_dynBeatLastScale !== 1 || _dynBeatLastBoost !== 0) {
-        _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
-      }
-    }
-  }
-
-  function syncDynBgLyricsBeatLoop() {
-    var wantLyricsLoop = isDynBgBeatEligible() && root.getActiveTabName() === 'lyrics';
-    if (!wantLyricsLoop) {
-      stopDynBgLyricsBeatLoop();
-      return;
-    }
-    if (!_dynBeatRafId && typeof requestAnimationFrame === 'function') {
-      _dynBeatRafId = requestAnimationFrame(tickDynBgLyricsBeat);
-    }
-  }
-
   root.syncDynamicBgMotion = function (explicitPlaying) {
     if (typeof document === 'undefined') return;
     var body = document.body;
@@ -963,7 +990,6 @@
     if (!beatActive) {
       resetDynBgBeatVars();
     }
-    syncDynBgLyricsBeatLoop();
     if (!stage || typeof stage.querySelectorAll !== 'function') return;
     var meshes = stage.querySelectorAll('.dyn-mesh');
     for (var i = 0; i < meshes.length; i++) {
@@ -1070,6 +1096,9 @@
       }
     }
 
+    if (mode === 'dynamic' && typeof root.refreshDynamicBgSaturation === 'function') {
+      root.refreshDynamicBgSaturation();
+    }
     root.syncDynamicBgMotion();
     root.refreshBackgroundSettingsUI();
   };
@@ -1131,6 +1160,11 @@
     var next = typeof forceState === 'boolean' ? forceState : !root.ytLyricsAdvancedExpanded;
     root.ytLyricsAdvancedExpanded = !!next;
     root.syncYtLyricsCollapsibleUI();
+    if (next && typeof root.syncSegmentedThumbs === 'function') {
+      setTimeout(function () {
+        root.syncSegmentedThumbs(document.getElementById('yt-lrc-advanced-group'), true);
+      }, 60);
+    }
     if (typeof forceState !== 'boolean') vibrate();
   };
 
@@ -1138,6 +1172,11 @@
     var next = typeof forceState === 'boolean' ? forceState : !root.bgAdvancedExpanded;
     root.bgAdvancedExpanded = !!next;
     root.refreshBackgroundSettingsUI();
+    if (next && typeof root.syncSegmentedThumbs === 'function') {
+      setTimeout(function () {
+        root.syncSegmentedThumbs(document.getElementById('bg-advanced-group'), true);
+      }, 60);
+    }
     if (typeof forceState !== 'boolean') vibrate();
   };
 
@@ -1789,7 +1828,7 @@
     var settingsNav = document.querySelector('.nav-item[data-tab="settings"]');
     if (typeof root.setTab === 'function') root.setTab('settings', settingsNav);
     if (typeof root.YMSSettings !== 'undefined' && typeof root.YMSSettings.openGroup === 'function') {
-      root.YMSSettings.openGroup('appearance', { focusRowId: 'eq-settings-card' });
+      root.YMSSettings.openGroup('audio', { focusRowId: 'eq-settings-card' });
     } else {
       setTimeout(function () {
         var eqCard = document.getElementById('eq-settings-card');

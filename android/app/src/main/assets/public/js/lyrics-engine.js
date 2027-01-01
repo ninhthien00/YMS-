@@ -3005,12 +3005,22 @@ function changeFontSize(delta) {
   if (typeof vibrate === 'function') vibrate();
 }
 
+function updateOffsetDisplayUI(val) {
+  const num = Math.round((Number(val) || 0) * 10) / 10;
+  const formatted = num === 0 ? '0.0s' : (num > 0 ? '+' : '') + num.toFixed(1) + 's';
+  const el = document.getElementById('offset-val');
+  if (el && el.innerText !== formatted) el.innerText = formatted;
+  const chipVal = document.getElementById('lrc-offset-chip-val');
+  if (chipVal && chipVal.innerText !== formatted) chipVal.innerText = formatted;
+  const chipBtn = document.getElementById('btn-lrc-quick-settings');
+  if (chipBtn) chipBtn.classList.toggle('is-offset-active', num !== 0);
+}
+
 function adjustOffset(val) {
   const nextOff = Math.round((getSafeLrcOffset() + val) * 10) / 10;
   window.lrcOffset = nextOff;
   if (typeof safeSetStorage === 'function') safeSetStorage('yms_lrc_offset', nextOff);
-  const el = document.getElementById('offset-val');
-  if (el) el.innerText = (nextOff >= 0 ? '+' : '') + nextOff.toFixed(1) + 's';
+  updateOffsetDisplayUI(nextOff);
   syncLyricsRealTime(false);
   if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
     window.YMSFloatingPiP.notifyLyricsStateChanged('offset');
@@ -3021,8 +3031,7 @@ function adjustOffset(val) {
 function resetOffset() {
   window.lrcOffset = 0;
   if (typeof safeSetStorage === 'function') safeSetStorage('yms_lrc_offset', 0);
-  const el = document.getElementById('offset-val');
-  if (el) el.innerText = '0.0s';
+  updateOffsetDisplayUI(0);
   syncLyricsRealTime(false);
   if (typeof window.YMSFloatingPiP !== 'undefined' && typeof window.YMSFloatingPiP.notifyLyricsStateChanged === 'function') {
     window.YMSFloatingPiP.notifyLyricsStateChanged('offset');
@@ -3090,11 +3099,7 @@ function initLyricsEngine() {
   applyYouTubeLyricsStyleUI();
   updateTranslationButtonsUI();
   updateWordSyncButtonsUI();
-  const off = getSafeLrcOffset();
-  const offsetEl = document.getElementById('offset-val');
-  if (offsetEl) {
-    offsetEl.innerText = (off >= 0 ? '+' : '') + off.toFixed(1) + 's';
-  }
+  updateOffsetDisplayUI(getSafeLrcOffset());
   if (!peekMarqueeResizeBound && typeof window !== 'undefined' && window.addEventListener) {
     peekMarqueeResizeBound = true;
     window.addEventListener('resize', () => {

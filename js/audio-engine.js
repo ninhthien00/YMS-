@@ -433,9 +433,12 @@ async function extractRealAudioWaveform(fileObj, targetToken = playbackToken, pe
 }
 
 function updateWaveformProgress(progressRatio) {
+  const clampedRatio = Math.max(0, Math.min(1, Number(progressRatio) || 0));
+  if (typeof window.updateMiniPlayerProgress === 'function') {
+    window.updateMiniPlayerProgress(clampedRatio);
+  }
   const len = cachedWaveBars.length;
   if (!len) return;
-  const clampedRatio = Math.max(0, Math.min(1, Number(progressRatio) || 0));
   const activeCount = Math.min(len - 1, Math.floor(clampedRatio * len));
   if (activeCount === lastActiveWaveIdx) return;
 
@@ -1140,6 +1143,7 @@ function syncPlaybackUI(isPlaying) {
     svgPlayIcon.classList.remove('icon-play', 'icon-pause');
   }
   if (btnPlayPrimary) btnPlayPrimary.classList.toggle('is-playing', playingNow);
+  if (btnMiniPlay) btnMiniPlay.classList.toggle('is-playing', playingNow);
   if (artGlow) artGlow.classList.toggle('playing', playingNow);
   const artTouch = document.getElementById('art-touch-zone');
   if (artTouch) artTouch.classList.toggle('playing', playingNow);
@@ -1153,10 +1157,6 @@ function syncPlaybackUI(isPlaying) {
   if (playingNow) {
     if (svgPlayIcon) {
       svgPlayIcon.classList.add('icon-pause');
-      svgPlayIcon.innerHTML = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`;
-    }
-    if (btnMiniPlay) {
-      btnMiniPlay.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>`;
     }
     if (hvIcon) hvIcon.innerHTML = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`;
     if (statusBadge && statusBadge.innerText !== targetStatus) statusBadge.innerText = targetStatus;
@@ -1165,10 +1165,6 @@ function syncPlaybackUI(isPlaying) {
   } else {
     if (svgPlayIcon) {
       svgPlayIcon.classList.add('icon-play');
-      svgPlayIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
-    }
-    if (btnMiniPlay) {
-      btnMiniPlay.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
     }
     if (hvIcon) hvIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
     if (statusBadge && statusBadge.innerText !== targetStatus) statusBadge.innerText = targetStatus;
@@ -1234,21 +1230,57 @@ async function togglePlayLocal() {
 }
 
 let _artSlideTimer = null;
+let _artSlideRaf = 0;
 function triggerCoverSlideTransition(direction) {
-  if (!artImg) return;
+  const dir = direction === 'prev' ? 'prev' : 'next';
+  const coverCls = dir === 'prev' ? 'track-enter-prev' : 'track-enter-next';
+  const metaCls = dir === 'prev' ? 'meta-enter-prev' : 'meta-enter-next';
+  const metaEls = [
+    document.querySelector('.track-meta-info'),
+    document.querySelector('.hv-meta-info')
+  ].filter(Boolean);
+
   if (_artSlideTimer) {
     clearTimeout(_artSlideTimer);
     _artSlideTimer = null;
   }
-  artImg.classList.remove('slide-next', 'slide-prev');
+  if (_artSlideRaf && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_artSlideRaf);
+    _artSlideRaf = 0;
+  }
+
+  if (artImg) artImg.classList.remove('slide-next', 'slide-prev', 'track-enter-next', 'track-enter-prev');
+  for (let i = 0; i < metaEls.length; i++) {
+    metaEls[i].classList.remove('meta-enter-next', 'meta-enter-prev');
+  }
+
+  const body = document.body;
   const perfProf = (window.YMSPerf && typeof window.YMSPerf.getProfile === 'function') ? window.YMSPerf.getProfile() : null;
-  if (perfProf && perfProf.reducedMotion) return;
-  const slideCls = direction === 'prev' ? 'slide-prev' : 'slide-next';
-  artImg.classList.add(slideCls);
-  _artSlideTimer = setTimeout(() => {
-    _artSlideTimer = null;
-    if (artImg) artImg.classList.remove('slide-next', 'slide-prev');
-  }, 260);
+  if ((perfProf && (perfProf.reducedMotion || perfProf.batterySaver || perfProf.tier === 'low')) ||
+      (body && (body.classList.contains('yms-reduced-motion') || body.classList.contains('yms-battery-saver') || body.classList.contains('perf-tier-low')))) {
+    return;
+  }
+
+  const startEnter = () => {
+    _artSlideRaf = 0;
+    if (artImg) artImg.classList.add(coverCls);
+    for (let i = 0; i < metaEls.length; i++) {
+      metaEls[i].classList.add(metaCls);
+    }
+    _artSlideTimer = setTimeout(() => {
+      _artSlideTimer = null;
+      if (artImg) artImg.classList.remove('slide-next', 'slide-prev', 'track-enter-next', 'track-enter-prev');
+      for (let i = 0; i < metaEls.length; i++) {
+        metaEls[i].classList.remove('meta-enter-next', 'meta-enter-prev');
+      }
+    }, 360);
+  };
+
+  if (typeof requestAnimationFrame === 'function') {
+    _artSlideRaf = requestAnimationFrame(startEnter);
+  } else {
+    startEnter();
+  }
 }
 
 async function playByIndexLocal(idx, direction = 'next', options = {}) {
@@ -1865,7 +1897,7 @@ var UnifiedPlaybackController = (() => {
     const ytTrackKey = `yt:${track.videoId}`;
 
     if (!isRestore) {
-      triggerCoverSlideTransition('next');
+      triggerCoverSlideTransition((opts && opts.direction === 'prev') ? 'prev' : 'next');
     }
     const curCoverState = window._ymsActiveCoverState;
     const sameTrackCoverLoaded = !!(curCoverState && curCoverState.trackKey === ytTrackKey && curCoverState.quality >= 1 && curCoverState.src);
@@ -2058,7 +2090,7 @@ var UnifiedPlaybackController = (() => {
       activeQueueTitle = queueTitle || '';
     }
 
-    syncYouTubeNowPlayingUI(normalizedTrack, myToken);
+    syncYouTubeNowPlayingUI(normalizedTrack, myToken, { direction: (options && options.direction === 'prev') ? 'prev' : 'next' });
     syncPlaybackUI(false);
     if (statusBadge) statusBadge.innerText = 'Đang tải...';
     if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
@@ -2086,7 +2118,7 @@ var UnifiedPlaybackController = (() => {
         return;
       }
       onLocalPlaybackStarted(localIdx, queueList, queueIdx, playlistId, queueTitle);
-      await playByIndexLocal(localIdx, 'next', { isAutoSkip: !!opts.isAutoSkip });
+      await playByIndexLocal(localIdx, opts.direction === 'prev' ? 'prev' : 'next', { isAutoSkip: !!opts.isAutoSkip });
     }
   }
 
@@ -2163,7 +2195,7 @@ var UnifiedPlaybackController = (() => {
       }
 
       activeQueueIndex = nextIdx;
-      await playUnifiedItem(activeQueue[nextIdx], activeQueue, nextIdx, activePlaylistId, activeQueueTitle, { isAutoSkip, skipVideoIds, skipLocalKeys });
+      await playUnifiedItem(activeQueue[nextIdx], activeQueue, nextIdx, activePlaylistId, activeQueueTitle, { isAutoSkip, skipVideoIds, skipLocalKeys, direction: 'next' });
       return;
     }
     playNextLocal(opts);
@@ -2191,7 +2223,7 @@ var UnifiedPlaybackController = (() => {
         }
         if (prevIdx >= 0) {
           activeQueueIndex = prevIdx;
-          await playUnifiedItem(activeQueue[prevIdx], activeQueue, prevIdx, activePlaylistId, activeQueueTitle);
+          await playUnifiedItem(activeQueue[prevIdx], activeQueue, prevIdx, activePlaylistId, activeQueueTitle, { direction: 'prev' });
         }
       }
       return;
@@ -2330,6 +2362,71 @@ var UnifiedPlaybackController = (() => {
     return list.length;
   }
 
+  function ensureEditableQueueSeeded() {
+    if (Array.isArray(activeQueue) && activeQueue.length > 0 && activeQueueIndex >= 0) {
+      return true;
+    }
+    if (!Array.isArray(allSongs) || allSongs.length === 0) return false;
+    if (typeof buildUnifiedTrackDescriptorFromLocal !== 'function') return false;
+    activeQueue = allSongs.map(s => buildUnifiedTrackDescriptorFromLocal(s)).filter(Boolean);
+    if (!activeQueue.length) return false;
+    let resolvedIdx = -1;
+    if (curIndex >= 0 && allSongs[curIndex]) {
+      const curKey = allSongs[curIndex].fileName || allSongs[curIndex].key || '';
+      if (curKey) {
+        resolvedIdx = activeQueue.findIndex(it => it && it.key === curKey);
+      }
+      if (resolvedIdx < 0 && curIndex < activeQueue.length) resolvedIdx = curIndex;
+    }
+    activeQueueIndex = resolvedIdx >= 0 ? resolvedIdx : 0;
+    if (activeSource === 'none') activeSource = 'local';
+    activePlaylistId = null;
+    activeQueueTitle = '';
+    return true;
+  }
+
+  function reorderQueueItem(fromIdx, toIdx) {
+    if (!ensureEditableQueueSeeded()) return false;
+    const len = activeQueue.length;
+    if (fromIdx < 0 || fromIdx >= len || toIdx < 0 || toIdx >= len || fromIdx === toIdx) return false;
+    const [moved] = activeQueue.splice(fromIdx, 1);
+    activeQueue.splice(toIdx, 0, moved);
+    if (fromIdx === activeQueueIndex) {
+      activeQueueIndex = toIdx;
+    } else if (fromIdx < activeQueueIndex && toIdx >= activeQueueIndex) {
+      activeQueueIndex -= 1;
+    } else if (fromIdx > activeQueueIndex && toIdx <= activeQueueIndex) {
+      activeQueueIndex += 1;
+    }
+    syncNativeCustomQueueIfActive();
+    if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
+    return true;
+  }
+
+  function removeQueueItem(idx) {
+    if (!ensureEditableQueueSeeded()) return false;
+    const len = activeQueue.length;
+    if (idx < 0 || idx >= len) return false;
+    if (idx === activeQueueIndex) return false;
+    activeQueue.splice(idx, 1);
+    if (idx < activeQueueIndex) {
+      activeQueueIndex -= 1;
+    }
+    syncNativeCustomQueueIfActive();
+    if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
+    return true;
+  }
+
+  function clearUpcomingQueue() {
+    if (!ensureEditableQueueSeeded()) return 0;
+    const removed = Math.max(0, activeQueue.length - (activeQueueIndex + 1));
+    if (removed <= 0) return 0;
+    activeQueue = activeQueue.slice(0, activeQueueIndex + 1);
+    syncNativeCustomQueueIfActive();
+    if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(400);
+    return removed;
+  }
+
   function syncPlaylistQueueUpdate(playlistId, updatedItems) {
     if (activePlaylistId !== playlistId) return;
     if (!Array.isArray(updatedItems) || updatedItems.length === 0) {
@@ -2425,6 +2522,9 @@ var UnifiedPlaybackController = (() => {
     markQueueTrackUnplayable,
     hasPlayableNextAfter,
     enqueueTracks,
+    reorderQueueItem,
+    removeQueueItem,
+    clearUpcomingQueue,
     syncPlaylistQueueUpdate,
     syncLocalTrackFromNative,
     syncYouTubeNowPlayingUI,
