@@ -14,8 +14,8 @@ let pendingBatchTracksForPlaylist = null;
 
 var activePlaylistDetailId = null;
 let lastPlaylistNavDirection = 'none';
-var playlistViewMode = safeGetStorage('yms_pl_view_mode_v2', 'list');
-var playlistListSortMode = safeGetStorage('yms_pl_list_sort', 'recent');
+var playlistViewMode = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_pl_view_mode_v2', 'list') : 'list';
+var playlistListSortMode = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_pl_list_sort', 'recent') : 'recent';
 let playlistDetailSortMode = 'manual';
 let playlistDetailRenderLimit = 80;
 

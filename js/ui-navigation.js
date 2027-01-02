@@ -784,6 +784,7 @@ function calibrateDarkModeAccent(r, g, b) {
   return { rgb, onPrimary, lum };
 }
 
+const DYN_ORB_COUNT = 6;
 const DEFAULT_MUTED_PALETTE = Object.freeze({
   primary: [122, 130, 150],
   secondary: [74, 82, 102],
@@ -791,7 +792,9 @@ const DEFAULT_MUTED_PALETTE = Object.freeze({
     [48, 62, 98],
     [76, 46, 86],
     [32, 74, 84],
-    [22, 26, 42]
+    [22, 26, 42],
+    [68, 54, 46],
+    [44, 40, 74]
   ]
 });
 
@@ -807,22 +810,22 @@ function calibrateOrbColor(r, g, b, roleIdx = 0) {
   let [h, s, l] = rgbToHsl(r, g, b);
   if (s < 0.08) {
     // Monochrome cover -> layered cool slate, smoky charcoal & subtle warm ash depth
-    const monoShifts = [0.61, 0.72, 0.56, 0.65];
+    const monoShifts = [0.61, 0.72, 0.56, 0.65, 0.58, 0.68];
     h = monoShifts[roleIdx % monoShifts.length];
-    s = 0.09 + (roleIdx % 2) * 0.04;
-    const monoLs = [0.24, 0.19, 0.22, 0.15];
+    s = 0.08 + (roleIdx % 3) * 0.03;
+    const monoLs = [0.24, 0.19, 0.22, 0.15, 0.21, 0.17];
     l = Math.max(0.12, Math.min(0.28, monoLs[roleIdx % monoLs.length] + (l - 0.3) * 0.16));
     return hslToRgb(h, s, l);
   }
-  // Keep album color identity vivid yet tasteful (no candy/neon glare)
+  // Keep album color identity faithful yet softly blended (no candy/neon glare)
   if (s > 0.44) {
-    s = Math.min(0.60, 0.44 + (s - 0.44) * 0.32);
+    s = Math.min(0.58, 0.44 + (s - 0.44) * 0.30);
   } else if (s < 0.26) {
     s = Math.min(0.32, s * 1.15);
   }
-  // Rich deep-cinema lightness so 3-4 distinct colors read clearly over dark/AMOLED UI
-  const targetMinL = roleIdx === 3 ? 0.13 : 0.18;
-  const targetMaxL = roleIdx === 0 ? 0.36 : (roleIdx === 3 ? 0.26 : 0.33);
+  // Soft deep-cinema lightness so all 6 album colors weave gently behind dark/AMOLED UI
+  const targetMinL = roleIdx === 3 ? 0.13 : 0.17;
+  const targetMaxL = roleIdx === 0 ? 0.35 : (roleIdx === 3 ? 0.26 : 0.32);
   if (l < 0.18) {
     l = l * 0.55 + 0.14;
   } else if (l > 0.54) {
@@ -839,28 +842,41 @@ function _hueDeltaAbs(a, b) {
   return d > 0.5 ? 1 - d : d;
 }
 
+function _ensureSixOrbs(orbs) {
+  const base = Array.isArray(orbs) && orbs.length > 0
+    ? orbs.slice(0, DYN_ORB_COUNT).map(c => Array.isArray(c) ? c.slice() : [36, 42, 58])
+    : DEFAULT_MUTED_PALETTE.orbs.map(c => c.slice());
+  while (base.length < DYN_ORB_COUNT) {
+    const src = base[base.length % Math.max(1, orbs ? orbs.length : 1)] || base[base.length - 1];
+    const [bh, bs, bl] = rgbToHsl(src[0], src[1], src[2]);
+    const nudge = (base.length % 2 === 0) ? 0.045 : -0.045;
+    base.push(hslToRgb(bh, bs, Math.max(0.14, Math.min(0.34, bl + nudge))));
+  }
+  return base;
+}
+
 function _prepareDistinctMistPalette(orbs) {
-  // Keep every color faithful to the album palette; never synthesize a foreign hue (like purple)
-  const rawHsls = orbs.slice(0, 4).map(rgb => rgbToHsl(rgb[0], rgb[1], rgb[2]));
+  // Keep every color faithful to the album palette; never synthesize a foreign hue
+  const rawHsls = _ensureSixOrbs(orbs).map(rgb => rgbToHsl(rgb[0], rgb[1], rgb[2]));
   const distinct = [];
   for (let i = 0; i < rawHsls.length; i++) {
     let [h, s, l] = rawHsls[i];
-    if (s > 0.58) s = 0.58;
-    const minL = i === 3 ? 0.13 : 0.18;
-    const maxL = i === 0 ? 0.36 : (i === 3 ? 0.26 : 0.33);
+    if (s > 0.56) s = 0.56;
+    const minL = i === 3 ? 0.13 : 0.17;
+    const maxL = i === 0 ? 0.35 : (i === 3 ? 0.26 : 0.32);
     l = Math.max(minL, Math.min(maxL, l));
     if (i > 0) {
       // If a slot repeats a very similar color, keep the exact hue and nudge lightness softly for depth
-      const tooClose = distinct.some(d => _hueDeltaAbs(d[0], h) < 0.05 && Math.abs(d[2] - l) < 0.04);
+      const tooClose = distinct.some(d => _hueDeltaAbs(d[0], h) < 0.045 && Math.abs(d[2] - l) < 0.035);
       if (tooClose) {
-        const delta = (i % 2 === 0) ? 0.05 : -0.05;
+        const delta = (i % 2 === 0) ? 0.045 : -0.045;
         l = Math.max(minL, Math.min(maxL, l + delta));
       }
     }
     distinct.push([h, s, l]);
   }
   const c = distinct.map(hsl => hslToRgb(hsl[0], hsl[1], hsl[2]));
-  // Quiet tinted shadow floor anchors the viewport edges behind all 4 drifting color plates
+  // Quiet tinted shadow floor anchors the viewport edges behind all 6 drifting color plates
   const floor = hslToRgb(distinct[0][0], Math.min(0.24, distinct[0][1] * 0.45), 0.065);
   return { c, floor };
 }
@@ -917,7 +933,7 @@ function _renderMistPlateCanvas(canvas, rgb, seedOffset, plateIdx) {
   const off2X = Math.cos(rot1 + 0.6) * 0.14;
   const off2Y = Math.sin(rot1 + 0.6) * 0.12;
   const baseR = rgb[0], baseG = rgb[1], baseB = rgb[2];
-  const peakAlpha = plateIdx === 3 ? 0.68 : (plateIdx === 0 ? 0.84 : 0.78);
+  const peakAlpha = plateIdx === 0 ? 0.72 : (plateIdx === 3 ? 0.58 : (plateIdx >= 4 ? 0.56 : 0.64));
   const invW = 1 / w;
   const invH = 1 / h;
 
@@ -966,9 +982,9 @@ function _renderMistPlateCanvas(canvas, rgb, seedOffset, plateIdx) {
 }
 
 function renderDynamicMeshLayer(layer, pal) {
-  if (!layer || !pal || !Array.isArray(pal.c) || pal.c.length < 4) return;
+  if (!layer || !pal || !Array.isArray(pal.c) || pal.c.length < DYN_ORB_COUNT) return;
   const seed = _hashSeedFromColors(pal.rawC || pal.c);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < DYN_ORB_COUNT; i++) {
     const canvas = layer.querySelector(`.dyn-mist-${i + 1}`);
     if (canvas) {
       _renderMistPlateCanvas(canvas, pal.c[i], seed & 4095, i);
@@ -987,7 +1003,7 @@ function _setRootVarCached(rootEl, name, val) {
 function updateDynamicBgStage(orbs, immediate = false) {
   if (typeof document === 'undefined') return;
   const safeOrbs = Array.isArray(orbs) && orbs.length >= 4
-    ? orbs.slice(0, 4)
+    ? _ensureSixOrbs(orbs)
     : DEFAULT_MUTED_PALETTE.orbs;
   const satRatio = _getDynBgSaturationRatio();
   const satBucket = Math.round(satRatio * 50);
@@ -1006,7 +1022,7 @@ function updateDynamicBgStage(orbs, immediate = false) {
   };
   const docRoot = document.documentElement;
   if (docRoot && docRoot.style) {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < DYN_ORB_COUNT; i++) {
       _setRootVarCached(docRoot, `--dyn-bg-c${i + 1}`, pal.c[i].join(', '));
     }
     _setRootVarCached(docRoot, '--dyn-bg-floor', pal.floor.join(', '));
@@ -1021,7 +1037,7 @@ function updateDynamicBgStage(orbs, immediate = false) {
   _lastDynStageSignature = signature;
 
   const applyColorsToLayer = (layer) => {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < DYN_ORB_COUNT; i++) {
       layer.style.setProperty(`--dyn-c${i + 1}`, pal.c[i].join(', '));
     }
     renderDynamicMeshLayer(layer, pal);
@@ -1073,13 +1089,17 @@ function deriveFallbackPaletteFromKey(keyStr) {
   const h2 = (h1 + 0.08) % 1;
   const h3 = (h1 + 0.92) % 1;
   const h4 = (h1 + 0.16) % 1;
+  const h5 = (h1 + 0.84) % 1;
+  const h6 = (h1 + 0.24) % 1;
   const p = hslToRgb(h1, 0.32, 0.54);
   const sec = hslToRgb(h2, 0.26, 0.44);
   const orbs = [
     calibrateOrbColor(...hslToRgb(h1, 0.34, 0.24), 0),
     calibrateOrbColor(...hslToRgb(h2, 0.30, 0.20), 1),
     calibrateOrbColor(...hslToRgb(h3, 0.28, 0.19), 2),
-    calibrateOrbColor(...hslToRgb(h4, 0.24, 0.17), 3)
+    calibrateOrbColor(...hslToRgb(h4, 0.24, 0.17), 3),
+    calibrateOrbColor(...hslToRgb(h5, 0.26, 0.21), 4),
+    calibrateOrbColor(...hslToRgb(h6, 0.22, 0.18), 5)
   ];
   return { primary: p, secondary: sec, orbs };
 }
@@ -1123,12 +1143,14 @@ function applyCachedDynamicPalette(pal) {
   }
 
   const orbColors = Array.isArray(pal.orbs) && pal.orbs.length >= 4
-    ? pal.orbs
+    ? _ensureSixOrbs(pal.orbs)
     : [
         calibrateOrbColor(r, g, b, 0),
         calibrateOrbColor(secR, secG, secB, 1),
         calibrateOrbColor(Math.round((r + secR) * 0.5), Math.round((g + secG) * 0.5), Math.round((b + secB) * 0.5), 2),
-        calibrateOrbColor(Math.round(secR * 0.78), Math.round(secG * 0.78), Math.round(secB * 0.78), 3)
+        calibrateOrbColor(Math.round(secR * 0.78), Math.round(secG * 0.78), Math.round(secB * 0.78), 3),
+        calibrateOrbColor(Math.round(r * 0.68 + secR * 0.32), Math.round(g * 0.68 + secG * 0.32), Math.round(b * 0.68 + secB * 0.32), 4),
+        calibrateOrbColor(Math.round(r * 0.32 + secR * 0.68), Math.round(g * 0.32 + secG * 0.68), Math.round(b * 0.32 + secB * 0.68), 5)
       ];
   updateDynamicBgStage(orbColors);
 
@@ -1142,6 +1164,216 @@ function applyCachedDynamicPalette(pal) {
     applyBackgroundSettingsToDOM();
   }
 }
+
+const _ymsStaggerState = new WeakMap();
+const _ymsPrefersReduced = () => {
+  try {
+    if (document.body && document.body.classList.contains('yms-reduced-motion')) return true;
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch (e) {
+    return false;
+  }
+};
+
+function _isStaggerVisible(el) {
+  if (!el || el.nodeType !== 1 || el.hidden) return false;
+  const tag = el.tagName;
+  if (tag === 'INPUT' && el.type === 'file') return false;
+  if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') return false;
+  const st = el.style;
+  if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
+  return el.offsetParent !== null || (window.getComputedStyle && window.getComputedStyle(el).position === 'fixed');
+}
+
+function _pushVisibleUnique(out, seen, el, limit) {
+  if (!el || out.length >= limit || seen.has(el) || !_isStaggerVisible(el)) return;
+  seen.add(el);
+  out.push(el);
+}
+
+function _pushFirstChildren(out, seen, root, limit, allowDescendOnce) {
+  if (!root || out.length >= limit) return;
+  const kids = [];
+  for (let i = 0; i < root.children.length; i++) {
+    const ch = root.children[i];
+    if (_isStaggerVisible(ch)) kids.push(ch);
+  }
+  if (allowDescendOnce && kids.length === 1 && kids[0].children && kids[0].children.length > 1) {
+    _pushFirstChildren(out, seen, kids[0], limit, false);
+    return;
+  }
+  for (let i = 0; i < kids.length && out.length < limit; i++) {
+    _pushVisibleUnique(out, seen, kids[i], limit);
+  }
+}
+
+function collectStaggerTargets(hostEl, mode) {
+  const out = [];
+  const seen = new Set();
+  const MAX = 5;
+  if (!hostEl) return out;
+
+  if (mode === 'player') {
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.now-playing-header'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.art-container-outer'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.track-meta-poweramp'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.hv-bottom-meta'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.wave-seek-wrapper'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.controls-modern-dock'), MAX);
+  } else if (mode === 'lyrics') {
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.lyrics-toolbar-compact'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#lyrics-stage-wrapper'), MAX);
+  } else if (mode === 'folders') {
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.lib-header'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#lib-search-wrap'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#lib-nav-pills'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#pa-lib-toolbar-slot'), MAX);
+    const list = hostEl.querySelector('#song-list');
+    _pushFirstChildren(out, seen, list, MAX, true);
+  } else if (mode === 'folders-sub') {
+    _pushVisibleUnique(out, seen, document.getElementById('pa-lib-toolbar-slot'), MAX);
+    _pushFirstChildren(out, seen, hostEl, MAX, true);
+  } else if (mode === 'youtube') {
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.yt-header-bar'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#ytm-global-search-box'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#yt-history-chips'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#yt-subnav-bar'), MAX);
+    const activePane = hostEl.querySelector('.yt-subtab-pane.active');
+    _pushFirstChildren(out, seen, activePane, MAX, true);
+  } else if (mode === 'youtube-sub') {
+    _pushFirstChildren(out, seen, hostEl, MAX, true);
+  } else if (mode === 'settings') {
+    const detail = hostEl.querySelector('#settings-detail-view.active');
+    if (detail) {
+      _pushVisibleUnique(out, seen, detail.querySelector('.settings-sub-header'), MAX);
+      _pushFirstChildren(out, seen, detail.querySelector('.settings-panel.active'), MAX, true);
+    } else {
+      const home = hostEl.querySelector('#settings-home-view');
+      if (home) {
+        _pushVisibleUnique(out, seen, home.querySelector('.settings-home-header'), MAX);
+        _pushVisibleUnique(out, seen, home.querySelector('.settings-search-box'), MAX);
+        _pushVisibleUnique(out, seen, home.querySelector('#settings-status-card'), MAX);
+        _pushVisibleUnique(out, seen, home.querySelector('.settings-quick-grid'), MAX);
+        _pushVisibleUnique(out, seen, home.querySelector('.settings-hub-card'), MAX);
+      }
+    }
+  } else if (mode === 'settings-detail') {
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-sub-header'), MAX);
+    _pushFirstChildren(out, seen, hostEl.querySelector('.settings-panel.active'), MAX, true);
+  } else if (mode === 'settings-home') {
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-home-header'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-search-box'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('#settings-status-card'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-quick-grid'), MAX);
+    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-hub-card'), MAX);
+  } else {
+    _pushFirstChildren(out, seen, hostEl, MAX, true);
+  }
+  return out;
+}
+
+const _YMS_CONFLICT_SLIDE_CLASSES = [
+  'slide-from-right',
+  'slide-from-left',
+  'pa-view-enter-right',
+  'pa-view-enter-left',
+  'yt-view-enter-right',
+  'yt-view-enter-left',
+  'is-entering',
+  'entering'
+];
+
+function _stripConflictSlideClasses(el) {
+  if (!el || !el.classList) return;
+  for (let i = 0; i < _YMS_CONFLICT_SLIDE_CLASSES.length; i++) {
+    el.classList.remove(_YMS_CONFLICT_SLIDE_CLASSES[i]);
+  }
+}
+
+function clearStaggeredEnter(hostEl) {
+  if (!hostEl) return;
+  const st = _ymsStaggerState.get(hostEl);
+  if (st) {
+    if (st.timer) clearTimeout(st.timer);
+    if (Array.isArray(st.items)) {
+      for (let i = 0; i < st.items.length; i++) {
+        const it = st.items[i];
+        if (it && it.classList) {
+          it.classList.remove('yms-stagger-item');
+          if (it.style) {
+            it.style.removeProperty('--stagger-i');
+            it.style.removeProperty('--stagger-x');
+            it.style.removeProperty('--stagger-y');
+          }
+        }
+      }
+    }
+    st.timer = null;
+    st.items = [];
+    st.gen = (st.gen || 0) + 1;
+  }
+  if (hostEl.classList) hostEl.classList.remove('yms-stagger-host');
+}
+window.clearStaggeredEnter = clearStaggeredEnter;
+
+function triggerStaggeredEnter(hostEl, mode, dir = 'up') {
+  if (!hostEl || !hostEl.classList) return;
+  clearStaggeredEnter(hostEl);
+  if (_ymsPrefersReduced()) return;
+
+  // Strip competing horizontal slide classes from host and nested slide wrappers so animations never double-run or replay
+  _stripConflictSlideClasses(hostEl);
+  const nestedSlides = hostEl.querySelectorAll('.pa-view-enter-right, .pa-view-enter-left, .yt-view-enter-right, .yt-view-enter-left');
+  for (let i = 0; i < nestedSlides.length; i++) {
+    _stripConflictSlideClasses(nestedSlides[i]);
+  }
+
+  const targets = collectStaggerTargets(hostEl, mode);
+  if (!targets.length) return;
+
+  const isHighTier = !!(
+    document.body &&
+    document.body.classList.contains('perf-tier-high') &&
+    !document.body.classList.contains('no-ui-blur') &&
+    !document.body.classList.contains('yms-battery-saver')
+  );
+  const xMag = isHighTier ? 18 : 14;
+  let sx = '0px';
+  let sy = isHighTier ? '12px' : '10px';
+  if (dir === 'right') {
+    sx = xMag + 'px';
+    sy = isHighTier ? '6px' : '5px';
+  } else if (dir === 'left') {
+    sx = -xMag + 'px';
+    sy = isHighTier ? '6px' : '5px';
+  }
+
+  const prev = _ymsStaggerState.get(hostEl) || { gen: 0, timer: null, items: [] };
+  const gen = prev.gen + 1;
+
+  // Single style flush to restart synchronously without an un-animated flash frame
+  void hostEl.offsetWidth;
+
+  for (let i = 0; i < targets.length; i++) {
+    const it = targets[i];
+    _stripConflictSlideClasses(it);
+    if (it.style) {
+      it.style.setProperty('--stagger-i', String(Math.min(i, 4)));
+      it.style.setProperty('--stagger-x', sx);
+      it.style.setProperty('--stagger-y', sy);
+    }
+    it.classList.add('yms-stagger-item');
+  }
+
+  const timer = setTimeout(() => {
+    const cur = _ymsStaggerState.get(hostEl);
+    if (!cur || cur.gen !== gen) return;
+    clearStaggeredEnter(hostEl);
+  }, 420);
+
+  _ymsStaggerState.set(hostEl, { gen, timer, items: targets });
+}
+window.triggerStaggeredEnter = triggerStaggeredEnter;
 
 function setTab(name, el, opts = {}) {
   const targetTab = document.getElementById('tab-' + name);
@@ -1159,9 +1391,11 @@ function setTab(name, el, opts = {}) {
   const prevName = prevActive ? prevActive.id.replace('tab-', '') : 'player';
   const prevIdx = TAB_ORDER.indexOf(prevName);
   const nextIdx = TAB_ORDER.indexOf(name);
-  const slideDirClass = (prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx)
-    ? (nextIdx > prevIdx ? 'slide-from-right' : 'slide-from-left')
-    : '';
+  const slideDir = (name === 'lyrics')
+    ? 'up'
+    : (prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx)
+      ? (nextIdx > prevIdx ? 'right' : 'left')
+      : 'up';
 
   if (!opts.isBackNav && prevName && prevName !== name && TAB_ORDER.includes(prevName)) {
     if (name === 'player') {
@@ -1178,6 +1412,7 @@ function setTab(name, el, opts = {}) {
   }
 
   for (let i = 0; i < tabs.length; i++) {
+    clearStaggeredEnter(tabs[i]);
     tabs[i].classList.remove('active', 'slide-from-right', 'slide-from-left');
   }
   for (let i = 0; i < navItems.length; i++) {
@@ -1185,9 +1420,6 @@ function setTab(name, el, opts = {}) {
   }
   if (targetTab) {
     targetTab.classList.add('active');
-    if (slideDirClass && name !== 'lyrics') {
-      targetTab.classList.add(slideDirClass);
-    }
   }
   if (el) el.classList.add('active');
   if (nextIdx !== -1) {
@@ -1282,6 +1514,10 @@ function setTab(name, el, opts = {}) {
     YMSSettings.refreshAll();
   } else if (name === 'youtube' && typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.onTabActivated === 'function') {
     window.YouTubeLibraryModule.onTabActivated();
+  }
+
+  if (targetTab && !opts.skipAnimation && !(document.body && document.body.classList.contains('yms-in-pip'))) {
+    triggerStaggeredEnter(targetTab, name, slideDir);
   }
 }
 
@@ -1414,25 +1650,26 @@ function extractFourOrbsFromPixels(data) {
     return Math.sqrt(dr * dr * 0.30 + dg * dg * 0.59 + db * db * 0.11);
   };
 
-  for (const minDist of [54, 34, 18]) {
-    for (let i = 0; i < ranked.length && selectedRaw.length < 4; i++) {
+  for (const minDist of [46, 30, 18, 11]) {
+    for (let i = 0; i < ranked.length && selectedRaw.length < DYN_ORB_COUNT; i++) {
       const candidate = ranked[i].rgb;
       const farEnough = selectedRaw.every(existing => colorDist(existing, candidate) >= minDist);
       if (farEnough) selectedRaw.push(candidate);
     }
-    if (selectedRaw.length >= 4) break;
+    if (selectedRaw.length >= DYN_ORB_COUNT) break;
   }
 
   if (!selectedRaw.length) selectedRaw.push([r, g, b]);
-  while (selectedRaw.length < 4) {
-    // Reuse the nearest existing color from the album palette with a subtle lightness shift only (no hue rotation)
-    const base = selectedRaw[selectedRaw.length - 1];
+  const origCount = selectedRaw.length;
+  while (selectedRaw.length < DYN_ORB_COUNT) {
+    // Reuse existing colors from the album palette with a subtle lightness shift only (no hue rotation)
+    const base = selectedRaw[selectedRaw.length % origCount];
     const [bh, bs, bl] = rgbToHsl(base[0], base[1], base[2]);
-    const shiftLum = Math.max(0.16, Math.min(0.34, bl + (selectedRaw.length % 2 === 0 ? 0.055 : -0.055)));
+    const shiftLum = Math.max(0.15, Math.min(0.34, bl + (selectedRaw.length % 2 === 0 ? 0.05 : -0.05)));
     selectedRaw.push(hslToRgb(bh, bs, shiftLum));
   }
 
-  const orbs = selectedRaw.slice(0, 4).map((rgb, idx) => calibrateOrbColor(rgb[0], rgb[1], rgb[2], idx));
+  const orbs = selectedRaw.slice(0, DYN_ORB_COUNT).map((rgb, idx) => calibrateOrbColor(rgb[0], rgb[1], rgb[2], idx));
 
   // Choose secondary color farthest from primary
   let sec = selectedRaw[1] || [r, g, b];
@@ -1501,11 +1738,13 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
   }
   if (_dynamicPaletteCache.has(cacheKey)) {
     const cachedPal = _dynamicPaletteCache.get(cacheKey);
-    setPaletteCacheEntry(cacheKey, cachedPal);
-    lastDynamicThemeSrc = cacheKey;
-    lastDynamicThemePalette = cachedPal;
-    applyCachedDynamicPalette(cachedPal);
-    return;
+    if (cachedPal && Array.isArray(cachedPal.orbs) && cachedPal.orbs.length >= DYN_ORB_COUNT) {
+      setPaletteCacheEntry(cacheKey, cachedPal);
+      lastDynamicThemeSrc = cacheKey;
+      lastDynamicThemePalette = cachedPal;
+      applyCachedDynamicPalette(cachedPal);
+      return;
+    }
   }
 
   const activeToken = targetToken;
@@ -1531,15 +1770,15 @@ function applyDynamicTheme(imgEl, targetToken = playbackToken) {
     try {
       if (!_dynamicThemeCanvas) {
         _dynamicThemeCanvas = document.createElement('canvas');
-        _dynamicThemeCanvas.width = 24;
-        _dynamicThemeCanvas.height = 24;
+        _dynamicThemeCanvas.width = 32;
+        _dynamicThemeCanvas.height = 32;
         _dynamicThemeCtx = _dynamicThemeCanvas.getContext('2d', { willReadFrequently: true });
       }
       const ctx = _dynamicThemeCtx;
       if (!ctx) return;
-      ctx.clearRect(0, 0, 24, 24);
-      ctx.drawImage(img, 0, 0, 24, 24);
-      const data = ctx.getImageData(0, 0, 24, 24).data;
+      ctx.clearRect(0, 0, 32, 32);
+      ctx.drawImage(img, 0, 0, 32, 32);
+      const data = ctx.getImageData(0, 0, 32, 32).data;
       const extracted = extractFourOrbsFromPixels(data);
       setPaletteCacheEntry(cacheKey, extracted);
       lastDynamicThemeSrc = cacheKey;
@@ -2003,9 +2242,9 @@ function sheetViewInfo() {
 /* --------------------------------------------------------------------------
    MEDIA SESSION, WAKE LOCK & NATIVE WEBVIEW LIFECYCLE
    -------------------------------------------------------------------------- */
-let wvMediaSessionEnabled = safeGetStorage('yms_wv_mediasession', 'true') !== 'false';
-let wvHeadsetPauseEnabled = safeGetStorage('yms_wv_headset_pause', 'true') !== 'false';
-let wvWakeLockEnabled = safeGetStorage('yms_wv_wakelock', 'false') === 'true';
+let wvMediaSessionEnabled = ((typeof safeGetStorage === 'function') ? safeGetStorage('yms_wv_mediasession', 'true') : 'true') !== 'false';
+let wvHeadsetPauseEnabled = ((typeof safeGetStorage === 'function') ? safeGetStorage('yms_wv_headset_pause', 'true') : 'true') !== 'false';
+let wvWakeLockEnabled = ((typeof safeGetStorage === 'function') ? safeGetStorage('yms_wv_wakelock', 'false') : 'false') === 'true';
 let wvWakeLockSentinel = null;
 let lastMediaSessionTrackKey = '';
 let lastMediaSessionPosUpdate = 0;

@@ -1888,9 +1888,10 @@
             if (typeof document !== 'undefined' && document.body) {
               document.body.classList.add('yms-in-pip');
             }
-            ensurePipLyricFontLoaded();
+            resetPlayerVisualStateForPip();
             if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
             syncSystemPipProgressBar(true);
+            scheduleSystemPipMarqueeRefresh();
             if (typeof ensurePlaybackSyncLoop === 'function') ensurePlaybackSyncLoop();
             startSyncLoop();
             return true;
@@ -1957,6 +1958,7 @@
       let pipProgAnchorTrackKey = '';
       let pipProgWasPlaying = false;
       let pipProgLastDrawnRatio = -1;
+      let pipProgLastTickMs = 0;
 
       function getPipNowMs() {
         return (typeof performance !== 'undefined' && typeof performance.now === 'function')
@@ -1987,6 +1989,7 @@
           pipProgLastDrawnRatio = -1;
           pipProgAnchorTrackKey = '';
           pipProgWasPlaying = false;
+          pipProgLastTickMs = 0;
         }
       }
 
@@ -2004,10 +2007,14 @@
         if (!playingNow || !pipProgWasPlaying) {
           return;
         }
-        if (pipProgAnchorDur > 0 && isFinite(pipProgAnchorDur)) {
-          const elapsedSec = Math.max(0, (getPipNowMs() - pipProgAnchorPerfMs) / 1000);
-          const interpolatedPos = Math.min(pipProgAnchorDur, Math.max(0, pipProgAnchorPos + elapsedSec));
-          writePipProgressRatio(interpolatedPos / pipProgAnchorDur, false);
+        const nowMs = getPipNowMs();
+        if (!pipProgLastTickMs || (nowMs - pipProgLastTickMs) >= 32) {
+          pipProgLastTickMs = nowMs;
+          if (pipProgAnchorDur > 0 && isFinite(pipProgAnchorDur)) {
+            const elapsedSec = Math.max(0, (nowMs - pipProgAnchorPerfMs) / 1000);
+            const interpolatedPos = Math.min(pipProgAnchorDur, Math.max(0, pipProgAnchorPos + elapsedSec));
+            writePipProgressRatio(interpolatedPos / pipProgAnchorDur, false);
+          }
         }
         if (typeof requestAnimationFrame === 'function') {
           pipProgressRafId = requestAnimationFrame(tickPipProgressRaf);
@@ -2076,29 +2083,79 @@
         }
       }
 
+      let pipMarqueeSettleTimer = null;
+
+      function clearPipMarqueeSettleTimer() {
+        if (pipMarqueeSettleTimer !== null) {
+          clearTimeout(pipMarqueeSettleTimer);
+          pipMarqueeSettleTimer = null;
+        }
+      }
+
       function scheduleSystemPipMarqueeRefresh() {
-        if (pipMarqueeResizeRaf) return;
-        pipMarqueeResizeRaf = requestAnimationFrame(() => {
-          pipMarqueeResizeRaf = 0;
+        if (!pipMarqueeResizeRaf) {
+          pipMarqueeResizeRaf = requestAnimationFrame(() => {
+            pipMarqueeResizeRaf = 0;
+            if (typeof document !== 'undefined' && document.body &&
+                document.body.classList.contains('yms-in-pip') &&
+                !document.body.classList.contains('source-youtube') &&
+                settings.showLyrics &&
+                typeof refreshPeekLyricMarquee === 'function') {
+              refreshPeekLyricMarquee(true);
+            }
+          });
+        }
+        clearPipMarqueeSettleTimer();
+        pipMarqueeSettleTimer = setTimeout(() => {
+          pipMarqueeSettleTimer = null;
           if (typeof document !== 'undefined' && document.body &&
               document.body.classList.contains('yms-in-pip') &&
               !document.body.classList.contains('source-youtube') &&
               settings.showLyrics &&
               typeof refreshPeekLyricMarquee === 'function') {
-            refreshPeekLyricMarquee();
+            refreshPeekLyricMarquee(true);
           }
-        });
+        }, 220);
       }
 
-      function ensurePipLyricFontLoaded() {
-        if (typeof document === 'undefined' || !document.head) return;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        if (document.getElementById('yms-pip-font-css')) return;
-        const link = document.createElement('link');
-        link.id = 'yms-pip-font-css';
-        link.rel = 'stylesheet';
-        link.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap';
-        document.head.appendChild(link);
+      function resetPlayerVisualStateForPip() {
+        if (typeof document === 'undefined') return;
+        const tabs = document.querySelectorAll('.tab-content');
+        for (let i = 0; i < tabs.length; i++) {
+          if (typeof window.clearStaggeredEnter === 'function') {
+            window.clearStaggeredEnter(tabs[i]);
+          }
+          tabs[i].classList.remove('slide-from-left', 'slide-from-right');
+        }
+        const artZone = document.getElementById('art-touch-zone');
+        if (artZone) {
+          artZone.style.transform = '';
+          artZone.style.opacity = '';
+          artZone.style.transition = '';
+        }
+        const rotor = document.getElementById('vinyl-cover-rotor');
+        if (rotor) {
+          rotor.style.transform = '';
+          rotor.style.transition = '';
+        }
+        const artImg = document.getElementById('art-img');
+        if (artImg) {
+          artImg.classList.remove('slide-next', 'slide-prev');
+          artImg.style.opacity = '1';
+          artImg.style.transform = '';
+          artImg.style.transition = '';
+        }
+        const peekGhost = document.getElementById('hv-lyric-peek-ghost');
+        if (peekGhost) {
+          peekGhost.classList.remove('lyric-leave', 'lyric-leave-alt');
+          peekGhost.textContent = '';
+        }
+        const peekText = document.getElementById('hv-lyric-peek-text');
+        if (peekText) {
+          peekText.classList.remove('lyric-enter', 'lyric-enter-alt');
+          peekText.style.opacity = '';
+          peekText.style.transform = '';
+        }
       }
 
       function onNativePipModeChanged(isInPip, meta = {}) {
@@ -2110,7 +2167,7 @@
         syncSystemPipLyricsClass();
 
         if (inPip) {
-          ensurePipLyricFontLoaded();
+          resetPlayerVisualStateForPip();
           if (!prePipAppSnapshot) {
             prePipAppSnapshot = getCurrentAppLayoutSnapshot();
             persistAppStateSnapshot(prePipAppSnapshot);
@@ -2133,12 +2190,16 @@
 
         if (transitioning) return;
 
+        clearPipMarqueeSettleTimer();
         stopPipProgressRaf(true);
         if (activeBackend === 'native-system-pip') {
           isActive = false;
           activeBackend = 'none';
           stopSyncLoop();
         }
+
+        const artImg = (typeof document !== 'undefined') ? document.getElementById('art-img') : null;
+        if (artImg) artImg.style.opacity = '';
 
         const saved = prePipAppSnapshot || loadSavedAppStateSnapshot();
         prePipAppSnapshot = null;
@@ -2148,7 +2209,7 @@
           const activeTabNow = document.querySelector('.tab-content.active')?.id?.replace('tab-', '') || 'player';
           if (activeTabNow !== saved.tab) {
             const navBtn = document.querySelector(`.nav-item[data-tab="${saved.tab}"]`);
-            setTab(saved.tab, navBtn);
+            setTab(saved.tab, navBtn, { skipAnimation: true });
           }
           if (saved.tab === 'youtube' && saved.ytSubTab && typeof switchYouTubeSubTab === 'function') {
             switchYouTubeSubTab(saved.ytSubTab);
@@ -2161,7 +2222,7 @@
         } catch (e) {}
         try {
           if (typeof syncLyricsRealTime === 'function') syncLyricsRealTime(true);
-          if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee();
+          if (typeof refreshPeekLyricMarquee === 'function') refreshPeekLyricMarquee(true);
           if (typeof updateMiniPlayerVisibility === 'function') updateMiniPlayerVisibility();
           if (typeof scheduleSavePlaybackState === 'function') scheduleSavePlaybackState(150);
         } catch (e) {}
@@ -2204,7 +2265,7 @@
           }
         }
 
-        // Custom Floating Overlay is disabled; System PiP is the sole mobile PiP surface.
+        // System PiP is the sole PiP surface — only runs when leaving the app to the phone home screen.
         if (systemPipEnabled && caps.hasCapacitorSystemPip && caps.pipSupported) {
           try {
             await syncSystemPipParams(true);
@@ -2215,7 +2276,7 @@
               return true;
             }
           } catch (e) {}
-        } else if (caps.hasNativeSystemPip && !caps.hasCapacitorSystemPip && report.items.pip.state !== PERM_STATE.UNSUPPORTED) {
+        } else if (systemPipEnabled && caps.hasNativeSystemPip && !caps.hasCapacitorSystemPip && report.items.pip.state !== PERM_STATE.UNSUPPORTED) {
           if (report.items.pip.state === PERM_STATE.NOT_GRANTED) {
             pendingOverlayReturnWarning = true;
           } else {
@@ -2231,71 +2292,18 @@
           }
         }
 
-        // If Custom Overlay exists on bridge but SYSTEM_ALERT_WINDOW is Not Granted (and System PiP wasn't entered)
-        if (settings.enabled && caps.hasNativeOverlay && !caps.overlayGranted) {
-          pendingOverlayReturnWarning = true;
-          activeBackend = 'none';
-          isActive = false;
-          return false;
-        }
-
-        // 3. Browser Document Picture-in-Picture (real external floating OS window)
-        if (settings.enabled && caps.hasDocPip) {
-          return await openDocumentPipWindow();
-        }
-
-        // 4. Stock FreeWebToApk WebView without Native Bridge: NEVER fake an in-app HTML overlay
+        // Never open in-app overlays or browser Document PiP windows.
         activeBackend = 'none';
         isActive = false;
         return false;
       }
 
       async function openDocumentPipWindow() {
-        if (!window.documentPictureInPicture || typeof window.documentPictureInPicture.requestWindow !== 'function') {
-          return false;
-        }
-        try {
-          if (docPipWin && !docPipWin.closed) {
-            docPipWin.focus();
-            return true;
-          }
-          const lyricCheck = getSyncedLyricWindow((typeof getActivePlaybackCurrentTime === 'function') ? getActivePlaybackCurrentTime() : 0);
-          const initW = isExpanded ? 368 : 112;
-          const initH = isExpanded ? (lyricCheck.hasLyrics ? 168 : 144) : 136;
-          const pipWin = await window.documentPictureInPicture.requestWindow({ width: initW, height: initH });
-          docPipWin = pipWin;
-          activeBackend = 'document-pip';
-          isActive = true;
-          docPipApi = mountExternalPipUI(pipWin);
-          startSyncLoop();
-          pipWin.addEventListener('pagehide', () => {
-            docPipWin = null;
-            docPipApi = null;
-            if (activeBackend === 'document-pip') {
-              isActive = false;
-              activeBackend = 'none';
-              stopSyncLoop();
-            }
-          });
-          return true;
-        } catch (err) {
-          // Browsers reject background Document PiP calls without user gesture
-          return false;
-        }
+        return false;
       }
 
       async function launchExternalDocPiP() {
-        if (!hasAnyTrackLoaded()) {
-          if (typeof showToast === 'function') showToast('Hãy phát một bài hát trước khi mở Document PiP');
-          return false;
-        }
-        persistAppStateSnapshot(getCurrentAppLayoutSnapshot());
-        isExpanded = settings.defaultState === 'expanded';
-        const ok = await openDocumentPipWindow();
-        if (!ok && typeof showToast === 'function') {
-          showToast('Trình duyệt hiện tại chưa hỗ trợ mở Document Picture-in-Picture.');
-        }
-        return ok;
+        return false;
       }
 
       function closeExternalPip(reason = 'foreground') {
@@ -2477,12 +2485,9 @@
               nextEnvLimited = false;
               nextEnvText = `✓ ${grantedCount}/3 sẵn sàng`;
             }
-          } else if (report.env.hasDocPip) {
-            nextEnvLimited = false;
-            nextEnvText = '● Web Doc PiP';
           } else {
             nextEnvLimited = true;
-            nextEnvText = 'Web / Không khả dụng';
+            nextEnvText = 'Web / Chỉ trên APK';
           }
           toggleClassIfChanged(envPillEl, 'is-limited', nextEnvLimited);
           setTextIfChanged(envPillEl, nextEnvText);

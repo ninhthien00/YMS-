@@ -44,12 +44,16 @@
         <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="72" height="72"></canvas>
         <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="72" height="72"></canvas>
         <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-5" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-6" width="72" height="72"></canvas>
       </div>
       <div class="dyn-bg-layer dyn-bg-layer-b">
         <canvas class="dyn-mesh dyn-mist dyn-mist-1" width="72" height="72"></canvas>
         <canvas class="dyn-mesh dyn-mist dyn-mist-2" width="72" height="72"></canvas>
         <canvas class="dyn-mesh dyn-mist dyn-mist-3" width="72" height="72"></canvas>
         <canvas class="dyn-mesh dyn-mist dyn-mist-4" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-5" width="72" height="72"></canvas>
+        <canvas class="dyn-mesh dyn-mist dyn-mist-6" width="72" height="72"></canvas>
       </div>
     </div>
     <div class="blur-vignette"></div>
@@ -1039,7 +1043,7 @@
                     <div class="setting-label" data-i18n="fpip_system_pip">Thu nhỏ cửa sổ (PiP)</div>
                     <span id="fpip-syspip-status-pill" class="fpip-state-badge state-not-granted">Chưa bật</span>
                   </div>
-                  <div class="set-row-sub" data-i18n="fpip_system_pip_sub">Tự thu nhỏ khi rời ứng dụng; dùng khung và nút gốc của Android</div>
+                  <div class="set-row-sub" data-i18n="fpip_system_pip_sub">Tự thu nhỏ khi thoát ra màn hình chính (dù đang phát hay tạm dừng)</div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-fpip-system-pip" data-change-action="fpipToggleSystemPip"><span class="slider"></span></label>
               </div>
@@ -2008,7 +2012,7 @@ window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
       </div>
 
       <div id="coloros-freewebtoapk-note" class="coloros-note-box">
-        <strong>Giới hạn FreeWebToApk:</strong> Nếu APK được đóng gói bằng <em>FreeWebToApk</em> chuẩn, trình bao WebView mặc định không khai báo <code>android:supportsPictureInPicture="true"</code> trong <code>AndroidManifest.xml</code> và không có Kotlin <code>AndroidMusicBridge</code>. YMS sẽ hiển thị trung thực trạng thái <strong>Unsupported</strong> thay vì giả lập trạng thái <em>Granted</em>. Để bật đầy đủ Native PiP/Overlay trên ColorOS, hãy build APK bằng Android Studio kèm <code>AndroidMusicBridge</code>.
+        <strong>Giới hạn FreeWebToApk:</strong> Nếu APK được đóng gói bằng <em>FreeWebToApk</em> chuẩn, trình bao WebView mặc định không khai báo <code>android:supportsPictureInPicture="true"</code> trong <code>AndroidManifest.xml</code> và không có Kotlin <code>AndroidMusicBridge</code>. YMS sẽ hiển thị trung thực trạng thái <strong>Unsupported</strong> thay vì giả lập trạng thái <em>Granted</em>. Để bật đầy đủ Android System PiP trên ColorOS, hãy build APK bằng Android Studio kèm <code>AndroidMusicBridge</code>.
       </div>
     </div>
 

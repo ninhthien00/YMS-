@@ -1931,11 +1931,11 @@ function songMatchesKeyword(song, kw) {
 
 let activeLibGroupDetail = null;
 let libNavDirection = 'none';
-let libTrackSortMode = safeGetStorage('yms_lib_track_sort', 'alpha');
-let libGroupSortMode = safeGetStorage('yms_lib_group_sort', 'alpha');
-let libFormatFilter = safeGetStorage('yms_lib_format_filter', 'all');
-let libGenreFilter = safeGetStorage('yms_lib_genre_filter', 'all');
-let libAlbumViewMode = safeGetStorage('yms_lib_album_view', 'grid');
+let libTrackSortMode = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_lib_track_sort', 'alpha') : 'alpha';
+let libGroupSortMode = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_lib_group_sort', 'alpha') : 'alpha';
+let libFormatFilter = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_lib_format_filter', 'all') : 'all';
+let libGenreFilter = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_lib_genre_filter', 'all') : 'all';
+let libAlbumViewMode = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_lib_album_view', 'grid') : 'grid';
 let isLocalMultiSelectMode = false;
 let selectedLocalSongKeys = new Set();
 
@@ -2182,6 +2182,10 @@ function setLibCategoryBase(cat, btn) {
     syncLibNavIndicator(false);
     exitLocalMultiSelectMode(true);
     renderLibraryView();
+    if (typeof window.triggerStaggeredEnter === 'function') {
+      const listEl = document.getElementById('song-list');
+      if (listEl) window.triggerStaggeredEnter(listEl, 'folders-sub', 'right');
+    }
     const libTab = document.getElementById('tab-folders');
     if (libTab) libTab.scrollTop = 0;
     vibrate();
@@ -2194,7 +2198,14 @@ function setLibCategoryBase(cat, btn) {
     if (typeof openLibOptionsSheet === 'function') openLibOptionsSheet('tracks');
     return;
   }
-  const switchingCat = (cat !== currentLibCategory);
+  const LIB_CAT_ORDER = ['songs', 'folders', 'albums', 'artists', 'playlists'];
+  const prevCat = currentLibCategory;
+  const switchingCat = (cat !== prevCat);
+  const prevCatIdx = LIB_CAT_ORDER.indexOf(prevCat);
+  const nextCatIdx = LIB_CAT_ORDER.indexOf(cat);
+  const catDir = (prevCatIdx !== -1 && nextCatIdx !== -1 && prevCatIdx !== nextCatIdx)
+    ? (nextCatIdx > prevCatIdx ? 'right' : 'left')
+    : 'up';
   if (switchingCat) {
     saveLibScrollPos();
     activeLibGroupDetail = null;
@@ -2204,7 +2215,7 @@ function setLibCategoryBase(cat, btn) {
     btn = document.querySelector(`#lib-nav-pills .lib-pill[data-cat="${cat}"]`);
   }
   window.currentLibCategory = cat;
-  if (['songs', 'folders', 'artists', 'albums', 'playlists'].indexOf(cat) !== -1 && typeof safeSetStorage === 'function') {
+  if (LIB_CAT_ORDER.indexOf(cat) !== -1 && typeof safeSetStorage === 'function') {
     safeSetStorage('yms_lib_cat', cat);
   }
   const chunkSz = getLibChunkSize();
@@ -2217,6 +2228,10 @@ function setLibCategoryBase(cat, btn) {
   renderLibraryView();
   if (switchingCat) {
     restoreLibScrollPos(cat);
+    if (typeof window.triggerStaggeredEnter === 'function') {
+      const listEl = document.getElementById('song-list');
+      if (listEl) window.triggerStaggeredEnter(listEl, 'folders-sub', catDir);
+    }
   }
   vibrate();
 }
@@ -2229,6 +2244,10 @@ function openLocalCategoryDetail(category, key, title, sub = '') {
   libRenderLimit = getLibChunkSize();
   exitLocalMultiSelectMode(true);
   renderLibraryView();
+  if (typeof window.triggerStaggeredEnter === 'function') {
+    const listEl = document.getElementById('song-list');
+    if (listEl) window.triggerStaggeredEnter(listEl, 'folders-sub', 'right');
+  }
   const libTab = document.getElementById('tab-folders');
   if (libTab) libTab.scrollTop = 0;
   vibrate();
@@ -2241,6 +2260,10 @@ function closeLocalCategoryDetail() {
   libRenderLimit = getLibChunkSize();
   renderLibraryView();
   restoreLibScrollPos(currentLibCategory);
+  if (typeof window.triggerStaggeredEnter === 'function') {
+    const listEl = document.getElementById('song-list');
+    if (listEl) window.triggerStaggeredEnter(listEl, 'folders-sub', 'left');
+  }
   vibrate();
 }
 

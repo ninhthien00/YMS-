@@ -7751,9 +7751,11 @@ function switchYouTubeSubTab(sub, btnEl) {
     if (on) activePaneEl = p;
   });
 
-  if (activePaneEl && prevSub !== targetSub) {
-    const dir = (targetSub === 'library' || targetSub === 'search') ? 'right' : 'left';
-    applyYtPaneTransition(activePaneEl, dir);
+  const ytSubDir = (targetSub === 'library' || targetSub === 'search') ? 'right' : 'left';
+  if (activePaneEl && prevSub !== targetSub && typeof window.triggerStaggeredEnter !== 'function') {
+    applyYtPaneTransition(activePaneEl, ytSubDir);
+  } else if (activePaneEl && prevSub !== targetSub) {
+    activePaneEl.classList.remove('yt-view-enter-right', 'yt-view-enter-left');
   }
 
   const navSub = targetSub === 'search' ? lastBrowseTabRef : targetSub;
@@ -7773,6 +7775,13 @@ function switchYouTubeSubTab(sub, btnEl) {
 
   const returningFromSearch = prevSub === 'search' && (targetSub === 'discover' || targetSub === 'library');
   YouTubeLibraryModule.onSubTabChanged(targetSub, { returningFromSearch });
+
+  if (activePaneEl && prevSub !== targetSub && typeof window.triggerStaggeredEnter === 'function') {
+    panes.forEach(p => {
+      if (p !== activePaneEl && typeof window.clearStaggeredEnter === 'function') window.clearStaggeredEnter(p);
+    });
+    window.triggerStaggeredEnter(activePaneEl, 'youtube-sub', ytSubDir);
+  }
 
   if (targetSub === 'search') {
     const tabYt = document.getElementById('tab-youtube');

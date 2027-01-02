@@ -289,12 +289,46 @@ function isHalfVinylPeekVisible() {
 }
 
 let pipMarqueeWaapi = null;
+let pipMarqueeLastSig = '';
+let pipMarqueeRetryRaf = 0;
+let pipMarqueeResizeObserver = null;
+let pipMarqueeObservedTrack = null;
+
+function detachPipMarqueeResizeObserver() {
+  if (pipMarqueeResizeObserver) {
+    try { pipMarqueeResizeObserver.disconnect(); } catch (e) {}
+    pipMarqueeResizeObserver = null;
+  }
+  pipMarqueeObservedTrack = null;
+}
+
+function ensurePipMarqueeResizeObserver(trackEl) {
+  if (!trackEl || typeof ResizeObserver !== 'function') return;
+  if (pipMarqueeResizeObserver && pipMarqueeObservedTrack === trackEl) return;
+  detachPipMarqueeResizeObserver();
+  try {
+    pipMarqueeResizeObserver = new ResizeObserver(() => {
+      if (isSystemPipLocalPeekVisible()) {
+        refreshPeekLyricMarquee(true);
+      } else {
+        detachPipMarqueeResizeObserver();
+      }
+    });
+    pipMarqueeResizeObserver.observe(trackEl);
+    pipMarqueeObservedTrack = trackEl;
+  } catch (e) {}
+}
 
 function cancelPipMarqueeWaapi(marqueeEl) {
+  if (pipMarqueeRetryRaf && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pipMarqueeRetryRaf);
+    pipMarqueeRetryRaf = 0;
+  }
   if (pipMarqueeWaapi) {
     try { pipMarqueeWaapi.cancel(); } catch (e) {}
     pipMarqueeWaapi = null;
   }
+  pipMarqueeLastSig = '';
   if (marqueeEl) {
     marqueeEl.classList.remove('is-pip-waapi');
     marqueeEl.style.transform = '';
@@ -311,7 +345,7 @@ function resetPeekMarqueeAnimation(marqueeEl, cloneEl) {
   if (cloneEl && cloneEl.textContent !== '') cloneEl.textContent = '';
 }
 
-function refreshPeekLyricMarquee() {
+function refreshPeekLyricMarquee(forceRestart = false) {
   cachedPeekTrackEl = getLyricsDomEl(cachedPeekTrackEl, 'hv-lyric-peek-track') || document.querySelector('#hv-lyric-peek .hv-lyric-peek-track');
   cachedPeekTextEl = getLyricsDomEl(cachedPeekTextEl, 'hv-lyric-peek-text');
   cachedPeekMarqueeEl = getLyricsDomEl(cachedPeekMarqueeEl, 'hv-lyric-peek-marquee');
@@ -325,9 +359,16 @@ function refreshPeekLyricMarquee() {
   if (!marqueeEl || !primaryEl || !trackEl) return false;
 
   const inSystemPip = isSystemPipLocalPeekVisible();
+  if (!inSystemPip) {
+    detachPipMarqueeResizeObserver();
+  }
   if (!inSystemPip && !isHalfVinylPeekVisible()) {
     resetPeekMarqueeAnimation(marqueeEl, cloneEl);
     return false;
+  }
+
+  if (inSystemPip) {
+    ensurePipMarqueeResizeObserver(trackEl);
   }
 
   const rawText = (cachedPeekTextEl && typeof cachedPeekTextEl.dataset?.rawText === 'string')
@@ -346,38 +387,56 @@ function refreshPeekLyricMarquee() {
     return false;
   }
 
-  const trackWidth = trackEl.clientWidth || 0;
-  const primaryWidth = Math.max(primaryEl.scrollWidth || 0, primaryEl.offsetWidth || 0);
+  const trackWidth = Math.floor(trackEl.getBoundingClientRect?.().width || trackEl.clientWidth || 0);
+  if (trackWidth <= 0) {
+    if (inSystemPip && !pipMarqueeRetryRaf && typeof requestAnimationFrame === 'function') {
+      pipMarqueeRetryRaf = requestAnimationFrame(() => {
+        pipMarqueeRetryRaf = 0;
+        if (isSystemPipLocalPeekVisible()) refreshPeekLyricMarquee(true);
+      });
+    }
+    return false;
+  }
+
+  const primaryWidth = Math.ceil(Math.max(
+    primaryEl.getBoundingClientRect?.().width || 0,
+    primaryEl.scrollWidth || 0,
+    primaryEl.offsetWidth || 0
+  ));
   const overflowPx = Math.ceil(primaryWidth - trackWidth);
-  if (trackWidth <= 0 || overflowPx <= 2) {
+  if (overflowPx <= 2) {
     resetPeekMarqueeAnimation(marqueeEl, cloneEl);
     return false;
   }
 
   if (inSystemPip) {
+    const rawCueDur = Number(cachedPeekTextEl?.dataset?.cueDur || 0);
+    const cueDur = isFinite(rawCueDur) && rawCueDur > 0 ? rawCueDur : 0;
+    const sig = `${rawText}|${trackWidth}|${primaryWidth}|${cueDur.toFixed(1)}`;
+    if (!forceRestart && pipMarqueeWaapi && pipMarqueeLastSig === sig) {
+      return true;
+    }
+
     cancelPipMarqueeWaapi(marqueeEl);
     if (cloneEl && cloneEl.textContent !== '') cloneEl.textContent = '';
     marqueeEl.classList.remove('is-marquee', 'has-marquee');
     if (cachedPeekTextEl) cachedPeekTextEl.classList.add('is-overflowing');
 
-    const shiftPx = overflowPx + 6;
-    const rawCueDur = Number(cachedPeekTextEl?.dataset?.cueDur || 0);
-    const cueDur = isFinite(rawCueDur) && rawCueDur > 0 ? rawCueDur : 0;
-
-    // Constant reading speed proportional strictly to real overflow width, paced to finish before the next cue
-    let startHold = 1.05;
-    let endHold = 0.85;
+    const shiftPx = overflowPx + 10;
+    // Constant reading speed proportional to real overflow width, paced softly to fit the cue
+    let startHold = 0.9;
+    let endHold = 0.75;
     let moveDur = shiftPx / 34;
 
     if (cueDur > 1.6) {
-      startHold = Math.min(startHold, Math.max(0.45, cueDur * 0.16));
+      startHold = Math.min(startHold, Math.max(0.4, cueDur * 0.16));
       endHold = Math.min(endHold, Math.max(0.35, cueDur * 0.14));
       const maxMoveWindow = Math.max(1.0, cueDur - startHold - endHold - 0.12);
       if (moveDur > maxMoveWindow) {
-        moveDur = Math.max(shiftPx / 72, maxMoveWindow);
+        moveDur = Math.max(shiftPx / 68, maxMoveWindow);
       }
     } else {
-      moveDur = Math.max(1.4, Math.min(9.0, moveDur));
+      moveDur = Math.max(1.3, Math.min(9.0, moveDur));
     }
 
     const totalDurSec = startHold + moveDur + endHold;
@@ -387,6 +446,7 @@ function refreshPeekLyricMarquee() {
 
     if (typeof marqueeEl.animate === 'function') {
       marqueeEl.classList.add('is-pip-waapi');
+      pipMarqueeLastSig = sig;
       pipMarqueeWaapi = marqueeEl.animate(
         [
           { transform: 'translate3d(0, 0, 0)', offset: 0, easing: 'linear' },
@@ -483,7 +543,8 @@ function setPeekLyricState(txt, nextTxt = '', cueDurationSec = 0) {
     peekEnterAltToggle = !peekEnterAltToggle;
     const enterCls = peekEnterAltToggle ? 'lyric-enter' : 'lyric-enter-alt';
     const leaveCls = peekEnterAltToggle ? 'lyric-leave' : 'lyric-leave-alt';
-    const useDualGhost = !!(ghostEl && (isHalfVinylVisible || inSystemPip) && prevStr && prevStr !== curStr);
+    // Avoid overlapping dual-ghost layer inside Android PiP to prevent stuck/clipped lines
+    const useDualGhost = !!(ghostEl && isHalfVinylVisible && !inSystemPip && prevStr && prevStr !== curStr);
     if (useDualGhost) {
       ghostEl.textContent = prevStr;
     }
@@ -491,17 +552,16 @@ function setPeekLyricState(txt, nextTxt = '', cueDurationSec = 0) {
     if (nextEl && nxtStr && !inSystemPip) nextEl.classList.add(enterCls);
     if (useDualGhost && ghostEl.textContent) {
       ghostEl.classList.add(leaveCls);
-      const clearMs = inSystemPip ? 380 : 540;
       peekGhostTimer = setTimeout(() => {
         peekGhostTimer = null;
         ghostEl.classList.remove('lyric-leave', 'lyric-leave-alt');
         ghostEl.textContent = '';
-      }, clearMs);
+      }, 540);
     }
   }
 
   if (isHalfVinylVisible || inSystemPip) {
-    refreshPeekLyricMarquee();
+    refreshPeekLyricMarquee(true);
   }
 }
 
@@ -1576,6 +1636,148 @@ function ensureLyricCard(i) {
   return card;
 }
 
+function collectLyricLineVisualRows(lineEl, cardRect, safeScaleX, safeScaleY) {
+  const rawRects = [];
+  const wordEls = lineEl.querySelectorAll('.lrc-word');
+  if (wordEls && wordEls.length > 0) {
+    for (let i = 0; i < wordEls.length; i++) {
+      const r = wordEls[i].getBoundingClientRect();
+      if (r && r.width > 1 && r.height > 1) rawRects.push(r);
+    }
+  } else {
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(lineEl);
+      const list = range.getClientRects();
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i];
+        if (r && r.width > 1 && r.height > 1) rawRects.push(r);
+      }
+    } catch (e) {}
+  }
+
+  if (!rawRects.length) return [];
+
+  const rows = [];
+  for (let i = 0; i < rawRects.length; i++) {
+    const r = rawRects[i];
+    const left = (r.left - cardRect.left) / safeScaleX;
+    const right = (r.right - cardRect.left) / safeScaleX;
+    const top = (r.top - cardRect.top) / safeScaleY;
+    const bottom = (r.bottom - cardRect.top) / safeScaleY;
+    const height = bottom - top;
+    const midY = (top + bottom) * 0.5;
+
+    let merged = false;
+    for (let j = 0; j < rows.length; j++) {
+      const row = rows[j];
+      const tol = Math.max(row.height, height) * 0.48;
+      if (Math.abs(midY - row.midY) <= tol) {
+        if (left < row.left) row.left = left;
+        if (right > row.right) row.right = right;
+        if (top < row.top) row.top = top;
+        if (bottom > row.bottom) row.bottom = bottom;
+        row.height = row.bottom - row.top;
+        row.midY = (row.top + row.bottom) * 0.5;
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) {
+      rows.push({ left, right, top, bottom, height, midY });
+    }
+  }
+  return rows;
+}
+
+function syncLineGlowBounds(card, force = false) {
+  if (!card || !card.isConnected) return;
+  const lineEl = card.querySelector('.lrc-line');
+  if (!lineEl) return;
+
+  const isSpotify = !!(card.closest && card.closest('.spotify-lyric-mode'));
+  const isWordSyncLine = !!(window.isWordSyncEnabled && card.classList.contains('has-word-sync'));
+  const vpW = lrcStack.vpWidth || 0;
+  const fz = typeof getSafeFontSize === 'function' ? getSafeFontSize() : 20;
+  const sig = `v5|${vpW}|${fz}|${isSpotify ? 1 : 0}|${isWordSyncLine ? 1 : 0}`;
+  if (!force && card.dataset && card.dataset.glowSig === sig) return;
+
+  const cardRect = card.getBoundingClientRect();
+  const cardOffW = card.offsetWidth || cardRect.width || 0;
+  const cardOffH = card.offsetHeight || cardRect.height || 0;
+  if (cardOffW <= 0 || cardOffH <= 0) return;
+
+  const scaleX = cardRect.width > 0 ? (cardRect.width / cardOffW) : 1;
+  const scaleY = cardRect.height > 0 ? (cardRect.height / cardOffH) : 1;
+  const safeScaleX = scaleX > 0.2 ? scaleX : 1;
+  const safeScaleY = scaleY > 0.2 ? scaleY : 1;
+
+  const vp = lrcStack.viewport || document.getElementById('lyrics-view');
+  let vpLeftLocal = -Infinity;
+  let vpRightLocal = Infinity;
+  if (vp) {
+    const vpRect = vp.getBoundingClientRect();
+    if (vpRect && vpRect.width > 0) {
+      vpLeftLocal = (vpRect.left - cardRect.left) / safeScaleX + 2;
+      vpRightLocal = (vpRect.right - cardRect.left) / safeScaleX - 2;
+    }
+  }
+
+  const rows = collectLyricLineVisualRows(lineEl, cardRect, safeScaleX, safeScaleY);
+  if (!rows.length) return;
+
+  let glowHost = card.querySelector(':scope > .lrc-line-glows');
+  if (!glowHost) {
+    glowHost = document.createElement('div');
+    glowHost.className = 'lrc-line-glows';
+    glowHost.setAttribute('aria-hidden', 'true');
+    card.insertBefore(glowHost, card.firstChild);
+  }
+
+  while (glowHost.children.length > rows.length) {
+    glowHost.removeChild(glowHost.lastChild);
+  }
+  while (glowHost.children.length < rows.length) {
+    const seg = document.createElement('span');
+    seg.className = 'lrc-row-glow';
+    glowHost.appendChild(seg);
+  }
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowW = Math.max(12, row.right - row.left);
+    const rowH = Math.max(16, row.bottom - row.top);
+    const padX = isWordSyncLine
+      ? Math.max(26, Math.min(54, Math.round(rowH * 1.15)))
+      : Math.max(36, Math.min(68, Math.round(rowH * 1.42)));
+    const glowL = Math.round(Math.max(vpLeftLocal, row.left - padX));
+    const glowR = Math.round(Math.min(vpRightLocal, row.right + padX));
+    const glowW = Math.max(16, glowR - glowL);
+    const glowH = isWordSyncLine
+      ? Math.max(36, Math.round(rowH * 1.24))
+      : Math.max(46, Math.round(rowH * 1.56));
+    // Anchor the soft glow center slightly beneath the glyphs' middle baseline
+    const glowT = Math.round(row.top + rowH * 0.64 - glowH * 0.5);
+
+    // Keep radial center locked to real text center and force radius to hit 0% before the nearest viewport edge
+    const centerX = (row.left + row.right) * 0.5;
+    const rawCenterPct = ((centerX - glowL) / glowW) * 100;
+    const centerPct = Math.max(12, Math.min(88, rawCenterPct));
+    const maxRad = Math.min(centerPct - 2, (100 - centerPct) - 2);
+    const radXPct = Math.max(16, Math.min(48, maxRad));
+
+    const seg = glowHost.children[i];
+    seg.style.left = `${glowL}px`;
+    seg.style.top = `${glowT}px`;
+    seg.style.width = `${glowW}px`;
+    seg.style.height = `${glowH}px`;
+    seg.style.setProperty('--g-cx', `${centerPct.toFixed(1)}%`);
+    seg.style.setProperty('--g-rx', `${radXPct.toFixed(1)}%`);
+  }
+
+  if (card.dataset) card.dataset.glowSig = sig;
+}
+
 function measureLyricMetrics() {
   const vp = lrcStack.viewport || document.getElementById('lyrics-view');
   const track = lrcStack.track || document.getElementById('lyrics-track');
@@ -1591,11 +1793,13 @@ function measureLyricMetrics() {
   const fz = getSafeFontSize();
 
   const nextMetrics = new Array(len);
+  let activeCard = null;
   for (let i = 0; i < len; i++) {
     const card = cachedLrcCards[i];
     if (card && track && card.parentNode === track) {
       const h = card.offsetHeight;
       nextMetrics[i] = { height: h > 0 ? h : 44, measured: true };
+      if (card.classList.contains('active')) activeCard = card;
     } else {
       nextMetrics[i] = { height: estimateUnmountedCardHeight(i, fz, vpW), measured: false };
     }
@@ -1604,6 +1808,7 @@ function measureLyricMetrics() {
   lrcStack.metrics = nextMetrics;
   lrcStack.metricsDirty = false;
   computeLineTops();
+  if (activeCard) syncLineGlowBounds(activeCard, true);
   return true;
 }
 
@@ -2195,6 +2400,9 @@ function applyVirtualStackLayout(activeIdx, opts = {}) {
     const targetBlur = withinBlurWindow ? Number((prof.blur * perf.blurScale).toFixed(2)) : 0;
 
     const shouldBeActive = !isIntro && dist === 0;
+    if (shouldBeActive) {
+      syncLineGlowBounds(card, false);
+    }
     if (card.classList.contains('active') !== shouldBeActive) {
       card.classList.toggle('active', shouldBeActive);
     }

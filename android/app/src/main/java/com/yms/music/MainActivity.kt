@@ -513,7 +513,9 @@ class MainActivity : BridgeActivity() {
 
     private fun applyDarkTransitionSurface() {
         try {
-            val bg = Color.parseColor(DARK_BASE_COLOR_HEX)
+            val isPipNow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+            val hex = if (isPipNow) "#14131e" else DARK_BASE_COLOR_HEX
+            val bg = Color.parseColor(hex)
             window?.setBackgroundDrawable(ColorDrawable(bg))
             window?.decorView?.setBackgroundColor(bg)
             bridge?.webView?.setBackgroundColor(bg)
@@ -713,6 +715,17 @@ class MainActivity : BridgeActivity() {
                 try {
                     wv.evaluateJavascript(script, null)
                 } catch (_: Throwable) {}
+            }
+            if (inPip) {
+                // Re-measure lyric marquee after Android seamless PiP enter resize settles
+                wv.postDelayed({
+                    try {
+                        wv.evaluateJavascript(
+                            "(function(){try{if(document&&document.body&&document.body.classList.contains('yms-in-pip')&&!document.body.classList.contains('source-youtube')&&typeof refreshPeekLyricMarquee==='function'){refreshPeekLyricMarquee();}}catch(e){}})();",
+                            null
+                        )
+                    } catch (_: Throwable) {}
+                }, 220L)
             }
         } catch (_: Throwable) {}
     }

@@ -503,12 +503,18 @@ var YMSSettings = (() => {
     });
 
     if (home) {
+      if (typeof window.clearStaggeredEnter === 'function') window.clearStaggeredEnter(home);
       home.classList.remove('entering');
       if (!home.classList.contains('hidden')) home.classList.add('hidden');
     }
     if (detail) {
       if (!detail.classList.contains('active')) detail.classList.add('active');
-      triggerTransientClass(detail, 'is-entering', 300);
+      if (typeof window.triggerStaggeredEnter === 'function') {
+        detail.classList.remove('is-entering');
+        window.triggerStaggeredEnter(detail, 'settings-detail', 'right');
+      } else {
+        triggerTransientClass(detail, 'is-entering', 300);
+      }
     }
 
     if (typeof syncSegmentedThumbs === 'function' && activePanelEl) {
@@ -527,12 +533,18 @@ var YMSSettings = (() => {
     const home = document.getElementById('settings-home-view');
     const detail = document.getElementById('settings-detail-view');
     if (detail) {
+      if (typeof window.clearStaggeredEnter === 'function') window.clearStaggeredEnter(detail);
       detail.classList.remove('is-entering');
       if (detail.classList.contains('active')) detail.classList.remove('active');
     }
     if (home) {
       if (home.classList.contains('hidden')) home.classList.remove('hidden');
-      triggerTransientClass(home, 'entering', 280);
+      if (typeof window.triggerStaggeredEnter === 'function') {
+        home.classList.remove('entering');
+        window.triggerStaggeredEnter(home, 'settings-home', 'left');
+      } else {
+        triggerTransientClass(home, 'entering', 280);
+      }
     }
     const tabEl = document.getElementById('tab-settings');
     if (tabEl) {
