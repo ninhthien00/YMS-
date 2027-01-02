@@ -293,7 +293,7 @@
           <span id="font-size-val" class="lrc-font-val">20px</span>
           <button type="button" class="lrc-font-btn" data-action="changeFontSize" data-param="2" data-vibrate="1" title="Tăng cỡ chữ" aria-label="Tăng cỡ chữ">A+</button>
         </div>
-        <button type="button" id="btn-word-sync-chip" class="btn-lrc-chip btn-lrc-word-chip active" data-action="toggleWordSyncButton" data-vibrate="1" aria-pressed="true" title="Chuyển chạy theo từng chữ (Word) / từng dòng (Line)" aria-label="Chuyển chạy theo từng chữ hoặc từng dòng">
+        <button type="button" id="btn-word-sync-chip" class="btn-lrc-chip btn-lrc-word-chip active" data-action="toggleWordSyncButton" data-vibrate="1" aria-pressed="true" aria-haspopup="menu" aria-expanded="false" title="Chạm: Word / Line • Nhấn giữ: chọn Từng từ / Từng chữ cái" aria-label="Chuyển chạy theo từng chữ hoặc từng dòng, nhấn giữ để chọn kiểu">
           <span class="lrc-ws-svg-wrap" aria-hidden="true">
             <svg class="lrc-ws-icon-word" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
               <rect x="2.5" y="4" width="12.5" height="3" rx="1.5" fill-opacity="0.32"></rect>
@@ -338,13 +338,13 @@
 
       <!-- Android SAF / Folder Permission Reconnect Prompt -->
       <div id="perm-banner" class="perm-banner">
-        <span id="perm-banner-text">Phiên đọc tệp đã hết hạn — chạm Cho phép để kết nối lại thư mục nhạc</span>
+        <span id="perm-banner-text">Cần cấp lại quyền thư mục nhạc</span>
         <button type="button" id="perm-banner-btn" class="btn-tool active" style="padding:6px 10px; font-size:11px; flex-shrink:0;" data-action="reconnectDirectoryPermission">Cho phép</button>
       </div>
 
       <!-- Missing / Broken Audio Paths Alert Banner -->
       <div id="missing-files-banner" class="missing-banner">
-        <span id="missing-files-banner-text">Phát hiện bài hát bị mất đường dẫn gốc</span>
+        <span id="missing-files-banner-text">Có bài mất đường dẫn</span>
         <div style="display:flex; gap:5px; flex-shrink:0;">
           <button type="button" class="btn-tool" style="padding:5px 9px; font-size:11px;" data-action="rescanLibraryIncremental">Quét lại</button>
           <button type="button" class="btn-tool active" style="padding:5px 9px; font-size:11px;" data-action="pruneMissingLibraryTracks">Dọn dẹp</button>
@@ -363,14 +363,14 @@
         <div class="scan-progress-bar">
           <div id="scan-progress-fill" class="scan-progress-fill"></div>
         </div>
-        <div id="scan-status-sub" class="scan-status-sub">Đang kiểm tra các thư mục chứa nhạc...</div>
+        <div id="scan-status-sub" class="scan-status-sub">Đang kiểm tra thư mục...</div>
       </div>
 
       <div id="lib-search-wrap" class="pa-search-wrap open">
         <span class="pa-search-icon" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><line x1="20" y1="20" x2="16.4" y2="16.4"/></svg>
         </span>
-        <input type="text" id="search-input" class="search-bar" placeholder="Tìm bài hát, nghệ sĩ, album, thể loại..." data-input-action="debouncedFilterSongs">
+        <input type="text" id="search-input" class="search-bar" placeholder="Tìm bài, nghệ sĩ, album..." data-input-action="debouncedFilterSongs">
         <button type="button" id="btn-lib-search-clear" class="pa-search-clear" data-action="clearLibrarySearch" data-param="false" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">✕</button>
       </div>
 
@@ -385,7 +385,7 @@
 
       <div id="pa-lib-toolbar-slot"></div>
 
-      <div id="song-list"><div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có bài hát trong thư viện — chạm <b>+</b> ở góc phải để chọn bài hoặc quét thư mục.</div></div>
+      <div id="song-list"><div style="text-align:center;color:var(--outline);padding:42px 20px;font-size:13px;">Chưa có nhạc. Chạm <b>+</b> để thêm.</div></div>
 
       <input type="file" id="folder-picker" webkitdirectory="" directory="" multiple="" style="display:none;" data-change-action="handleFallbackLocalFiles">
       <input type="file" id="files-picker" multiple="" accept="audio/*,.mp3,.flac,.wav,.m4a,.mp4,.aac,.ogg,.opus,.webm,.wma,.lrc,.jpg,.jpeg,.png,.webp" style="display:none;" data-change-action="handleFallbackLocalFiles">
@@ -405,7 +405,7 @@
             <span class="settings-search-icon" aria-hidden="true">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"></circle><line x1="20" y1="20" x2="16.4" y2="16.4"></line></svg>
             </span>
-            <input type="search" id="settings-search-input" class="settings-search-input" placeholder="Tìm nhanh cài đặt (theme, lyric, equalizer, quyền...)" aria-label="Tìm cài đặt" data-input-action="settingsSearchInput" data-esc-action="settingsSearchClearBlur">
+            <input type="search" id="settings-search-input" class="settings-search-input" placeholder="Tìm cài đặt..." aria-label="Tìm cài đặt" data-input-action="settingsSearchInput" data-esc-action="settingsSearchClearBlur">
             <button type="button" id="settings-search-clear" class="settings-search-clear" aria-label="Xóa tìm kiếm" data-action="settingsClearSearch">✕</button>
           </div>
 
@@ -462,7 +462,7 @@
                 </span>
                 <div class="settings-group-meta">
                   <div class="settings-group-name" data-i18n="set_grp_appearance">Giao diện &amp; Nền</div>
-                  <div class="settings-group-desc" id="set-sum-appearance">Chủ đề, kiểu phát, nền động</div>
+                  <div class="settings-group-desc" id="set-sum-appearance"></div>
                 </div>
                 <span class="settings-group-val" id="set-val-appearance">AMOLED</span>
                 <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
@@ -474,7 +474,7 @@
                 </span>
                 <div class="settings-group-meta">
                   <div class="settings-group-name" data-i18n="set_grp_audio">Âm thanh &amp; Sóng nhạc</div>
-                  <div class="settings-group-desc" id="set-sum-audio">Visualizer, Equalizer 10 dải</div>
+                  <div class="settings-group-desc" id="set-sum-audio"></div>
                 </div>
                 <span class="settings-group-val" id="set-val-audio">Flat</span>
                 <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
@@ -486,7 +486,7 @@
                 </span>
                 <div class="settings-group-meta">
                   <div class="settings-group-name" data-i18n="set_grp_lyrics">Lời bài hát &amp; PiP</div>
-                  <div class="settings-group-desc" id="set-sum-lyrics">Spotify Lyric, dịch lời, YouTube, PiP</div>
+                  <div class="settings-group-desc" id="set-sum-lyrics"></div>
                 </div>
                 <span class="settings-group-val" id="set-val-lyrics">20px</span>
                 <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
@@ -498,7 +498,7 @@
                 </span>
                 <div class="settings-group-meta">
                   <div class="settings-group-name" data-i18n="set_grp_sources">Tài khoản &amp; Nguồn nhạc</div>
-                  <div class="settings-group-desc" id="set-sum-sources">Google, YouTube Music, thư mục và quét nhạc</div>
+                  <div class="settings-group-desc" id="set-sum-sources"></div>
                 </div>
                 <span class="settings-group-val" id="set-val-sources">0 bài</span>
                 <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
@@ -510,7 +510,7 @@
                 </span>
                 <div class="settings-group-meta">
                   <div class="settings-group-name" data-i18n="set_grp_system">Hệ thống &amp; Sao lưu</div>
-                  <div class="settings-group-desc" id="set-sum-system">Ngôn ngữ, hiệu năng, quyền, sao lưu JSON</div>
+                  <div class="settings-group-desc" id="set-sum-system"></div>
                 </div>
                 <span class="settings-group-val" id="set-val-system">VI</span>
                 <span class="settings-chevron" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
@@ -544,7 +544,7 @@
               <div class="set-row inline" id="set-row-dynamic-art">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="dynamic_art">Đổi màu nền theo ảnh bìa</div>
-                  <div class="set-row-sub">Phối màu chủ đạo từ bìa nhạc đang phát</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-dynamic-art" data-change-action="toggleDynamicArt"><span class="slider"></span></label>
               </div>
@@ -552,7 +552,7 @@
               <div class="set-row inline" id="set-row-nav-labels">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="nav_show_labels">Hiển thị nhãn thanh tab</div>
-                  <div class="set-row-sub" data-i18n="nav_show_labels_sub">Khi tắt sẽ ẩn chữ và phóng to icon cho gọn mắt</div>
+                  <div class="set-row-sub" data-i18n="nav_show_labels_sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-nav-labels" checked="" data-change-action="toggleNavLabels"><span class="slider"></span></label>
               </div>
@@ -570,7 +570,7 @@
                 <div class="set-row-head-inline">
                   <div>
                     <span class="setting-label" data-i18n="cover_size">Kích thước ảnh cover</span>
-                    <div class="set-row-sub">Áp dụng cho chế độ Poweramp và Đĩa tròn</div>
+                    <div class="set-row-sub"></div>
                   </div>
                   <span id="cover-size-val-badge" class="blur-val-badge">100%</span>
                 </div>
@@ -589,7 +589,7 @@
               <div class="set-row inline" id="set-row-vinyl-cover-rotate">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="vinyl_cover_rotate">Xoay ảnh cover theo đĩa</div>
-                  <div class="set-row-sub" data-i18n="vinyl_cover_rotate_sub">Đồng bộ tốc độ xoay của ảnh bìa, đĩa than và chữ chạy vòng</div>
+                  <div class="set-row-sub" data-i18n="vinyl_cover_rotate_sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-vinyl-cover-rotate" checked="" data-change-action="toggleVinylCoverRotate"><span class="slider"></span></label>
               </div>
@@ -598,7 +598,7 @@
                 <div class="set-row-head-inline">
                   <div class="set-row-text">
                     <span class="setting-label" data-i18n="waveform_height">Chiều cao sóng nhạc</span>
-                    <div class="set-row-sub" data-i18n="waveform_height_sub">Điều chỉnh độ cao hiển thị thanh sóng nhạc (60%–150%)</div>
+                    <div class="set-row-sub" data-i18n="waveform_height_sub"></div>
                   </div>
                   <div class="wave-height-actions">
                     <span id="waveform-height-val-badge" class="blur-val-badge">100%</span>
@@ -615,7 +615,7 @@
               <div class="settings-collapsible-head">
                 <div class="settings-collapsible-copy">
                   <div class="settings-collapsible-title" data-i18n="grp_bg_settings">Kiểu nền</div>
-                  <div class="settings-collapsible-desc" data-i18n="bg_collapsible_sub">Tùy chỉnh phong cách và hiệu ứng nền Player</div>
+                  <div class="settings-collapsible-desc" data-i18n="bg_collapsible_sub"></div>
                 </div>
                 <button type="button"
                   class="settings-collapsible-trigger"
@@ -663,7 +663,7 @@
                     <div class="set-row inline" id="set-row-amoled-gradient">
                       <div class="set-row-text">
                         <div class="setting-label" data-i18n="bg_amoled_gradient">Dùng nền Gradient &amp; Dynamic Art trong AMOLED</div>
-                        <div class="set-row-sub" data-i18n="bg_amoled_gradient_sub">Cho phép hiển thị nền Gradient hoặc Dynamic Art trên nền thuần đen #000000 khi bật AMOLED</div>
+                        <div class="set-row-sub" data-i18n="bg_amoled_gradient_sub"></div>
                       </div>
                       <label class="switch"><input type="checkbox" id="toggle-amoled-gradient" data-change-action="toggleAmoledGradient"><span class="slider"></span></label>
                     </div>
@@ -672,7 +672,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="bg_mode">Kiểu nền (Background Mode)</span>
-                          <div class="set-row-sub" data-i18n="bg_mode_sub">Chọn nền ảnh tĩnh, gradient tùy chỉnh hoặc nền động từ ảnh bìa</div>
+                          <div class="set-row-sub" data-i18n="bg_mode_sub"></div>
                         </div>
                       </div>
                       <div class="segmented-group" id="seg-bg-mode">
@@ -688,7 +688,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="dyn_bg_visibility">Mức độ hiển thị nền động</span>
-                          <div class="set-row-sub" data-i18n="dyn_bg_visibility_sub">Điều chỉnh độ nổi bật của các lớp màu động so với nội dung</div>
+                          <div class="set-row-sub" data-i18n="dyn_bg_visibility_sub"></div>
                         </div>
                         <span id="dyn-bg-vis-val-badge" class="blur-val-badge">56%</span>
                       </div>
@@ -701,7 +701,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="dyn_bg_speed">Animation Speed (Tốc độ nền động)</span>
-                          <div class="set-row-sub" data-i18n="dyn_bg_speed_sub">Tốc độ chuyển động quỹ đạo của các vùng màu nền</div>
+                          <div class="set-row-sub" data-i18n="dyn_bg_speed_sub"></div>
                         </div>
                         <span id="dyn-bg-speed-val-badge" class="blur-val-badge">1.0x</span>
                       </div>
@@ -713,7 +713,7 @@
                     <div class="set-row inline" id="set-row-dyn-bg-beat-sync">
                       <div class="set-row-copy">
                         <span class="setting-label" data-i18n="dyn_bg_beat_sync">Chuyển động nền theo nhịp nhạc</span>
-                        <div class="set-row-sub" id="dyn-bg-beat-sync-sub" data-i18n="dyn_bg_beat_sync_sub">Nền động phản ứng nhẹ theo nhịp bass ở hiệu năng cao; tự trôi êm ở mức thấp hơn</div>
+                        <div class="set-row-sub" id="dyn-bg-beat-sync-sub" data-i18n="dyn_bg_beat_sync_sub"></div>
                       </div>
                       <label class="switch"><input type="checkbox" id="toggle-dyn-bg-beat-sync" checked="" data-change-action="setDynBgBeatSync"><span class="slider"></span></label>
                     </div>
@@ -722,7 +722,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="bg_gradient">Background Gradient</span>
-                          <div class="set-row-sub" data-i18n="bg_gradient_sub">Cường độ lớp phủ màu gradient từ Không đến Tối đa</div>
+                          <div class="set-row-sub" data-i18n="bg_gradient_sub"></div>
                         </div>
                         <span id="bg-grad-val-badge" class="blur-val-badge">32%</span>
                       </div>
@@ -735,7 +735,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="bg_grad_color">Background Gradient Color</span>
-                          <div class="set-row-sub" data-i18n="bg_grad_color_sub">Theo màu ảnh bìa hoặc chọn màu tùy chỉnh</div>
+                          <div class="set-row-sub" data-i18n="bg_grad_color_sub"></div>
                         </div>
                         <span id="bg-grad-color-badge" class="blur-val-badge">Tự động</span>
                       </div>
@@ -758,7 +758,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="bg_blur">Background Blur</span>
-                          <div class="set-row-sub" data-i18n="bg_blur_sub">Độ mờ ảnh nền phía sau trình phát</div>
+                          <div class="set-row-sub" data-i18n="bg_blur_sub"></div>
                         </div>
                         <span id="blur-val-badge" class="blur-val-badge">56px</span>
                       </div>
@@ -771,7 +771,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="bg_intensity">Background Intensity</span>
-                          <div class="set-row-sub" data-i18n="bg_intensity_sub">Độ sáng và mức hiển thị của ảnh nền</div>
+                          <div class="set-row-sub" data-i18n="bg_intensity_sub"></div>
                         </div>
                         <span id="bg-intensity-val-badge" class="blur-val-badge">36%</span>
                       </div>
@@ -784,7 +784,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="bg_saturation">Background Saturation</span>
-                          <div class="set-row-sub" data-i18n="bg_saturation_sub">Độ bão hòa màu của ảnh nền</div>
+                          <div class="set-row-sub" data-i18n="bg_saturation_sub"></div>
                         </div>
                         <span id="bg-saturation-val-badge" class="blur-val-badge">105%</span>
                       </div>
@@ -798,7 +798,7 @@
                     <div class="set-row inline" id="set-row-bg-grad-lists">
                       <div class="set-row-text">
                         <div class="setting-label" data-i18n="bg_grad_lists">Background Gradient For Lists</div>
-                        <div class="set-row-sub" data-i18n="bg_grad_lists_sub">Áp dụng lớp màu gradient lên danh sách thư viện &amp; YouTube</div>
+                        <div class="set-row-sub" data-i18n="bg_grad_lists_sub"></div>
                       </div>
                       <label class="switch"><input type="checkbox" id="toggle-bg-grad-lists" data-change-action="toggleBgGradForLists"><span class="slider"></span></label>
                     </div>
@@ -807,7 +807,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="bg_scope">Background Scope</span>
-                          <div class="set-row-sub" id="set-bg-scope-sub">Chỉ áp dụng trong phạm vi đã chọn</div>
+                          <div class="set-row-sub" id="set-bg-scope-sub"></div>
                         </div>
                       </div>
                       <div class="segmented-group" id="seg-bg-scope">
@@ -821,7 +821,7 @@
                     <button type="button" class="set-row tap" id="set-row-bg-restore" data-action="restoreBackgroundDefaults">
                       <div class="set-row-text">
                         <div class="setting-label" data-i18n="bg_restore_defaults">Restore Defaults</div>
-                        <div class="set-row-sub" data-i18n="bg_restore_defaults_sub">Khôi phục toàn bộ cài đặt nền về mặc định</div>
+                        <div class="set-row-sub" data-i18n="bg_restore_defaults_sub"></div>
                       </div>
                       <span class="set-row-value" data-i18n="bg_restore_btn">Khôi phục</span>
                     </button>
@@ -851,7 +851,7 @@
               <div class="set-row inline" id="set-row-eq-toggle">
                 <div class="set-row-text">
                   <div class="setting-label">Bật Equalizer 10 dải</div>
-                  <div class="set-row-sub">Tắt để phát ở chế độ mặc định 0 dB</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-eq-enabled" checked="" data-change-action="setEqEnabled"><span class="slider"></span></label>
               </div>
@@ -859,7 +859,7 @@
               <button type="button" class="set-row tap" id="set-row-eq-preset-picker" data-action="settingsOpenEqPresetSheet">
                 <div class="set-row-text">
                   <div class="setting-label">Preset Equalizer</div>
-                  <div class="set-row-sub">Chọn nhanh cấu hình âm thanh hoặc tùy chỉnh 10 dải</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="set-row-value">
                   <span id="set-eq-preset-val">Flat</span>
@@ -884,7 +884,7 @@
               <button type="button" class="set-row tap" id="set-row-lrc-fontsize" data-action="settingsOpenFontSizeSheet">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="lrc_fontsize">Cỡ chữ lời bài hát</div>
-                  <div class="set-row-sub" data-i18n="lrc_fontsize_sub">Điều chỉnh kích thước chữ hiển thị trong màn hình lời</div>
+                  <div class="set-row-sub" data-i18n="lrc_fontsize_sub"></div>
                 </div>
                 <span class="set-row-value">
                   <span id="set-lrc-fontsize-val">20px</span>
@@ -895,7 +895,7 @@
               <div class="set-row inline" id="set-row-auto-trans">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="auto_trans">Dịch lời sang tiếng Việt</div>
-                  <div class="set-row-sub" data-i18n="auto_trans_sub">Hiển thị dòng dịch song song bên dưới lời gốc cho bài hát ngoại</div>
+                  <div class="set-row-sub" data-i18n="auto_trans_sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-auto-trans" checked="" data-change-action="setAutoTranslate"><span class="slider"></span></label>
               </div>
@@ -906,7 +906,7 @@
               <div class="set-row inline" id="set-row-lyric-anim">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="lyric_anim">Chế độ Spotify Lyric</div>
-                  <div class="set-row-sub" data-i18n="lyric_anim_sub">Làm nổi dòng hiện tại, làm dịu ngữ cảnh và cuộn mượt theo nhịp</div>
+                  <div class="set-row-sub" data-i18n="lyric_anim_sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-lyric-anim" data-change-action="toggleLyricAnimCheckbox"><span class="slider"></span></label>
               </div>
@@ -915,7 +915,7 @@
                 <div class="set-row-head-inline">
                   <div>
                     <span class="setting-label" data-i18n="lyric_anim_speed">Tốc độ animation lời</span>
-                    <div class="set-row-sub" data-i18n="lyric_anim_speed_sub">Điều chỉnh tốc độ chuyển dòng và độ mượt của hiệu ứng</div>
+                    <div class="set-row-sub" data-i18n="lyric_anim_speed_sub"></div>
                   </div>
                   <span id="lrc-anim-speed-val-badge" class="blur-val-badge">1.0x</span>
                 </div>
@@ -934,7 +934,7 @@
               <div class="set-row inline" id="set-row-word-sync">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="word_sync">Đồng bộ từng từ (Word-by-Word)</div>
-                  <div class="set-row-sub" data-i18n="word_sync_sub">Tô sáng từng từ theo thời gian thực khi lời có mốc chi tiết</div>
+                  <div class="set-row-sub" data-i18n="word_sync_sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-word-sync" checked="" data-change-action="toggleWordByWordSync"><span class="slider"></span></label>
               </div>
@@ -944,7 +944,7 @@
               <div class="settings-collapsible-head">
                 <div class="settings-collapsible-copy">
                   <div class="settings-collapsible-title" data-i18n="grp_yt_player_lyrics">Lyric YouTube</div>
-                  <div class="settings-collapsible-desc" data-i18n="yt_lrc_collapsible_sub">Tùy chỉnh cách hiển thị và hiệu ứng lời nhạc</div>
+                  <div class="settings-collapsible-desc" data-i18n="yt_lrc_collapsible_sub"></div>
                 </div>
                 <button type="button"
                   class="settings-collapsible-trigger"
@@ -965,7 +965,7 @@
                     <div class="set-row" id="set-row-yt-lrc-align">
                       <div>
                         <span class="setting-label" data-i18n="yt_lrc_align">Căn chỉnh nội dung</span>
-                        <div class="set-row-sub" data-i18n="yt_lrc_align_sub">Căn lề khối lời hiện tại và câu tiếp theo bên dưới video</div>
+                        <div class="set-row-sub" data-i18n="yt_lrc_align_sub"></div>
                       </div>
                       <div class="segmented-group" id="seg-yt-lrc-align">
                         <button type="button" class="seg-btn" data-val="left" data-action="setYouTubeLyricsAlign" data-param="left">Trái</button>
@@ -978,7 +978,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="yt_lrc_fontsize">Kích thước font chữ</span>
-                          <div class="set-row-sub" data-i18n="yt_lrc_fontsize_sub">Cỡ chữ lời bài hát hiển thị bên dưới video YouTube</div>
+                          <div class="set-row-sub" data-i18n="yt_lrc_fontsize_sub"></div>
                         </div>
                         <span id="yt-lrc-fontsize-badge" class="blur-val-badge">16px</span>
                       </div>
@@ -999,7 +999,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="yt_lrc_offset">Vị trí theo chiều ngang (Ox)</span>
-                          <div class="set-row-sub" data-i18n="yt_lrc_offset_sub">Dịch chuyển khối lời nhạc sang trái hoặc phải dưới video</div>
+                          <div class="set-row-sub" data-i18n="yt_lrc_offset_sub"></div>
                         </div>
                         <span id="yt-lrc-offset-x-badge" class="blur-val-badge">0px</span>
                       </div>
@@ -1017,7 +1017,7 @@
                       <div class="set-row-head-inline">
                         <div>
                           <span class="setting-label" data-i18n="yt_lrc_offset_y">Vị trí theo chiều dọc (Oy)</span>
-                          <div class="set-row-sub" data-i18n="yt_lrc_offset_y_sub">Dịch chuyển khối lời nhạc lên hoặc xuống dưới video</div>
+                          <div class="set-row-sub" data-i18n="yt_lrc_offset_y_sub"></div>
                         </div>
                         <span id="yt-lrc-offset-y-badge" class="blur-val-badge">0px</span>
                       </div>
@@ -1043,7 +1043,7 @@
                     <div class="setting-label" data-i18n="fpip_system_pip">Thu nhỏ cửa sổ (PiP)</div>
                     <span id="fpip-syspip-status-pill" class="fpip-state-badge state-not-granted">Chưa bật</span>
                   </div>
-                  <div class="set-row-sub" data-i18n="fpip_system_pip_sub">Tự thu nhỏ khi thoát ra màn hình chính (dù đang phát hay tạm dừng)</div>
+                  <div class="set-row-sub" data-i18n="fpip_system_pip_sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-fpip-system-pip" data-change-action="fpipToggleSystemPip"><span class="slider"></span></label>
               </div>
@@ -1052,7 +1052,7 @@
                 <div class="set-row inline" id="set-row-fpip-lyrics">
                   <div class="set-row-text">
                     <div class="setting-label" data-i18n="fpip_show_lyrics">Hiển thị lời bài hát</div>
-                    <div class="set-row-sub" data-i18n="fpip_show_lyrics_sub">Hiện 1 dòng lời chạy ngang trong cửa sổ PiP nhạc local</div>
+                    <div class="set-row-sub" data-i18n="fpip_show_lyrics_sub"></div>
                   </div>
                   <label class="switch"><input type="checkbox" id="toggle-fpip-lyrics" checked="" data-change-action="fpipUpdateSetting" data-param="showLyrics"><span class="slider"></span></label>
                 </div>
@@ -1068,7 +1068,7 @@
                 <div class="set-row-head-inline">
                   <div class="set-row-text">
                     <div id="set-yt-acc-title" class="setting-label">Chưa kết nối Google</div>
-                    <div id="set-yt-acc-sub" class="set-row-sub">Đăng nhập để đồng bộ Playlist và video đã thích</div>
+                    <div id="set-yt-acc-sub" class="set-row-sub">Chưa đăng nhập</div>
                   </div>
                   <button type="button" id="btn-set-yt-account-action" class="btn-tool active" style="min-height:44px; padding:8px 14px; font-size:12.5px;" data-action="settingsYouTubePrimaryAction">Đăng nhập</button>
                 </div>
@@ -1081,7 +1081,7 @@
               <button type="button" class="set-row tap" id="set-row-yt-sync" data-action="settingsSyncYouTubeNow">
                 <div class="set-row-text">
                   <div class="setting-label">Đồng bộ thư viện YouTube</div>
-                  <div class="set-row-sub">Cập nhật danh sách phát &amp; bài hát đã thích</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
               </button>
@@ -1089,7 +1089,7 @@
               <div class="set-row inline set-progressive-hidden" id="set-row-yt-quota" hidden>
                 <div class="set-row-text">
                   <div class="setting-label">Giới hạn YouTube API</div>
-                  <div id="set-yt-quota-sub" class="set-row-sub">API tạm hết quota — đang dùng cache &amp; trình phát nhúng</div>
+                  <div id="set-yt-quota-sub" class="set-row-sub">Tạm hết quota — đang dùng cache</div>
                 </div>
                 <button type="button" id="btn-set-yt-retry-quota" class="btn-tool" style="min-height:44px; padding:6px 12px; font-size:12px;" data-action="settingsRetryYouTubeQuota">Thử lại</button>
               </div>
@@ -1097,7 +1097,7 @@
               <button type="button" class="set-row tap" id="set-row-yt-clear-cache" data-action="settingsConfirmClearYouTubeCache">
                 <div class="set-row-text">
                   <div class="setting-label">Xóa bộ nhớ đệm YouTube</div>
-                  <div id="set-yt-cache-sub" class="set-row-sub">Đang tính dung lượng cache tìm kiếm &amp; metadata...</div>
+                  <div id="set-yt-cache-sub" class="set-row-sub">Đang tính...</div>
                 </div>
                 <span class="set-row-value">Xóa</span>
               </button>
@@ -1105,7 +1105,7 @@
               <button type="button" class="set-row tap" id="set-row-yt-clear-history" data-action="settingsConfirmClearYouTubeHistory">
                 <div class="set-row-text">
                   <div class="setting-label">Xóa lịch sử tìm kiếm YouTube</div>
-                  <div id="set-yt-history-sub" class="set-row-sub">0 từ khóa đã lưu</div>
+                  <div id="set-yt-history-sub" class="set-row-sub">0 từ khóa</div>
                 </div>
                 <span class="set-row-value">Xóa</span>
               </button>
@@ -1116,7 +1116,7 @@
               <button type="button" class="set-row tap" id="set-row-lib-rescan" data-action="rescanLibraryIncremental">
                 <div class="set-row-text">
                   <div class="setting-label">Quét cập nhật thư viện</div>
-                  <div id="set-lib-stats-sub" class="set-row-sub">0 bài hát · Tự động giữ playlist và metadata</div>
+                  <div id="set-lib-stats-sub" class="set-row-sub">0 bài</div>
                 </div>
                 <span class="set-row-value">Quét ngay</span>
               </button>
@@ -1124,7 +1124,7 @@
               <button type="button" class="set-row tap" id="set-row-lib-mediastore" data-action="settingsScanDeviceMediaStore">
                 <div class="set-row-text">
                   <div class="setting-label">Quét MediaStore thiết bị</div>
-                  <div class="set-row-sub">Đọc danh sách nhạc toàn bộ bộ nhớ Android</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
               </button>
@@ -1132,7 +1132,7 @@
               <button type="button" class="set-row tap" id="set-row-lib-folder" data-action="settingsSelectMusicFolder">
                 <div class="set-row-text">
                   <div class="setting-label">Chọn thư mục nhạc</div>
-                  <div class="set-row-sub">Cấp quyền truy cập thư mục qua SAF / trình chọn</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
               </button>
@@ -1140,7 +1140,7 @@
               <button type="button" class="set-row tap" id="set-row-lib-files" data-action="settingsSelectMusicFiles">
                 <div class="set-row-text">
                   <div class="setting-label">Thêm tệp nhạc lẻ</div>
-                  <div class="set-row-sub">Chọn nhanh các file MP3, FLAC, WAV, M4A...</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
               </button>
@@ -1148,7 +1148,7 @@
               <button type="button" class="set-row tap" id="set-row-lib-storage-perm" data-action="requestNativeStoragePermissionFromSettings">
                 <div class="set-row-text">
                   <div class="setting-label">Quyền truy cập bộ nhớ</div>
-                  <div class="set-row-sub">Mở hộp thoại cấp quyền đọc nhạc hệ thống</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
               </button>
@@ -1156,7 +1156,7 @@
               <button type="button" class="set-row tap" id="set-row-lib-prune" data-action="settingsPruneMissingAndRefresh">
                 <div class="set-row-text">
                   <div class="setting-label">Dọn bài hát mất đường dẫn</div>
-                  <div class="set-row-sub">Xóa các mục trỏ tới tệp không còn trên máy</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="settings-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
               </button>
@@ -1178,7 +1178,7 @@
               <button type="button" class="set-row tap" id="set-row-sleep-timer" data-action="settingsOpenSleepTimerSheet">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="sleep_timer">Hẹn giờ tắt nhạc</div>
-                  <div class="set-row-sub">Tự động dừng phát sau thời gian chọn</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="set-row-value">
                   <span id="set-sleep-timer-val">Tắt</span>
@@ -1189,7 +1189,7 @@
               <button type="button" class="set-row tap" id="set-row-perf-mode" data-action="settingsOpenPerformanceModeSheet">
                 <div class="set-row-text">
                   <div class="setting-label" data-i18n="perf_mode">Hiệu năng thích ứng</div>
-                  <div id="set-perf-mode-sub" class="set-row-sub">Tự động tối ưu FPS, blur và RAM theo cấu hình máy</div>
+                  <div id="set-perf-mode-sub" class="set-row-sub">Tự động</div>
                 </div>
                 <span class="set-row-value">
                   <span id="set-perf-mode-val">Tự động</span>
@@ -1203,7 +1203,7 @@
               <div class="set-row inline" id="set-row-wv-mediasession">
                 <div class="set-row-text">
                   <div class="setting-label">Điều khiển màn hình khóa</div>
-                  <div class="set-row-sub">MediaSession &amp; thông báo trình phát</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-wv-mediasession" checked="" data-change-action="setWebViewMediaSessionEnabled"><span class="slider"></span></label>
               </div>
@@ -1211,7 +1211,7 @@
               <div class="set-row inline" id="set-row-wv-headset">
                 <div class="set-row-text">
                   <div class="setting-label">Tạm dừng khi rút tai nghe</div>
-                  <div class="set-row-sub">Tự ngắt nhạc khi ngắt thiết bị âm thanh</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-wv-headset" checked="" data-change-action="setWebViewHeadsetPauseEnabled"><span class="slider"></span></label>
               </div>
@@ -1219,7 +1219,7 @@
               <div class="set-row inline" id="set-row-wv-wakelock">
                 <div class="set-row-text">
                   <div class="setting-label">Giữ sáng màn hình khi phát</div>
-                  <div class="set-row-sub">Tránh tắt màn hình khi đang xem lời bài hát</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <label class="switch"><input type="checkbox" id="toggle-wv-wakelock" data-change-action="setWebViewWakeLockEnabled"><span class="slider"></span></label>
               </div>
@@ -1252,7 +1252,7 @@
               <div class="set-row" id="set-row-backup">
                 <div class="set-row-text">
                   <div class="setting-label">Sao lưu &amp; Khôi phục JSON</div>
-                  <div class="set-row-sub">Lưu playlist, yêu thích, EQ và metadata sang tệp .json</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <div class="set-action-pair">
                   <button type="button" class="btn-tool active" data-action="exportYmsBackupJson">↓ Xuất JSON</button>
@@ -1264,7 +1264,7 @@
               <button type="button" class="set-row tap danger" id="set-row-clear-all" data-action="clearAllData">
                 <div class="set-row-text">
                   <div class="setting-label">Xóa dữ liệu &amp; Đặt lại</div>
-                  <div class="set-row-sub">Xóa thư viện đã lập chỉ mục, playlist và đưa thiết lập về mặc định</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="set-row-value" style="color:inherit;">Đặt lại</span>
               </button>
@@ -1278,7 +1278,7 @@
                     <div class="setting-label">Phiên bản ứng dụng</div>
                     <span id="set-version-dev-badge" class="fpip-cap-pill" hidden>Dev</span>
                   </div>
-                  <div class="set-row-sub">YMS Music Player (com.yms.music)</div>
+                  <div class="set-row-sub"></div>
                 </div>
                 <span class="set-row-value">v1.0</span>
               </div>
@@ -1288,7 +1288,7 @@
                   <span class="setting-label">Developer Mode · WebView Bridge</span>
                   <span id="wv-bridge-badge" class="wv-status-pill">● WebView / PWA</span>
                 </div>
-                <div id="wv-runtime-info" class="set-row-sub">Đang kiểm tra môi trường chạy...</div>
+                <div id="wv-runtime-info" class="set-row-sub">Đang kiểm tra...</div>
                 <div class="set-action-pair">
                   <button type="button" class="btn-tool" data-action="openWebViewBridgeSpecModal">&lt;/&gt; Chuẩn API Bridge</button>
                 </div>
@@ -1315,15 +1315,15 @@
 
       <!-- Offline Notice -->
       <div id="yt-offline-banner" class="yt-banner-card is-warn" style="display:none;">
-        <b>Đang ngoại tuyến:</b> Cần kết nối Internet để tìm kiếm và phát nhạc YouTube.
+        <b>Ngoại tuyến:</b> Không có mạng để dùng YouTube.
       </div>
 
       <!-- Re-auth Notice (Only shown if Google requires re-consent) -->
       <div id="yt-auth-expired-banner" class="yt-banner-card is-danger" style="display:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
           <div style="flex:1; min-width:0;">
-            <div style="font-weight:700; margin-bottom:2px;">Phiên Google đã hết hạn</div>
-            <div style="font-size:11.5px; opacity:0.88;">Nhấn Kết nối lại để đồng bộ tiếp.</div>
+            <div style="font-weight:700; margin-bottom:2px;">Hết phiên Google</div>
+            <div style="font-size:11.5px; opacity:0.88;">Chạm Kết nối lại để đồng bộ.</div>
           </div>
           <button type="button" class="btn-tool active" style="min-height:36px; padding:6px 12px; font-size:12px; flex-shrink:0;" data-action="ytOAuthReconnect">Kết nối lại</button>
         </div>
@@ -1333,9 +1333,9 @@
       <div id="yt-quota-banner" class="yt-banner-card is-danger" style="display:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
           <div style="flex:1; min-width:0;">
-            <div style="font-weight:700; margin-bottom:2px;">YouTube API tạm hết quota</div>
+            <div style="font-weight:700; margin-bottom:2px;">Hết quota YouTube API</div>
             <div id="yt-quota-banner-desc" style="font-size:11.5px; opacity:0.88;">
-              Đang dùng dữ liệu cache. Link trực tiếp vẫn phát được.
+              Đang dùng cache. Link trực tiếp vẫn phát được.
             </div>
           </div>
           <button type="button" class="btn-tool" style="min-height:36px; padding:6px 12px; font-size:12px; flex-shrink:0;" data-action="retryYouTubeQuotaRecovery">Thử lại</button>
@@ -1347,7 +1347,7 @@
         <span class="ytm-search-leading-icon" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
         </span>
-        <input type="search" id="yt-search-input" class="yt-search-input" enterkeyhint="search" placeholder="Tìm bài hát, nghệ sĩ hoặc dán link..." data-focus-action="ytSearchEnterMode" data-input-action="ytSearchInput" data-enter-action="ytSearchEnterSubmit" data-esc-action="ytSearchEscExit">
+        <input type="search" id="yt-search-input" class="yt-search-input" enterkeyhint="search" placeholder="Tìm nhạc hoặc dán link..." data-focus-action="ytSearchEnterMode" data-input-action="ytSearchInput" data-enter-action="ytSearchEnterSubmit" data-esc-action="ytSearchEscExit">
         <button type="button" id="yt-clear-btn" class="yt-clear-btn" data-action="clearYouTubeSearch" title="Xóa hoặc đóng tìm kiếm" aria-label="Xóa hoặc đóng tìm kiếm">✕</button>
       </div>
 
@@ -1615,6 +1615,44 @@
     </div>
   </div>
 
+  <!-- WORD SYNC GRANULARITY POPOVER (LONG-PRESS ON WORD/LINE CHIP) -->
+  <div id="word-sync-mode-backdrop" class="lyrics-quick-backdrop word-sync-mode-backdrop" data-action="closeWordSyncModePopover" aria-hidden="true"></div>
+  <div id="word-sync-mode-popover" class="lyrics-quick-popover word-sync-mode-popover" role="menu" aria-labelledby="btn-word-sync-chip" aria-hidden="true">
+    <div class="wsm-title">Kiểu chạy chế độ Word</div>
+    <button type="button" class="wsm-option is-selected" role="menuitemradio" aria-checked="true" data-ws-mode="word" data-action="selectWordSyncGranularity" data-param="word" data-vibrate="1">
+      <span class="wsm-opt-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <rect x="2.5" y="9.2" width="8.5" height="5.6" rx="2.2"></rect>
+          <rect x="13" y="9.2" width="8.5" height="5.6" rx="2.2" fill-opacity="0.38"></rect>
+        </svg>
+      </span>
+      <span class="wsm-opt-text">
+        <span class="wsm-opt-name">Từng từ</span>
+        <span class="wsm-opt-sub"></span>
+      </span>
+      <svg class="wsm-opt-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    </button>
+    <button type="button" class="wsm-option" role="menuitemradio" aria-checked="false" data-ws-mode="char" data-action="selectWordSyncGranularity" data-param="char" data-vibrate="1">
+      <span class="wsm-opt-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <rect x="2.5" y="10.2" width="3.8" height="4.6" rx="1.6" fill-opacity="0.45"></rect>
+          <rect x="7.8" y="8" width="3.8" height="4.6" rx="1.6"></rect>
+          <rect x="13.1" y="9.4" width="3.8" height="4.6" rx="1.6" fill-opacity="0.72"></rect>
+          <rect x="18.2" y="11" width="3.4" height="4.2" rx="1.5" fill-opacity="0.38"></rect>
+        </svg>
+      </span>
+      <span class="wsm-opt-text">
+        <span class="wsm-opt-name">Từng chữ cái</span>
+        <span class="wsm-opt-sub"></span>
+      </span>
+      <svg class="wsm-opt-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    </button>
+  </div>
+
   <!-- CONTEXT MENU SHEET -->
   <div id="sheet-backdrop" class="sheet-backdrop" data-action="closeAllOverlays"></div>
   <div id="bottom-sheet" class="bottom-sheet">
@@ -1864,7 +1902,7 @@
       <label style="font-size:12px; font-weight:700; color:var(--outline);">Tên Playlist</label>
       <input type="text" id="pl-edit-name" class="form-input" style="min-height:44px;" placeholder="Ví dụ: Nhạc Chill Đêm Khuya..." data-enter-action="savePlaylistEditorModal">
       <label style="font-size:12px; font-weight:700; color:var(--outline);">Mô tả (tùy chọn)</label>
-      <input type="text" id="pl-edit-desc" class="form-input" style="min-height:44px;" placeholder="Mô tả ngắn về playlist...">
+      <input type="text" id="pl-edit-desc" class="form-input" style="min-height:44px;" placeholder="Mô tả ngắn...">
       <div id="pl-edit-cover-section" style="margin-bottom:10px;">
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
           <label style="font-size:12px; font-weight:700; color:var(--outline);">Ảnh bìa Playlist</label>
@@ -1891,7 +1929,7 @@
       <button type="button" class="btn-tool" style="min-width:40px; min-height:40px; padding:0 10px;" data-action="closeAllOverlays">✕</button>
     </div>
 
-    <input type="search" id="pl-batch-search" class="search-bar" style="min-height:44px; margin-bottom:8px;" placeholder="Tìm bài hát Local hoặc YouTube..." data-input-action="renderPlaylistBatchAddList">
+    <input type="search" id="pl-batch-search" class="search-bar" style="min-height:44px; margin-bottom:8px;" placeholder="Tìm bài Local / YouTube..." data-input-action="renderPlaylistBatchAddList">
 
     <div data-no-tab-swipe="1" style="display:flex; gap:6px; margin-bottom:8px; overflow-x:auto; overscroll-behavior-x:contain; touch-action:pan-x pan-y; -webkit-overflow-scrolling:touch; scrollbar-width:none;">
       <button type="button" class="yt-chip active" data-bfilter="all" data-action="setBatchAddFilter" data-param="all">Tất cả</button>
@@ -1960,59 +1998,59 @@ window.onNativeMusicScanned(json); // đẩy danh sách bài hát MediaStore
 
     <div class="coloros-guide-scroll">
       <div class="coloros-note-box">
-        <strong>Android System PiP:</strong> YMS chỉ sử dụng khung Picture-in-Picture có sẵn của Android (<code>enterPictureInPictureMode</code>) và <strong>không cần</strong> quyền <em>Display over other apps</em>. Bạn chỉ cần đảm bảo quyền <strong>Ảnh trong ảnh (Picture-in-picture)</strong> và hoạt động nền đang bật.
+        YMS dùng System PiP của Android, không cần quyền vẽ đè ứng dụng khác.
       </div>
 
       <div class="coloros-step-item">
         <div class="coloros-step-num">1</div>
         <div>
           <div class="coloros-step-title">Mở App Info của YMS</div>
-          <div class="coloros-step-desc">Nhấn giữ biểu tượng <strong>YMS</strong> trên màn hình chính → chọn <strong>Thông tin ứng dụng (App info)</strong>, hoặc vào <strong>Cài đặt → Ứng dụng → Quản lý ứng dụng → YMS</strong>.</div>
+          <div class="coloros-step-desc">Nhấn giữ icon YMS → <strong>App info</strong>.</div>
         </div>
       </div>
 
       <div class="coloros-step-item">
         <div class="coloros-step-num">2</div>
         <div>
-          <div class="coloros-step-title">Kiểm tra quyền Ảnh trong ảnh (Picture-in-picture)</div>
-          <div class="coloros-step-desc">Trong App Info → mở mục <strong>Ảnh trong ảnh (Picture-in-picture)</strong> và đảm bảo công tắc đang ở trạng thái <strong>Cho phép</strong>.</div>
+          <div class="coloros-step-title">Bật Ảnh trong ảnh (PiP)</div>
+          <div class="coloros-step-desc">App Info → <strong>Picture-in-picture</strong> → <strong>Cho phép</strong>.</div>
         </div>
       </div>
 
       <div class="coloros-step-item">
         <div class="coloros-step-num">3</div>
         <div>
-          <div class="coloros-step-title">Cho phép Background Activity (Hoạt động nền)</div>
-          <div class="coloros-step-desc">Vào <strong>App Info → Mức sử dụng pin (Battery usage)</strong> → bật <strong>Cho phép hoạt động nền (Allow background activity)</strong>. Bước này giữ luồng nhạc Poweramp / YouTube không bị ColorOS đóng khi chuyển sang app khác.</div>
+          <div class="coloros-step-title">Cho phép chạy nền</div>
+          <div class="coloros-step-desc"><strong>Battery usage</strong> → bật <strong>Allow background activity</strong>.</div>
         </div>
       </div>
 
       <div class="coloros-step-item">
         <div class="coloros-step-num">4</div>
         <div>
-          <div class="coloros-step-title">Bật Auto launch / Tự khởi chạy (nếu thiết bị có)</div>
-          <div class="coloros-step-desc">Mở <strong>Battery usage</strong> hoặc <strong>Cài đặt → Ứng dụng → Khởi chạy tự động (Auto launch)</strong> → bật cho YMS nếu mục này xuất hiện trên bản ROM của bạn.</div>
+          <div class="coloros-step-title">Bật Auto launch (nếu có)</div>
+          <div class="coloros-step-desc"><strong>Auto launch</strong> → bật cho YMS.</div>
         </div>
       </div>
 
       <div class="coloros-step-item">
         <div class="coloros-step-num">5</div>
         <div>
-          <div class="coloros-step-title">Đặt Battery Optimization thành Don't optimize</div>
-          <div class="coloros-step-desc">Vào <strong>Cài đặt → Pin → Tối ưu hóa pin (Battery optimization)</strong> → chọn YMS → chọn <strong>Không tối ưu hóa (Don't optimize / Unrestricted)</strong> để phát nhạc ổn định dài lâu.</div>
+          <div class="coloros-step-title">Không tối ưu hóa pin</div>
+          <div class="coloros-step-desc"><strong>Battery optimization</strong> → chọn <strong>Don't optimize</strong>.</div>
         </div>
       </div>
 
       <div class="coloros-step-item">
         <div class="coloros-step-num">6</div>
         <div>
-          <div class="coloros-step-title">Quay lại YMS &amp; Recheck Permissions</div>
-          <div class="coloros-step-desc">Trở lại tab Cài đặt của YMS; hệ thống sẽ tự kiểm tra lại qua <code>onAppResumed()</code> hoặc bạn bấm <strong>Recheck Permissions</strong> để xác nhận trạng thái thực tế.</div>
+          <div class="coloros-step-title">Kiểm tra lại</div>
+          <div class="coloros-step-desc">Quay lại YMS và bấm <strong>Recheck</strong>.</div>
         </div>
       </div>
 
       <div id="coloros-freewebtoapk-note" class="coloros-note-box">
-        <strong>Giới hạn FreeWebToApk:</strong> Nếu APK được đóng gói bằng <em>FreeWebToApk</em> chuẩn, trình bao WebView mặc định không khai báo <code>android:supportsPictureInPicture="true"</code> trong <code>AndroidManifest.xml</code> và không có Kotlin <code>AndroidMusicBridge</code>. YMS sẽ hiển thị trung thực trạng thái <strong>Unsupported</strong> thay vì giả lập trạng thái <em>Granted</em>. Để bật đầy đủ Android System PiP trên ColorOS, hãy build APK bằng Android Studio kèm <code>AndroidMusicBridge</code>.
+        Nếu build bằng <em>FreeWebToApk</em> chuẩn, PiP hệ thống không được hỗ trợ.
       </div>
     </div>
 

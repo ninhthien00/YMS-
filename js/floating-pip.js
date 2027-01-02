@@ -506,11 +506,11 @@
           const missingCount = states.filter(s => s === PERM_STATE.NOT_GRANTED).length;
           if (typeof showToast === 'function') {
             if (!report.env.bridgePresent) {
-              showToast('Chưa có Native Plugin trên Web: quyền Hiển thị trên ứng dụng khác ở trạng thái Không khả dụng');
+              showToast('Chưa có plugin Android');
             } else if (missingCount > 0) {
-              showToast(`Đã kiểm tra: ${grantedCount}/4 đã cấp, còn ${missingCount} quyền cần cấp`);
+              showToast(`Thiếu ${missingCount} quyền`);
             } else {
-              showToast(`Đã kiểm tra: ${grantedCount}/4 mục sẵn sàng`);
+              showToast(`Sẵn sàng ${grantedCount}/4 mục`);
             }
           }
         }
@@ -1847,7 +1847,7 @@
 
       async function enterSystemPipNow() {
         if (!hasAnyTrackLoaded()) {
-          if (typeof showToast === 'function') showToast('Hãy phát một bài hát trước khi mở Picture-in-Picture');
+          if (typeof showToast === 'function') showToast('Phát 1 bài trước khi mở PiP');
           return false;
         }
         let report = permissionReport;
@@ -1858,15 +1858,15 @@
         }
         const caps = detectCapabilities(report);
         if (!caps.hasCapacitorSystemPip) {
-          if (typeof showToast === 'function') showToast('Android System PiP chỉ khả dụng trong ứng dụng Android YMS');
+          if (typeof showToast === 'function') showToast('Chỉ hỗ trợ trên app Android');
           return false;
         }
         if (report?.items?.pip?.state === PERM_STATE.NOT_GRANTED) {
-          if (typeof showToast === 'function') showToast('Picture-in-Picture đang bị tắt — hãy bật Ảnh trong ảnh trong App Info');
+          if (typeof showToast === 'function') showToast('Bật quyền PiP trong App Info');
           return false;
         }
         if (!caps.pipSupported) {
-          if (typeof showToast === 'function') showToast('Thiết bị hiện tại không hỗ trợ Android System PiP');
+          if (typeof showToast === 'function') showToast('Thiết bị không hỗ trợ PiP');
           return false;
         }
 
@@ -1897,7 +1897,7 @@
             return true;
           }
           if (res && res.code === 'PIP_PERMISSION_DENIED' && typeof showToast === 'function') {
-            showToast('Quyền Ảnh trong ảnh (PiP) bị tắt trong Cài đặt ứng dụng YMS');
+            showToast('Quyền PiP đang tắt');
           }
         } catch (e) {}
         return false;
@@ -1923,13 +1923,13 @@
         if (pipState === PERM_STATE.UNSUPPORTED) {
           saveSystemPipEnabled(false);
           syncSettingsUI({ skipPermissionCheck: true });
-          if (typeof showToast === 'function') showToast('Android System PiP không khả dụng trên môi trường này');
+          if (typeof showToast === 'function') showToast('PiP không khả dụng');
           return false;
         }
         if (pipState === PERM_STATE.NOT_GRANTED) {
           saveSystemPipEnabled(false);
           syncSettingsUI({ skipPermissionCheck: true });
-          if (typeof showToast === 'function') showToast('Hãy bật "Ảnh trong ảnh (PiP)" trong App Info của YMS');
+          if (typeof showToast === 'function') showToast('Bật quyền PiP trong App Info');
           return false;
         }
 
@@ -1937,7 +1937,7 @@
         syncSettingsUI({ skipPermissionCheck: true });
         syncSystemPipParams(true);
         if (typeof showToast === 'function') {
-          showToast('Đã bật Android System PiP');
+          showToast('Đã bật PiP');
         }
         return true;
       }
@@ -2499,15 +2499,15 @@
           let nextSumText = '';
           if (!report.env.bridgePresent) {
             nextWarn = true;
-            nextSumText = 'Quyền Android chỉ khả dụng khi chạy bản APK.';
+            nextSumText = 'Chỉ khả dụng trên APK Android.';
           } else if (missingItems.length > 0) {
             nextWarn = true;
-            nextSumText = `Thiếu ${missingItems.length} quyền: ${missingItems.map(m => shortNameMap[m.id] || m.name.split(' (')[0]).join(', ')}.`;
+            nextSumText = `Thiếu: ${missingItems.map(m => shortNameMap[m.id] || m.name.split(' (')[0]).join(', ')}.`;
           } else if (grantedCount === 3) {
             nextOk = true;
-            nextSumText = 'Đầy đủ 3 quyền (PiP, Chạy nền, Pin).';
+            nextSumText = 'Đủ 3/3 quyền.';
           } else {
-            nextSumText = `Sẵn sàng ${grantedCount}/3 quyền khả dụng.`;
+            nextSumText = `Sẵn sàng ${grantedCount}/3 quyền.`;
           }
           toggleClassIfChanged(summaryEl, 'is-warn', nextWarn);
           toggleClassIfChanged(summaryEl, 'is-ok', nextOk);
@@ -2639,27 +2639,25 @@
             ? '● Overlay + System PiP'
             : (caps.hasCapacitorOverlay ? '● Android Floating Overlay' : '● Custom Floating Overlay');
           nextDescTxt = caps.hasCapacitorOverlay
-            ? 'MusicOverlayService (WindowManager) & Android System PiP đều sẵn sàng độc lập trên thiết bị này.'
-            : 'APK có AndroidMusicBridge & đã cấp SYSTEM_ALERT_WINDOW: tự bật bong bóng chat + lyric đồng bộ bên ngoài YMS.';
+            ? 'Overlay và System PiP đã sẵn sàng.'
+            : 'Đã cấp quyền Overlay.';
         } else if (caps.hasNativeSystemPip && caps.pipSupported) {
           nextBadgeTxt = '● Android System PiP';
-          nextDescTxt = caps.hasNativeOverlay && !caps.overlayGranted
-            ? 'Android System PiP sẵn sàng (không cần Overlay). Nếu muốn dùng Custom Floating Bubble đè lên app khác, hãy cấp thêm quyền Display over other apps.'
-            : 'APK hỗ trợ Android System PiP (enterPictureInPictureMode): thu nhỏ toàn bộ trình phát khi thoát app mà không cần quyền Overlay.';
+          nextDescTxt = 'System PiP đã sẵn sàng.';
         } else if (caps.hasNativeOverlay && !caps.overlayGranted) {
           nextLimited = true;
           nextBadgeTxt = '! Thiếu quyền Overlay';
-          nextDescTxt = 'Floating Overlay cần quyền "Display over other apps" (SYSTEM_ALERT_WINDOW). Nhấn Grant Permission bên dưới hoặc trong Permission Setup.';
+          nextDescTxt = 'Cần quyền Hiển thị trên ứng dụng khác.';
           if (actionsWrap && grantBtn && caps.canRequestOverlayPerm) {
             showGrant = true;
           }
         } else if (caps.hasNativeSystemPip) {
           nextLimited = true;
           nextBadgeTxt = '! System PiP chưa sẵn sàng';
-          nextDescTxt = caps.permissionReport.items.pip.detail || 'Kiểm tra android:supportsPictureInPicture="true" hoặc bật Ảnh trong ảnh trong App Info.';
+          nextDescTxt = caps.permissionReport.items.pip.detail || 'Bật Ảnh trong ảnh trong App Info.';
         } else if (caps.hasDocPip) {
           nextBadgeTxt = '● Document PiP';
-          nextDescTxt = 'Trình duyệt hỗ trợ Document Picture-in-Picture ngoài trang web (không có Android System PiP/Overlay trong WebView chuẩn).';
+          nextDescTxt = 'Hỗ trợ Document PiP trên trình duyệt.';
           if (actionsWrap && launchBtn) {
             showLaunch = true;
           }
@@ -2668,9 +2666,9 @@
           nextBadgeTxt = hasCapacitorNativeAvailable() ? (caps.overlayGranted ? '● Quyền Overlay đã sẵn sàng' : '! Chưa cấp quyền Overlay') : 'WebView / Browser';
           nextDescTxt = hasCapacitorNativeAvailable()
             ? (caps.overlayGranted
-              ? 'YMSNative xác nhận đã cấp Settings.canDrawOverlays(). Cửa sổ nổi sẽ được kích hoạt ở giai đoạn tiếp theo.'
-              : 'Floating Mode cần quyền Hiển thị trên ứng dụng khác (Settings.canDrawOverlays). Hệ thống không tự mở Settings khi bạn chưa yêu cầu.')
-            : 'Môi trường trình duyệt / WebView chưa có YMSNative Kotlin Plugin. Quyền Overlay ở trạng thái Không khả dụng và không ảnh hưởng nghe nhạc.';
+              ? 'Đã cấp quyền hiển thị trên ứng dụng khác.'
+              : 'Cần quyền Hiển thị trên ứng dụng khác.')
+            : 'Chỉ khả dụng trên bản APK Android.';
         }
 
         const showActions = showSysPip || showGrant || showLaunch;

@@ -227,7 +227,7 @@ var YouTubeEngine = (() => {
       updateYouTubeQuotaBanner();
     }
     if (wasExceeded && notifyUser) {
-      showToast('Quota YouTube API đã được khôi phục!');
+      showToast('Đã khôi phục quota YouTube');
     }
   }
 
@@ -268,7 +268,7 @@ var YouTubeEngine = (() => {
       updateYouTubeQuotaBanner();
     }
     if (!wasAlreadyExceeded) {
-      showToast('API YouTube hết quota — Đã tự chuyển sang dữ liệu cache');
+      showToast('Hết quota API — đang dùng cache');
     }
   }
 
@@ -1114,7 +1114,7 @@ var YouTubeEngine = (() => {
         tag.async = true;
         tag.onerror = () => {
           apiScriptLoading = false;
-          showToast('Không thể tải YouTube Player API — kiểm tra kết nối mạng');
+          showToast('Lỗi tải YouTube Player');
           finish(null);
         };
         document.head.appendChild(tag);
@@ -1300,7 +1300,7 @@ var YouTubeEngine = (() => {
 
     if (canSkipNext && consecutiveErrorSkips < maxSkips) {
       consecutiveErrorSkips++;
-      showToast(`${reason} — Đang bỏ qua sang bài tiếp...`);
+      showToast(`${reason} — chuyển bài tiếp`);
       if (pendingYtAutoSkipTimer) clearTimeout(pendingYtAutoSkipTimer);
       pendingYtAutoSkipTimer = setTimeout(() => {
         pendingYtAutoSkipTimer = null;
@@ -1313,7 +1313,7 @@ var YouTubeEngine = (() => {
       consecutiveErrorSkips = 0;
       errorStreakIds.clear();
       statusBadge.innerText = 'Lỗi phát';
-      showToast(qLen > 1 ? `${reason} — Không còn bài hát khả dụng để phát tiếp` : reason);
+      showToast(qLen > 1 ? `${reason} — hết bài phát tiếp` : reason);
     }
   }
 
@@ -1341,7 +1341,7 @@ var YouTubeEngine = (() => {
     track.videoId = validId;
     if (!navigator.onLine) {
       syncPlaybackUI(false);
-      showToast('Không có kết nối Internet để phát YouTube');
+      showToast('Không có mạng để phát YouTube');
       return;
     }
     const startSec = Math.max(0, Number((options && options.startSeconds) || 0));
@@ -1362,7 +1362,7 @@ var YouTubeEngine = (() => {
       pendingStartSeconds = 0;
       state = 'ERROR';
       syncPlaybackUI(false);
-      showToast('Trình phát YouTube chưa sẵn sàng — hãy thử lại');
+      showToast('Trình phát chưa sẵn sàng');
       return;
     }
 
@@ -1594,7 +1594,7 @@ function updateYouTubeQuotaBanner() {
     const resetHint = formatResetTimeLabel(qStatus.pacificResetAt);
     descEl.innerText = probeReady
       ? `Đã tự động dùng dữ liệu cache. Hệ thống đã sẵn sàng kiểm tra khôi phục API — bấm "Thử lại" hoặc tìm kiếm để kết nối lại (làm mới định kỳ ${resetHint}).`
-      : `Hệ thống đã tự động chuyển sang dữ liệu cache (tiết kiệm quota). Trình phát YouTube & link trực tiếp vẫn hoạt động, API tự khôi phục lúc ${resetHint}.`;
+      : `Đang dùng cache. API khôi phục lúc ${resetHint}.`;
   }
 }
 window.updateYouTubeQuotaBanner = updateYouTubeQuotaBanner;
@@ -1603,7 +1603,7 @@ async function retryYouTubeQuotaRecovery() {
   vibrate();
   const inp = document.getElementById('yt-search-input');
   const query = ((inp ? inp.value : '') || YouTubeEngine.getLastQuery() || 'V-Pop Hit Mới Nhất').trim();
-  showToast('Đang kiểm tra trạng thái YouTube API...');
+  showToast('Đang kiểm tra API...');
   await executeYouTubeSearch(query, true, true);
 }
 window.retryYouTubeQuotaRecovery = retryYouTubeQuotaRecovery;
@@ -1755,7 +1755,7 @@ async function executeYouTubeSearch(query, resetList = true, forceRetry = false)
   if (!clean) return;
 
   if (!extractYouTubeVideoId(clean) && clean.length < YT_MIN_SEARCH_CHARS) {
-    showToast('Nhập tối thiểu 2 ký tự để tìm kiếm');
+    showToast('Nhập ít nhất 2 ký tự');
     return;
   }
 
@@ -1821,7 +1821,7 @@ async function executeYouTubeSearch(query, resetList = true, forceRetry = false)
     updateYouTubeQuotaBanner();
     if (!resetList && YouTubeEngine.getResults().length > 0) {
       const msg = (err && err.message === 'OFFLINE')
-        ? 'Đang ngoại tuyến — không thể tải thêm kết quả.'
+        ? 'Ngoại tuyến'
         : (err?.message || 'Lỗi tải thêm kết quả');
       if (typeof window.YouTubeLibraryModule !== 'undefined' && typeof window.YouTubeLibraryModule.syncSearchSentinel === 'function') {
         window.YouTubeLibraryModule.syncSearchSentinel({ loading: false, error: msg });
@@ -1907,8 +1907,8 @@ function renderYouTubeResults(cacheMode = null) {
       return;
     }
     const emptyMsg = YouTubeEngine.isQuotaExceeded()
-      ? 'API YouTube tạm hết quota và chưa có dữ liệu cache phù hợp. Bạn có thể dán trực tiếp link YouTube để phát ngay.'
-      : 'Không tìm thấy kết quả phù hợp trên YouTube.';
+      ? 'Hết quota API. Dán link YouTube để phát.'
+      : 'Không tìm thấy kết quả';
     listEl.innerHTML = `<div class="ytm-empty-box">${emptyMsg}</div>`;
     return;
   }
@@ -2090,7 +2090,7 @@ var YouTubeOAuthModule = (() => {
       if (!navigator.onLine) {
         if (hasPersistentSession) {
           authStatus = 'offline_hold';
-          syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+          syncMessage = 'Ngoại tuyến';
           if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
         }
         return;
@@ -3408,7 +3408,7 @@ var YouTubeOAuthModule = (() => {
         syncMessage = 'Cần chạy qua HTTPS hoặc APK có Bridge';
         lastAuthError = 'Service Worker và Google OAuth yêu cầu giao thức https:// (hoặc http://localhost). Tệp file:// cục bộ không thể đăng ký Service Worker hoặc nhận OAuth callback.';
         if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
-        showToast('Cần mở ứng dụng qua https:// hoặc bản APK tích hợp');
+        showToast('Cần chạy qua HTTPS hoặc APK');
         resolve(null);
         return;
       }
@@ -3425,7 +3425,7 @@ var YouTubeOAuthModule = (() => {
         activeTokenCallbacks = {
           onSuccess: async ({ accessToken: tok, expiresInSec, grantedScopes: scopes }) => {
             await finalizeReceivedWebToken({ accessToken: tok, expiresInSec, grantedScopes: scopes, source: 'gis_oauth2' });
-            showToast('Đã kết nối tài khoản YouTube Music!');
+            showToast('Đã kết nối YouTube');
             vibrate();
             resolve(tok);
           },
@@ -3722,7 +3722,7 @@ var YouTubeOAuthModule = (() => {
     explicitlySignedOut = false;
     initialHydrationDone = true;
     await hydrateProfileAndLibraries();
-    showToast('Đã kết nối tài khoản YouTube Music!');
+    showToast('Đã kết nối YouTube');
     vibrate();
   }
 
@@ -3735,7 +3735,7 @@ var YouTubeOAuthModule = (() => {
       if (!navigator.onLine) {
         if (authStatus !== 'offline_hold') {
           authStatus = 'offline_hold';
-          syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+          syncMessage = 'Ngoại tuyến';
           if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
         }
         return false;
@@ -3772,7 +3772,7 @@ var YouTubeOAuthModule = (() => {
     if (!navigator.onLine) {
       if (authStatus !== 'offline_hold') {
         authStatus = 'offline_hold';
-        syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+        syncMessage = 'Ngoại tuyến';
         if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
       }
       return false;
@@ -3816,7 +3816,7 @@ var YouTubeOAuthModule = (() => {
           const res = await consumeOAuthRedirectCallback();
           if (res && res.handled && res.success) {
             initialHydrationDone = true;
-            showToast('Đã kết nối tài khoản YouTube Music!');
+            showToast('Đã kết nối YouTube');
           } else if (res && res.error) {
             lastAuthError = sanitizeAuthError(res.error);
             if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
@@ -3870,7 +3870,7 @@ var YouTubeOAuthModule = (() => {
             lastAuthError = sanitizeAuthError(cbRes.error);
           } else if (cbRes.success) {
             initialHydrationDone = true;
-            showToast('Đã kết nối tài khoản YouTube Music!');
+            showToast('Đã kết nối YouTube');
             return;
           }
         }
@@ -3900,7 +3900,7 @@ var YouTubeOAuthModule = (() => {
 
         if (!navigator.onLine) {
           authStatus = 'offline_hold';
-          syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+          syncMessage = 'Ngoại tuyến';
           if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
           return;
         }
@@ -4021,7 +4021,7 @@ var YouTubeOAuthModule = (() => {
       if (!navigator.onLine) {
         if (hasPersistentSession) {
           authStatus = 'offline_hold';
-          syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+          syncMessage = 'Ngoại tuyến';
           if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
         }
         return null;
@@ -4063,7 +4063,7 @@ var YouTubeOAuthModule = (() => {
               if (refRes.snapshot) applySwSnapshot(refRes.snapshot, { suppressInitialLoad: true });
               if (!navigator.onLine && hasPersistentSession) {
                 authStatus = 'offline_hold';
-                syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+                syncMessage = 'Ngoại tuyến';
                 if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
               } else if (authStatus === 'refreshing' && prevStatus) {
                 authStatus = hasPersistentSession ? 'offline_hold' : prevStatus;
@@ -4115,7 +4115,7 @@ var YouTubeOAuthModule = (() => {
     if (!navigator.onLine) {
       if (hasPersistentSession) {
         authStatus = 'offline_hold';
-        syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+        syncMessage = 'Ngoại tuyến';
         if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
       }
       return null;
@@ -4183,7 +4183,7 @@ var YouTubeOAuthModule = (() => {
     if (!navigator.onLine) {
       if (hasPersistentSession) {
         authStatus = 'offline_hold';
-        syncMessage = 'Đang ngoại tuyến — giữ phiên đăng nhập';
+        syncMessage = 'Ngoại tuyến';
         if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
       }
       return;
@@ -4222,7 +4222,7 @@ var YouTubeOAuthModule = (() => {
       authStatus = hasPersistentSession ? 'offline_hold' : 'error';
       lastAuthError = 'Không có kết nối Internet.';
       if (typeof window.YouTubeAccountModule !== 'undefined') window.YouTubeAccountModule.renderAccountUI();
-      showToast('Cần kết nối Internet để đăng nhập Google');
+      showToast('Cần mạng để đăng nhập');
       return;
     }
 
@@ -4253,7 +4253,7 @@ var YouTubeOAuthModule = (() => {
     if (hasRefreshToken && navigator.onLine && authStatus !== 'reauth_required') {
       return ensureFreshAccessToken(true).then((tok) => {
         if (tok) {
-          showToast('Đã làm mới phiên Google!');
+          showToast('Đã làm mới phiên');
           return true;
         }
         if (authStatus === 'reauth_required') {
@@ -4313,7 +4313,7 @@ var YouTubeOAuthModule = (() => {
       await SwAuthClient.call('YMS_AUTH_SIGN_OUT', {}).catch(() => {});
     }
     resetClientSideState(true);
-    showToast('Đã đăng xuất tài khoản Google');
+    showToast('Đã đăng xuất Google');
     vibrate();
   }
 
@@ -4338,7 +4338,7 @@ var YouTubeOAuthModule = (() => {
       await SwAuthClient.call('YMS_AUTH_REVOKE', {}).catch(() => {});
     }
     resetClientSideState(true);
-    showToast('Đã thu hồi quyền truy cập Google OAuth');
+    showToast('Đã thu hồi quyền Google');
     vibrate();
   }
 
@@ -5043,7 +5043,7 @@ window.confirmYouTubeSignOutAction = confirmYouTubeSignOutAction;
 async function syncYouTubeAccountNow() {
   const syncEl = document.getElementById('yt-oauth-sync-status');
   if (syncEl) syncEl.innerText = 'Đang đồng bộ thư viện YouTube...';
-  if (typeof showToast === 'function') showToast('Đang đồng bộ thư viện YouTube...');
+  if (typeof showToast === 'function') showToast('Đang đồng bộ...');
   if (typeof vibrate === 'function') vibrate();
   try {
     if (typeof YouTubeLibraryModule !== 'undefined') {
@@ -5058,7 +5058,7 @@ async function syncYouTubeAccountNow() {
     if (typeof YouTubeAccountModule !== 'undefined') {
       await YouTubeAccountModule.loadProfileAndChannel(true);
     }
-    if (typeof showToast === 'function') showToast('Đã đồng bộ tài khoản & thư viện YouTube!');
+    if (typeof showToast === 'function') showToast('Đã đồng bộ YouTube');
   } catch (err) {
     if (syncEl) syncEl.innerText = 'Đồng bộ chưa hoàn tất';
   }
@@ -5075,7 +5075,7 @@ var YouTubePlayerBridge = (() => {
     if (!track) return false;
     const validId = extractYouTubeVideoId(track.videoId || track.url || '');
     if (!validId || track.unavailable || track.embeddable === false) {
-      showToast(track.unavailableReason || (!validId ? 'ID video YouTube không hợp lệ' : 'Video này đã bị xóa, riêng tư hoặc không khả dụng'));
+      showToast(track.unavailableReason || (!validId ? 'ID video không hợp lệ' : 'Video không khả dụng'));
       return false;
     }
     vibrate();
@@ -5127,7 +5127,7 @@ var YouTubePlayerBridge = (() => {
     if (typeof YouTubeLibraryModule !== 'undefined' && typeof YouTubeLibraryModule.markViewsDirty === 'function') {
       YouTubeLibraryModule.markViewsDirty();
     }
-    showToast(added ? 'Đã thêm bài YouTube vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
+    showToast(added ? 'Đã thích' : 'Đã bỏ thích');
     vibrate();
   }
 
@@ -5135,7 +5135,7 @@ var YouTubePlayerBridge = (() => {
     const playable = (Array.isArray(tracks) ? tracks : []).filter(isTrackPlayable);
     if (!playable.length) {
       const hasAny = Array.isArray(tracks) && tracks.length > 0;
-      showToast(hasAny ? 'Tất cả bài hát trong danh sách đều không khả dụng hoặc bị hạn chế' : 'Không có bài hát nào để phát');
+      showToast(hasAny ? 'Các bài không khả dụng' : 'Không có bài để phát');
       return;
     }
     const shBtn = document.getElementById('btn-shuffle');
@@ -5160,11 +5160,11 @@ var YouTubePlayerBridge = (() => {
       .filter(isTrackPlayable)
       .map(t => buildUnifiedTrackDescriptorFromYouTube(t));
     if (!list.length) {
-      showToast('Không có bài hát khả dụng nào để thêm vào hàng đợi');
+      showToast('Không có bài để thêm');
       return;
     }
     const n = await UnifiedPlaybackController.enqueueTracks(list, false);
-    showToast(`Đã thêm ${n} bài YouTube vào hàng đợi`);
+    showToast(`Đã thêm ${n} bài`);
     vibrate();
   }
 
@@ -5503,7 +5503,7 @@ var YouTubeLibraryModule = (() => {
         if (currentSubTab === 'discover') renderDiscoverView();
         if (currentSubTab === 'library' && libraryMode === 'history') renderLibraryHistory();
       }
-      if (typeof showToast === 'function') showToast('Đã xóa lịch sử nghe YouTube Music');
+      if (typeof showToast === 'function') showToast('Đã xóa lịch sử nghe');
     };
     if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.openConfirmDialog === 'function') {
       YMSSettings.openConfirmDialog({
@@ -5931,7 +5931,7 @@ var YouTubeLibraryModule = (() => {
         const durLabel = tr.duration > 0 ? `<span class="yt-dur-badge">${fmtTime(tr.duration)}</span>` : '';
         card.innerHTML = `
           <div class="ytm-home-art is-video">
-            <img src="${escapeHtml(tr.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=defaultSvgCover;">
+            <img src="${escapeHtml(tr.thumbnail)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=defaultSvgCover;">
             ${durLabel}
           </div>
           <div class="ytm-home-card-title">${escapeHtml(tr.title)}</div>
@@ -6022,7 +6022,7 @@ var YouTubeLibraryModule = (() => {
       card.className = 'ytm-square-card';
       card.innerHTML = `
         <div class="ytm-square-art">
-          <img src="${escapeHtml(entry.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img src="${escapeHtml(entry.thumb)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=defaultSvgCover;">
         </div>
         <div class="ytm-square-title">${escapeHtml(entry.title)}</div>
         <div class="ytm-square-sub">${escapeHtml(entry.sub)}</div>
@@ -6351,8 +6351,8 @@ var YouTubeLibraryModule = (() => {
         if (syncEl) syncEl.innerText = 'Cần xác thực lại Google';
         renderAuthPromptCard(listEl, 'Phiên Google cần làm mới', 'Chạm để làm mới phiên Google cho ' + (st.userEmail || 'tài khoản của bạn') + ' hoặc thả tim bài hát để lưu cục bộ.');
       } else {
-        if (syncEl) syncEl.innerText = 'Chưa có bài hát đã lưu';
-        renderAuthPromptCard(listEl, 'Chưa có bài hát đã lưu', 'Thả tim (♡) bài hát YouTube bất kỳ để lưu vào thư viện, hoặc đăng nhập Google để đồng bộ Video đã thích.');
+        if (syncEl) syncEl.innerText = 'Chưa có bài đã lưu';
+        renderAuthPromptCard(listEl, 'Chưa có bài đã lưu', 'Thả tim hoặc đăng nhập Google để đồng bộ.');
       }
       return;
     }
@@ -6376,7 +6376,7 @@ var YouTubeLibraryModule = (() => {
     if (!recentPlayedTracks.length) {
       syncLibrarySentinel(0, false, 'history');
       if (syncEl) syncEl.innerText = '0 bài đã nghe';
-      if (listEl) listEl.innerHTML = '<div class="ytm-empty-box">Chưa có lịch sử nghe YouTube Music. Hãy phát một bài hát để xem lại tại đây.</div>';
+      if (listEl) listEl.innerHTML = '<div class="ytm-empty-box">Chưa có lịch sử nghe</div>';
       return;
     }
     if (syncEl) syncEl.innerText = `${recentPlayedTracks.length} bài đã nghe gần đây`;
@@ -6489,7 +6489,7 @@ var YouTubeLibraryModule = (() => {
         }
       } else if (listEl) {
         const msg = (err && err.message === 'OFFLINE')
-          ? 'Đang ngoại tuyến. Vui lòng kết nối mạng và thử đồng bộ lại.'
+          ? 'Ngoại tuyến. Thử lại khi có mạng.'
           : (err && err.message === 'NETWORK_TIMEOUT' ? 'Kết nối mạng quá chậm. Vui lòng thử lại.' : (err?.message || 'Lỗi không xác định'));
         listEl.innerHTML = `
           <div class="ytm-empty-box is-error">
@@ -6645,7 +6645,7 @@ var YouTubeLibraryModule = (() => {
     const filtered = filterAndSortItems(userPlaylists, 'ytpl');
     if (!filtered.length) {
       listEl._ytPlHubSig = '';
-      listEl.innerHTML = `<div class="ytm-empty-box">${libFilterQuery ? 'Không tìm thấy playlist phù hợp bộ lọc.' : 'Không tìm thấy Playlist nào trên tài khoản YouTube này.'}</div>`;
+      listEl.innerHTML = `<div class="ytm-empty-box">${libFilterQuery ? 'Không tìm thấy playlist' : 'Chưa có playlist YouTube'}</div>`;
       syncPlaylistsSentinel(0);
       return;
     }
@@ -6729,7 +6729,7 @@ var YouTubeLibraryModule = (() => {
         }
       } else if (listEl) {
         const msg = (err && err.message === 'OFFLINE')
-          ? 'Đang ngoại tuyến. Vui lòng kết nối mạng và thử đồng bộ lại.'
+          ? 'Ngoại tuyến. Thử lại khi có mạng.'
           : (err && err.message === 'NETWORK_TIMEOUT' ? 'Kết nối mạng quá chậm. Vui lòng thử lại.' : (err?.message || 'Lỗi không xác định'));
         listEl.innerHTML = `
           <div class="ytm-empty-box is-error">
@@ -6934,7 +6934,7 @@ var YouTubeLibraryModule = (() => {
   function saveActivePlaylistToYms() {
     const items = activePlaylistItems.filter(t => YouTubePlayerBridge.isTrackPlayable(t)).map(t => buildUnifiedTrackDescriptorFromYouTube(t));
     if (!items.length) {
-      if (typeof showToast === 'function') showToast('Playlist chưa có bài hát khả dụng nào để lưu');
+      if (typeof showToast === 'function') showToast('Playlist trống');
       return;
     }
     if (typeof openAddMultipleTracksToPlaylistModal === 'function') openAddMultipleTracksToPlaylistModal(items);
@@ -6944,7 +6944,7 @@ var YouTubeLibraryModule = (() => {
     const pickerList = document.getElementById('yt-pl-picker-list');
     if (!pickerList) return;
     if (!userPlaylists.length) {
-      pickerList.innerHTML = '<div style="text-align:center; padding:14px; color:var(--outline); font-size:12px;">Chưa có playlist YouTube nào. Hãy tạo mới ở trên!</div>';
+      pickerList.innerHTML = '<div style="text-align:center; padding:14px; color:var(--outline); font-size:12px;">Chưa có playlist</div>';
       return;
     }
     pickerList.innerHTML = userPlaylists.map(pl => {
@@ -6966,7 +6966,7 @@ var YouTubeLibraryModule = (() => {
   async function openAddToYouTubePlaylistModal(track) {
     if (!track || !track.videoId) return;
     if (!YouTubeOAuthModule.hasValidToken()) {
-      if (typeof showToast === 'function') showToast('Cần đăng nhập Google để thêm bài vào Playlist YouTube');
+      if (typeof showToast === 'function') showToast('Cần đăng nhập Google');
       openYouTubeAccountSheet();
       return;
     }
@@ -7003,7 +7003,7 @@ var YouTubeLibraryModule = (() => {
       if (currentSubTab === 'library' && libraryMode === 'playlists' && !activePlaylistMeta) renderPlaylistsHub();
       else if (activePlaylistMeta && activePlaylistMeta.id === playlistId) renderPlaylistDetailHeader();
       if (typeof closeAllOverlays === 'function') closeAllOverlays();
-      if (typeof showToast === 'function') showToast('Đã thêm bài hát vào Playlist YouTube!');
+      if (typeof showToast === 'function') showToast('Đã thêm vào playlist YouTube');
       vibrate();
     } catch (err) {
       if (typeof showToast === 'function') showToast('Không thể thêm vào Playlist YouTube: ' + err.message);
@@ -7015,7 +7015,7 @@ var YouTubeLibraryModule = (() => {
     const privSel = document.getElementById('yt-new-playlist-privacy');
     const title = (titleInp ? titleInp.value : '').trim();
     const privacyStatus = privSel ? privSel.value : 'private';
-    if (!title) { if (typeof showToast === 'function') showToast('Vui lòng nhập tên Playlist YouTube'); return; }
+    if (!title) { if (typeof showToast === 'function') showToast('Nhập tên playlist'); return; }
     try {
       const created = await YouTubeApiClient.request('https://www.googleapis.com/youtube/v3/playlists?part=snippet,status', {
         method: 'POST', requireAuth: true, useCache: false,
@@ -7102,7 +7102,7 @@ var YouTubeLibraryModule = (() => {
     if (!typedResults.length) {
       listEl._ytTypedSig = '';
       const hasQ = !!(typedLastQuery || (document.getElementById('yt-search-input')?.value || '').trim());
-      listEl.innerHTML = `<div class="ytm-empty-box">${hasQ ? 'Không tìm thấy kết quả phù hợp.' : 'Nhập tên bài hát, nghệ sĩ, playlist hoặc dán liên kết YouTube để bắt đầu tìm kiếm.'}</div>`;
+      listEl.innerHTML = `<div class="ytm-empty-box">${hasQ ? 'Không tìm thấy kết quả' : 'Tìm bài hát, nghệ sĩ hoặc dán link YouTube.'}</div>`;
       return;
     }
     const typedSig = `${searchType}|` + typedResults.map(e => {
@@ -7477,7 +7477,7 @@ var YouTubeLibraryModule = (() => {
     }
     syncActiveSentinelsOnly();
     if (typeof window.syncYtSubnavIndicator === 'function') {
-      requestAnimationFrame(() => window.syncYtSubnavIndicator(true));
+      window.syncYtSubnavIndicator(true);
     }
     if (typeof window.syncYtSearchPlaceholder === 'function') {
       window.syncYtSearchPlaceholder(currentSubTab);
@@ -7677,16 +7677,23 @@ function syncYtSubnavIndicator(instant = false) {
 
   const x = activeBtn.offsetLeft;
   const w = activeBtn.offsetWidth;
-  if (instant) {
+  const wasReady = thumb.classList.contains('is-ready');
+  if (wasReady && thumb._lastX === x && thumb._lastW === w) {
+    return;
+  }
+  const snapNow = instant || !wasReady;
+  if (snapNow) {
     thumb.style.transition = 'none';
     thumb.style.width = `${w}px`;
     thumb.style.transform = `translate3d(${x}px, 0, 0)`;
-    void thumb.offsetWidth;
+    if (wasReady) void thumb.offsetWidth;
     thumb.style.transition = '';
   } else {
     thumb.style.width = `${w}px`;
     thumb.style.transform = `translate3d(${x}px, 0, 0)`;
   }
+  thumb._lastX = x;
+  thumb._lastW = w;
   thumb.classList.add('is-ready');
   nav.classList.add('has-sliding-thumb');
 
@@ -7708,8 +7715,8 @@ function syncYtSearchPlaceholder(sub) {
   const inp = document.getElementById('yt-search-input');
   if (!inp) return;
   inp.placeholder = sub === 'library'
-    ? 'Lọc Thư viện YT hoặc Enter để tìm...'
-    : 'Tìm bài hát, nghệ sĩ hoặc dán link...';
+    ? 'Lọc Thư viện YT...'
+    : 'Tìm nhạc hoặc dán link...';
 }
 window.syncYtSearchPlaceholder = syncYtSearchPlaceholder;
 

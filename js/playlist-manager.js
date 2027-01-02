@@ -366,7 +366,7 @@ function openAddCurrentToPlaylist() {
   if (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.getActiveSource() === 'youtube') {
     const yt = (typeof YouTubeEngine !== 'undefined') ? YouTubeEngine.getCurrentTrack() : null;
     if (!yt) {
-      showToast('Chưa có bài hát nào đang phát');
+      showToast('Chưa có bài đang phát');
       return;
     }
     openAddTrackToPlaylistModal(buildUnifiedTrackDescriptorFromYouTube(yt));
@@ -376,7 +376,7 @@ function openAddCurrentToPlaylist() {
     openAddTrackToPlaylistModal(buildUnifiedTrackDescriptorFromLocal(allSongs[curIndex]));
     return;
   }
-  showToast('Chưa có bài hát nào đang phát');
+  showToast('Chưa có bài đang phát');
 }
 
 function sheetAddToPlaylist() {
@@ -408,7 +408,7 @@ function addTrackToPlaylistById(playlistId, trackDescriptor) {
     if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
     renderPlaylistPickerList();
     if (currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
-    showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Các bài đã có trong "${pl.name}"`);
+    showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Đã có trong "${pl.name}"`);
     vibrate();
     return;
   }
@@ -420,7 +420,7 @@ function addTrackToPlaylistById(playlistId, trackDescriptor) {
       : (it.source === 'local' && it.key === trackDescriptor.key)
   );
   if (exists) {
-    showToast(`Bài hát đã có trong "${pl.name}"`);
+    showToast(`Đã có trong "${pl.name}"`);
     return;
   }
   pl.items.push({ ...trackDescriptor });
@@ -437,7 +437,7 @@ function createPlaylistAndAddPending() {
   const input = document.getElementById('new-playlist-name-input');
   const name = String(input?.value || '').trim().replace(/\s+/g, ' ');
   if (!name) {
-    showToast('Vui lòng nhập tên playlist');
+    showToast('Nhập tên playlist');
     return;
   }
   const existing = findPlaylistByNameNormalized(name);
@@ -446,7 +446,7 @@ function createPlaylistAndAddPending() {
     if (pendingTrackForPlaylist || (Array.isArray(pendingBatchTracksForPlaylist) && pendingBatchTracksForPlaylist.length > 0)) {
       addTrackToPlaylistById(existing.id, pendingTrackForPlaylist);
     } else {
-      showToast(`Playlist "${existing.name}" đã tồn tại`);
+      showToast(`"${existing.name}" đã tồn tại`);
     }
     return;
   }
@@ -469,7 +469,7 @@ function createPlaylistAndAddPending() {
   } else {
     renderPlaylistPickerList();
     if (currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
-    showToast(`Đã tạo playlist "${name}"`);
+    showToast(`Đã tạo "${name}"`);
   }
 }
 
@@ -477,7 +477,7 @@ function renderPlaylistPickerList() {
   const listEl = document.getElementById('playlist-picker-list');
   if (!listEl) return;
   if (!ymsPlaylists.length) {
-    listEl.innerHTML = '<div style="text-align:center; padding:14px; font-size:12px; color:var(--outline);">Chưa có playlist nào. Tạo playlist mới ở trên!</div>';
+    listEl.innerHTML = '<div style="text-align:center; padding:14px; font-size:12px; color:var(--outline);">Chưa có playlist</div>';
     return;
   }
   listEl.innerHTML = ymsPlaylists.map(pl => `
@@ -596,13 +596,13 @@ function handleCustomPlaylistCoverUpload(input) {
         selectedEditorCoverUrl = canvas.toDataURL('image/jpeg', 0.84);
         const pl = editingPlaylistId ? ymsPlaylists.find(p => p.id === editingPlaylistId) : null;
         renderPlaylistEditorCoverStrip(pl);
-        showToast('Đã chọn ảnh bìa tùy chỉnh');
+        showToast('Đã chọn ảnh bìa');
         vibrate();
       } catch (e) {
-        showToast('Không thể xử lý ảnh đã chọn');
+        showToast('Không xử lý được ảnh');
       }
     };
-    img.onerror = () => showToast('Định dạng ảnh không hợp lệ');
+    img.onerror = () => showToast('Ảnh không hợp lệ');
     img.src = String(reader.result || '');
   };
   reader.readAsDataURL(file);
@@ -612,12 +612,12 @@ function savePlaylistEditorModal() {
   const name = String(document.getElementById('pl-edit-name')?.value || '').trim().replace(/\s+/g, ' ');
   const desc = String(document.getElementById('pl-edit-desc')?.value || '').trim();
   if (!name) {
-    showToast('Vui lòng nhập tên playlist');
+    showToast('Nhập tên playlist');
     return;
   }
   const duplicate = findPlaylistByNameNormalized(name, editingPlaylistId);
   if (duplicate) {
-    showToast(`Tên playlist "${duplicate.name}" đã tồn tại`);
+    showToast(`"${duplicate.name}" đã tồn tại`);
     return;
   }
 
@@ -652,7 +652,7 @@ function savePlaylistEditorModal() {
     if (currentLibCategory === 'playlists') {
       openPlaylistDetailView(newPl.id);
     }
-    showToast(`Đã tạo playlist "${name}"`);
+    showToast(`Đã tạo "${name}"`);
     vibrate();
   }
 }
@@ -697,7 +697,7 @@ function deleteYmsPlaylist(playlistId, e) {
     lastPlaylistNavDirection = 'back';
   }
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast(`Đã xóa playlist "${target.name}"`);
+  showToast(`Đã xóa "${target.name}"`);
   vibrate();
 }
 
@@ -789,10 +789,10 @@ async function plTrackCtxAction(action) {
     await playPlaylistTrack(pl.id, ref.origIdx);
   } else if (action === 'play_next') {
     const added = (typeof UnifiedPlaybackController !== 'undefined') ? await UnifiedPlaybackController.enqueueTracks([item], true) : 0;
-    if (added) showToast(`Sẽ phát tiếp theo: "${item.title}"`);
+    if (added) showToast(`Phát tiếp: "${item.title}"`);
   } else if (action === 'queue') {
     const added = (typeof UnifiedPlaybackController !== 'undefined') ? await UnifiedPlaybackController.enqueueTracks([item], false) : 0;
-    if (added) showToast(`Đã thêm "${item.title}" vào hàng đợi`);
+    if (added) showToast(`Đã thêm "${item.title}"`);
   } else if (action === 'copy_to_pl') {
     openAddTrackToPlaylistModal({ ...item });
   } else if (action === 'move_top') {
@@ -804,7 +804,7 @@ async function plTrackCtxAction(action) {
       saveYmsPlaylists();
       if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
       if (typeof renderLibraryView === 'function') renderLibraryView();
-      showToast('Đã đưa bài hát lên đầu playlist');
+      showToast('Đã đưa lên đầu');
     }
   } else if (action === 'remove') {
     removeItemFromPlaylist(pl.id, ref.origIdx);
@@ -854,7 +854,7 @@ function clearAllLibFilters() {
   safeSetStorage('yms_lib_genre_filter', 'all');
   if (typeof closeAllOverlays === 'function') closeAllOverlays();
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast('Đã xóa bộ lọc thư viện');
+  showToast('Đã xóa bộ lọc');
   vibrate();
 }
 
@@ -914,7 +914,7 @@ function getFavoritePlaylistSnapshot(kw = '') {
 async function playFavoritesPlaylist(forceShuffle = false) {
   const snap = getFavoritePlaylistSnapshot('');
   if (!snap.allItems.length) {
-    showToast('Chưa có bài hát yêu thích nào');
+    showToast('Chưa có bài yêu thích');
     return;
   }
   let startIdx = 0;
@@ -933,7 +933,7 @@ async function playFavoritesPlaylist(forceShuffle = false) {
   if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   await UnifiedPlaybackController.playUnifiedItem(snap.allItems[startIdx], snap.allItems, startIdx, FAVORITES_PLAYLIST_ID, 'Bài hát yêu thích');
   if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-  showToast(forceShuffle ? 'Trộn phát Bài hát yêu thích' : 'Đang phát Bài hát yêu thích');
+  showToast(forceShuffle ? 'Trộn bài yêu thích' : 'Phát bài yêu thích');
   vibrate();
 }
 
@@ -954,7 +954,7 @@ function removeTrackFromFavoritesInView(favKey, e) {
     updateFavUI(favKey);
   }
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast('Đã bỏ khỏi Yêu thích');
+  showToast('Đã bỏ thích');
   vibrate();
 }
 
@@ -1132,7 +1132,7 @@ function openLibOptionsSheet(mode = 'tracks') {
 async function playEntirePlaylist(playlistId, forceShuffle = false) {
   const pl = ymsPlaylists.find(p => p.id === playlistId);
   if (!pl || !pl.items.length) {
-    showToast('Playlist đang trống — hãy thêm bài hát trước');
+    showToast('Playlist trống');
     return;
   }
   pl.lastPlayedAt = Date.now();
@@ -1173,7 +1173,7 @@ async function playAllPlaylistsLibrary(forceShuffle = false) {
     }
   }
   if (!merged.length) {
-    showToast('Chưa có bài hát nào trong các Playlist');
+    showToast('Playlist trống');
     return;
   }
   let startIdx = 0;
@@ -1194,18 +1194,18 @@ async function playAllPlaylistsLibrary(forceShuffle = false) {
   if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   await UnifiedPlaybackController.playUnifiedItem(merged[startIdx], merged, startIdx, null, 'Tất cả Playlist');
   if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-  showToast(forceShuffle ? `Trộn phát ${merged.length} bài từ Playlist` : `Đang phát ${merged.length} bài từ Playlist`);
+  showToast(forceShuffle ? `Trộn ${merged.length} bài` : `Phát ${merged.length} bài`);
   vibrate();
 }
 
 async function enqueueEntirePlaylist(playlistId) {
   const pl = ymsPlaylists.find(p => p.id === playlistId);
   if (!pl || !pl.items.length) {
-    showToast('Playlist đang trống');
+    showToast('Playlist trống');
     return;
   }
   const added = await UnifiedPlaybackController.enqueueTracks(pl.items, false);
-  showToast(`Đã thêm ${added} bài từ "${pl.name}" vào hàng đợi`);
+  showToast(`Đã thêm ${added} bài`);
   vibrate();
 }
 
@@ -1234,7 +1234,7 @@ function removeItemFromPlaylist(playlistId, itemIdx, e) {
   saveYmsPlaylists();
   if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast('Đã xóa bài khỏi playlist');
+  showToast('Đã xóa khỏi playlist');
 }
 
 /* --------------------------------------------------------------------------
@@ -1301,7 +1301,7 @@ function cyclePlaylistDetailSort(playlistId) {
   const nextMode = modes[(modes.indexOf(playlistDetailSortMode) + 1) % modes.length];
   applyPlaylistDetailSortMode(playlistId, nextMode);
   const labels = { alpha: 'Tên bài A-Z', artist: 'Nghệ sĩ A-Z', duration: 'Thời lượng giảm dần' };
-  showToast(`Đã sắp xếp theo ${labels[nextMode]}`);
+  showToast(`Sắp xếp: ${labels[nextMode]}`);
 }
 
 /* --------------------------------------------------------------------------
@@ -1409,7 +1409,7 @@ async function handleMultiSelectAction(action) {
   if (ctx === 'playlist_hub') {
     const pickedPlaylists = ymsPlaylists.filter(p => selectedPlaylistIds.has(p.id));
     if (!pickedPlaylists.length) {
-      showToast('Hãy chọn ít nhất 1 playlist');
+      showToast('Chọn ít nhất 1 playlist');
       return;
     }
     const mergedItems = [];
@@ -1421,18 +1421,18 @@ async function handleMultiSelectAction(action) {
       });
     });
     if (action === 'play') {
-      if (!mergedItems.length) { showToast('Các playlist đã chọn đang trống'); return; }
+      if (!mergedItems.length) { showToast('Playlist trống'); return; }
       exitPlaylistHubMultiSelectMode(false);
       await UnifiedPlaybackController.playUnifiedItem(mergedItems[0], mergedItems, 0, null, `${pickedPlaylists.length} Playlist đã chọn`);
       if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-      showToast(`Đang phát ${mergedItems.length} bài từ ${pickedPlaylists.length} playlist`);
+      showToast(`Phát ${mergedItems.length} bài`);
     } else if (action === 'queue') {
-      if (!mergedItems.length) { showToast('Các playlist đã chọn đang trống'); return; }
+      if (!mergedItems.length) { showToast('Playlist trống'); return; }
       const added = await UnifiedPlaybackController.enqueueTracks(mergedItems, false);
       exitPlaylistHubMultiSelectMode(false);
-      showToast(`Đã thêm ${added} bài vào hàng đợi`);
+      showToast(`Đã thêm ${added} bài`);
     } else if (action === 'playlist') {
-      if (!mergedItems.length) { showToast('Các playlist đã chọn đang trống'); return; }
+      if (!mergedItems.length) { showToast('Playlist trống'); return; }
       openAddMultipleTracksToPlaylistModal(mergedItems);
     } else if (action === 'slot4') {
       pickedPlaylists.forEach(pl => duplicateYmsPlaylist(pl.id));
@@ -1465,7 +1465,7 @@ async function handleMultiSelectAction(action) {
   if (ctx === 'local') {
     const pickedSongs = getSelectedLocalSongsOrdered();
     if (!pickedSongs.length) {
-      showToast('Hãy chọn ít nhất 1 bài hát');
+      showToast('Chọn ít nhất 1 bài');
       return;
     }
     if (action === 'play') {
@@ -1475,7 +1475,7 @@ async function handleMultiSelectAction(action) {
       const descs = pickedSongs.map(buildUnifiedTrackDescriptorFromLocal);
       const added = await UnifiedPlaybackController.enqueueTracks(descs, false);
       exitLocalMultiSelectMode(false);
-      showToast(`Đã thêm ${added} bài vào hàng đợi`);
+      showToast(`Đã thêm ${added} bài`);
     } else if (action === 'playlist') {
       const descs = pickedSongs.map(buildUnifiedTrackDescriptorFromLocal);
       openAddMultipleTracksToPlaylistModal(descs);
@@ -1487,7 +1487,7 @@ async function handleMultiSelectAction(action) {
       safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
       if (curIndex >= 0 && allSongs[curIndex] && typeof updateFavUI === 'function') updateFavUI(allSongs[curIndex].fileName);
       exitLocalMultiSelectMode(false);
-      showToast(favAdded > 0 ? `Đã thêm ${favAdded} bài vào Yêu thích ♥` : 'Các bài đã nằm trong Yêu thích ♥');
+      showToast(favAdded > 0 ? `Đã thích ${favAdded} bài` : 'Đã nằm trong Yêu thích');
     } else if (action === 'delete') {
       const keys = pickedSongs.map(s => s.key);
       exitLocalMultiSelectMode(true);
@@ -1609,7 +1609,7 @@ function getSelectedPlaylistItemsOrdered() {
 async function batchPlaySelectedTracks() {
   const picked = getSelectedPlaylistItemsOrdered();
   if (!picked.length) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   exitPlaylistMultiSelectMode(false);
@@ -1621,7 +1621,7 @@ async function batchPlaySelectedTracks() {
 async function batchEnqueueSelectedTracks() {
   const picked = getSelectedPlaylistItemsOrdered();
   if (!picked.length) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   const added = await UnifiedPlaybackController.enqueueTracks(picked, false);
@@ -1632,7 +1632,7 @@ async function batchEnqueueSelectedTracks() {
 function batchCopySelectedToOtherPlaylist() {
   const picked = getSelectedPlaylistItemsOrdered();
   if (!picked.length) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   openAddMultipleTracksToPlaylistModal(picked);
@@ -1641,7 +1641,7 @@ function batchCopySelectedToOtherPlaylist() {
 function batchMoveSelectedToTop() {
   const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
   if (!pl || !selectedPlaylistTrackIndices.size) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   const selSet = new Set(selectedPlaylistTrackIndices);
@@ -1657,13 +1657,13 @@ function batchMoveSelectedToTop() {
   saveYmsPlaylists();
   if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
   exitPlaylistMultiSelectMode(false);
-  showToast(`Đã đưa ${topItems.length} bài lên đầu danh sách`);
+  showToast(`Đã đưa ${topItems.length} bài lên đầu`);
 }
 
 function batchRemoveSelectedTracks() {
   const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
   if (!pl || !selectedPlaylistTrackIndices.size) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   const count = selectedPlaylistTrackIndices.size;
@@ -1787,7 +1787,7 @@ function attachPlaylistTrackDragHandlers(handleEl, rowEl, playlistId, fromIdx) {
         saveYmsPlaylists();
         if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
         if (typeof renderLibraryView === 'function') renderLibraryView();
-        showToast('Đã cập nhật thứ tự bài hát');
+        showToast('Đã lưu thứ tự');
         vibrate();
       }
     };
@@ -1926,7 +1926,7 @@ function renderPlaylistBatchAddList() {
   updateBatchAddFooterUI();
 
   if (!filtered.length) {
-    listEl.innerHTML = '<div style="text-align:center; padding:24px 12px; color:var(--outline); font-size:12.5px;">Không tìm thấy bài hát phù hợp. Hãy thêm nhạc Local hoặc tìm bài trên tab YouTube trước!</div>';
+    listEl.innerHTML = '<div style="text-align:center; padding:24px 12px; color:var(--outline); font-size:12.5px;">Không tìm thấy bài phù hợp</div>';
     return;
   }
 
@@ -2003,7 +2003,7 @@ function confirmBatchAddTracksToPlaylist() {
   const pl = ymsPlaylists.find(p => p.id === batchAddTargetPlaylistId);
   if (!pl) return;
   if (!batchAddSelectedKeys.size) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
 
@@ -2028,7 +2028,7 @@ function confirmBatchAddTracksToPlaylist() {
   if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
   if (typeof closeAllOverlays === 'function') closeAllOverlays();
   if (currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
-  showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Các bài đã có sẵn trong "${pl.name}"`);
+  showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Đã có trong "${pl.name}"`);
   vibrate();
 }
 
@@ -2304,8 +2304,8 @@ renderLibraryView = function(expandAll = false) {
         emptyBox.className = 'pa-pl-empty-state';
         emptyBox.innerHTML = `
           <div class="pa-pl-empty-icon">♥</div>
-          <div class="pa-pl-empty-title">Chưa có bài hát yêu thích</div>
-          <div class="pa-pl-empty-desc">Chạm biểu tượng ♥ ở trình phát hoặc menu bài hát để ghim vào danh sách này.</div>
+          <div class="pa-pl-empty-title">Chưa có bài yêu thích</div>
+          <div class="pa-pl-empty-desc">Chạm ♥ để lưu bài tại đây.</div>
         `;
         wrap.appendChild(emptyBox);
         box.innerHTML = '';
@@ -2317,7 +2317,7 @@ renderLibraryView = function(expandAll = false) {
       if (!favSnap.filteredLocal.length && !favSnap.filteredYt.length) {
         const noMatch = document.createElement('div');
         noMatch.style.cssText = 'text-align:center; padding:28px 16px; color:var(--outline); font-size:13px;';
-        noMatch.innerText = 'Không tìm thấy bài hát yêu thích phù hợp.';
+        noMatch.innerText = 'Không tìm thấy bài phù hợp';
         wrap.appendChild(noMatch);
         box.innerHTML = '';
         box.appendChild(wrap);
@@ -2527,8 +2527,8 @@ renderLibraryView = function(expandAll = false) {
           <div class="pa-pl-empty-icon">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
           </div>
-          <div class="pa-pl-empty-title">Playlist chưa có bài hát</div>
-          <div class="pa-pl-empty-desc">Thêm nhiều bài hát từ thư viện nhạc Local hoặc YouTube Music ngay.</div>
+          <div class="pa-pl-empty-title">Playlist trống</div>
+          <div class="pa-pl-empty-desc">Thêm bài từ Local hoặc YouTube.</div>
           <button type="button" class="pa-pl-create-btn" onclick="openPlaylistBatchAddModal('${escapeHtml(pl.id)}')">+ Thêm bài hát</button>
         `;
         wrap.appendChild(emptyBox);
@@ -2545,7 +2545,7 @@ renderLibraryView = function(expandAll = false) {
       if (!indexedItems.length) {
         const noMatch = document.createElement('div');
         noMatch.style.cssText = 'text-align:center; padding:28px 16px; color:var(--outline); font-size:13px;';
-        noMatch.innerText = 'Không tìm thấy bài hát phù hợp trong playlist này.';
+        noMatch.innerText = 'Không tìm thấy bài phù hợp';
         wrap.appendChild(noMatch);
         box.innerHTML = '';
         box.appendChild(wrap);
@@ -2840,8 +2840,8 @@ renderLibraryView = function(expandAll = false) {
       emptyHero.className = 'pa-pl-empty-state';
       emptyHero.style.marginTop = '12px';
       emptyHero.innerHTML = `
-        <div class="pa-pl-empty-title">Chưa có playlist tự tạo</div>
-        <div class="pa-pl-empty-desc">Tạo playlist riêng để lưu trữ và phát nhanh nhạc Local hoặc YouTube Music.</div>
+        <div class="pa-pl-empty-title">Chưa có playlist</div>
+        <div class="pa-pl-empty-desc">Tạo playlist để lưu nhạc Local và YouTube.</div>
         <button type="button" class="pa-pl-create-btn" style="margin-top:4px;" onclick="openPlaylistEditorModal(null)">+ Tạo playlist đầu tiên</button>
       `;
       hubWrap.appendChild(emptyHero);

@@ -506,9 +506,9 @@
     if (!silent && typeof root.showToast === 'function') {
       var labels = {
         auto: 'Hiệu năng: Tự động (' + getActiveTier().toUpperCase() + ')',
-        low: 'Hiệu năng: Thấp (Tiết kiệm tối đa)',
-        medium: 'Hiệu năng: Trung bình (Cân bằng)',
-        high: 'Hiệu năng: Cao (Đầy đủ hiệu ứng)'
+        low: 'Hiệu năng: Thấp',
+        medium: 'Hiệu năng: Trung bình',
+        high: 'Hiệu năng: Cao'
       };
       root.showToast(labels[normalized] || labels.auto);
     }

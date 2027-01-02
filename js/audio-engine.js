@@ -613,7 +613,7 @@ function setEqEnabled(enabled, silent = false) {
   syncAllEqFiltersToEngine();
   flushEqStorage();
   if (!silent) {
-    showToast(window.eqEnabled ? 'Đã bật Equalizer 10 dải' : 'Đã tắt Equalizer (Bypass 0dB)');
+    showToast(window.eqEnabled ? 'EQ: Bật' : 'EQ: Tắt');
   }
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
   return window.eqEnabled;
@@ -732,7 +732,7 @@ function applyEqPreset(preset, silent = false) {
   setSegmentedActive('seg-eq-preset', targetKey);
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
   if (!silent) {
-    showToast(targetKey === 'flat' ? 'EQ: FLAT (0dB)' : `EQ: ${targetKey.toUpperCase()}`);
+    showToast(targetKey === 'flat' ? 'EQ: Flat' : `EQ: ${targetKey.toUpperCase()}`);
     vibrate();
   }
 }
@@ -1104,7 +1104,7 @@ function setVinylCoverRotateEnabled(enabled, skipPersist = false) {
 function toggleVinylCoverRotate(enabled, skipPersist = false) {
   setVinylCoverRotateEnabled(!!enabled, skipPersist);
   if (!skipPersist && typeof showToast === 'function') {
-    showToast(enabled ? 'Đã bật xoay ảnh cover theo đĩa' : 'Đã tắt xoay ảnh cover theo đĩa');
+    showToast(enabled ? 'Xoay cover: Bật' : 'Xoay cover: Tắt');
   }
 }
 
@@ -1374,7 +1374,7 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
       if (song._accessError === 'not_found') {
         localErrorStreakKeys.add(songKey);
         persistSongMetaBatch([{ ...song, missing: true, order: song.id, _newThumbBlob: null, _preserveExistingLrc: !!song.hasLrc && !song.lrcText }]);
-        showToast(`Không tìm thấy tệp "${song.title}" — có thể đã bị di chuyển hoặc xóa`);
+        showToast(`Không tìm thấy "${song.title}"`);
         if (typeof renderLibraryView === 'function') renderLibraryView();
         const qState = (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.getQueueState)
           ? UnifiedPlaybackController.getQueueState()
@@ -1399,9 +1399,9 @@ async function playByIndexLocal(idx, direction = 'next', options = {}) {
         return;
       }
       if (typeof setLibraryPermissionWarning === 'function') {
-        setLibraryPermissionWarning(true, 'Phiên đọc tệp đã hết hạn — chạm Cho phép để kết nối lại thư mục nhạc');
+        setLibraryPermissionWarning(true, 'Cần cấp lại quyền thư mục nhạc');
       }
-      showToast('Hãy cấp quyền hoặc chọn lại thư mục nhạc để phát trực tiếp');
+      showToast('Chọn lại thư mục nhạc');
       if (typeof setTab === 'function') setTab('folders', document.querySelectorAll('.nav-item')[2]);
       return;
     }
@@ -1608,7 +1608,7 @@ function playNextLocal(options = {}) {
   if (!playable.length) {
     if (audio && !audio.paused) audio.pause();
     syncPlaybackUI(false);
-    showToast('Không có bài hát khả dụng để phát tiếp');
+    showToast('Không có bài để phát tiếp');
     return;
   }
   let nextIdx = -1;
@@ -1667,7 +1667,7 @@ function toggleShuffle() {
       repeatMode: Number(repeatMode) || 0
     }).catch(() => {});
   }
-  showToast(isShuffle ? 'Đã bật trộn bài' : 'Đã tắt trộn bài');
+  showToast(isShuffle ? 'Trộn bài: Bật' : 'Trộn bài: Tắt');
 }
 
 function toggleRepeat() {
@@ -1683,7 +1683,7 @@ function toggleRepeat() {
       repeatMode: effectiveRepeat
     }).catch(() => {});
   }
-  showToast(['Tắt lặp lại', 'Lặp danh sách', 'Lặp 1 bài'][repeatMode]);
+  showToast(['Lặp: Tắt', 'Lặp danh sách', 'Lặp 1 bài'][repeatMode]);
 }
 
 function triggerFavSparklePop(btn) {
@@ -1709,7 +1709,7 @@ function toggleFavoriteLocal() {
   safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
   updateFavUI(key, { animate: added });
   if (typeof currentLibCategory !== 'undefined' && currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
-  showToast(added ? 'Đã thêm vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
+  showToast(added ? 'Đã thích' : 'Đã bỏ thích');
 }
 
 function updateFavUI(key, opts = {}) {
@@ -2117,7 +2117,7 @@ var UnifiedPlaybackController = (() => {
           await playNext({ ...opts, isAutoSkip: true, skipLocalKeys: skipLocals });
           return;
         }
-        showToast('Không tìm thấy bài hát Local này trong thư viện');
+        showToast('Không tìm thấy bài Local');
         return;
       }
       onLocalPlaybackStarted(localIdx, queueList, queueIdx, playlistId, queueTitle);
@@ -2167,7 +2167,7 @@ var UnifiedPlaybackController = (() => {
         if (activeSource === 'youtube' && typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
         if (audio && !audio.paused) audio.pause();
         syncPlaybackUI(false);
-        showToast('Không có bài hát khả dụng để phát tiếp trong danh sách');
+        showToast('Không có bài để phát tiếp');
         return;
       }
 
@@ -2297,7 +2297,7 @@ var UnifiedPlaybackController = (() => {
           window.YouTubeLibraryModule.refreshActiveHighlights();
         }
       }
-      showToast(added ? 'Đã thêm bài YouTube vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
+      showToast(added ? 'Đã thích' : 'Đã bỏ thích');
       return;
     }
     toggleFavoriteLocal();
@@ -2654,7 +2654,7 @@ function bindAudioElementEvents() {
     }
     if (permissionRevoked) {
       if (typeof setLibraryPermissionWarning === 'function') setLibraryPermissionWarning(true);
-      showToast('Quyền truy cập thư mục nhạc đã bị thu hồi — chạm Cho phép để kết nối lại');
+      showToast('Mất quyền thư mục — cấp lại');
       return;
     }
     if (song) {
@@ -2681,7 +2681,7 @@ function bindAudioElementEvents() {
       : getPlayableLocalIndices(localErrorStreakKeys).length > 0;
     const qCount = hasCustomQ ? qState.items.length : allSongs.length;
     if (hasRemaining && qCount > 1 && localAutoSkipCount < Math.min(qCount, 6)) {
-      showToast('Tệp âm thanh bị lỗi hoặc đã bị xóa — đang chuyển bài tiếp...');
+      showToast('Lỗi tệp — chuyển bài tiếp');
       if (pendingLocalAutoSkipTimer) clearTimeout(pendingLocalAutoSkipTimer);
       window.pendingLocalAutoSkipTimer = setTimeout(() => {
         window.pendingLocalAutoSkipTimer = null;
@@ -2692,7 +2692,7 @@ function bindAudioElementEvents() {
     } else {
       localAutoSkipCount = 0;
       localErrorStreakKeys.clear();
-      showToast('Không thể phát tệp âm thanh này');
+      showToast('Không phát được tệp này');
     }
   });
 
@@ -3083,7 +3083,7 @@ function applyNativePlaybackSnapshot(snap, reason = '', correlationId = '') {
 
     if (lastAct === 'native_sleep_eot' && window.sleepTimerType === 'eot') {
       if (typeof setSleepTimer === 'function') setSleepTimer('off');
-      showToast('Đã tắt nhạc sau khi hết bài');
+      showToast('Đã tắt nhạc');
     }
 
     if (lastAct === 'native_exo_ended' && NativeAudioBridgeState.hasHybridYouTube && window.repeatMode !== 2 && window.sleepTimerType !== 'eot') {
@@ -3440,7 +3440,7 @@ function bindNativeLocalEngineListeners() {
         }
       }
       if (typeof showToast === 'function') {
-        showToast(Number(err.consecutiveErrors || 0) >= 6 ? 'Không thể phát tệp âm thanh này' : 'Tệp âm thanh bị lỗi — đang chuyển bài tiếp...');
+        showToast(Number(err.consecutiveErrors || 0) >= 6 ? 'Không phát được tệp này' : 'Lỗi tệp — chuyển bài tiếp');
       }
     });
     if (window.YMSDiag) window.YMSDiag.registerListener('native:playbackError');
