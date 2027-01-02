@@ -277,7 +277,7 @@ function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup =
   if (pl.customCover) {
     return `
       <div class="pa-pl-mosaic ${extraClass}">
-        <img src="${escapeHtml(pl.customCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        <img src="${escapeHtml(pl.customCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
         ${overlayHtml}
       </div>
     `;
@@ -287,7 +287,7 @@ function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup =
   if (uniqueCovers.length >= 4) {
     return `
       <div class="pa-pl-mosaic is-collage ${extraClass}">
-        ${uniqueCovers.slice(0, 4).map(src => `<img src="${escapeHtml(src)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">`).join('')}
+        ${uniqueCovers.slice(0, 4).map(src => `<img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">`).join('')}
         ${overlayHtml}
       </div>
     `;
@@ -295,7 +295,7 @@ function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup =
   if (uniqueCovers.length > 0) {
     return `
       <div class="pa-pl-mosaic ${extraClass}">
-        <img src="${escapeHtml(uniqueCovers[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        <img src="${escapeHtml(uniqueCovers[0])}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
         ${overlayHtml}
       </div>
     `;
@@ -535,7 +535,7 @@ function renderPlaylistEditorCoverStrip(pl = null) {
     const isAct = selectedEditorCoverUrl === src;
     stripHtml += `
       <div class="pa-cover-opt ${isAct ? 'active' : ''}" data-src="${escapeHtml(src)}" onclick="selectEditorCoverOption(this.dataset.src, this)">
-        <img src="${escapeHtml(src)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        <img src="${escapeHtml(src)}" alt="" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
       </div>
     `;
   });
@@ -1017,9 +1017,9 @@ function openLibOptionsSheet(mode = 'tracks') {
       <button type="button" class="pa-opt-chip ${playlistViewMode === 'grid' ? 'active' : ''}" onclick="if(playlistViewMode!=='grid') togglePlaylistViewMode(); closeAllOverlays();">Thẻ lưới</button>
     </div>`;
     html += `<div class="pa-opt-section-title">Thao tác</div><div class="pa-opt-chips">
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(false)">▶ Phát tất cả</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(true)">🔀 Trộn tất cả</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); togglePlaylistHubMultiSelectMode()">☑ Chọn nhiều Playlist</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(false)">${ymsIcon('play', 12)} Phát tất cả</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(true)">${ymsIcon('shuffle', 13)} Trộn tất cả</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); togglePlaylistHubMultiSelectMode()">${ymsIcon('checkSquare', 13)} Chọn nhiều Playlist</button>
     </div>`;
   } else if (mode === 'playlist_detail' && activePlaylistDetailId && activePlaylistDetailId !== FAVORITES_PLAYLIST_ID) {
     const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
@@ -1040,8 +1040,8 @@ function openLibOptionsSheet(mode = 'tracks') {
     html += `<div class="pa-opt-section-title">Thao tác nhanh</div><div class="pa-opt-chips">
       <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); openPlaylistBatchAddModal('${escapeHtml(activePlaylistDetailId)}')">+ Thêm nhiều bài</button>
       <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); enqueueEntirePlaylist('${escapeHtml(activePlaylistDetailId)}')">+ Hàng đợi</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); openPlaylistEditorModal('${escapeHtml(activePlaylistDetailId)}')">✎ Sửa tên &amp; ảnh bìa</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); cycleRepeatFromPlaylist()">🔁 Chế độ lặp</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); openPlaylistEditorModal('${escapeHtml(activePlaylistDetailId)}')">${ymsIcon('edit', 13)} Sửa tên &amp; ảnh bìa</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); cycleRepeatFromPlaylist()">${ymsIcon('repeat', 13)} Chế độ lặp</button>
     </div>`;
   } else {
     const isGroupMode = (mode === 'groups');
@@ -1113,7 +1113,7 @@ function openLibOptionsSheet(mode = 'tracks') {
       ? hasActiveLibFilters()
       : (libFormatFilter !== 'all' || (typeof libGenreFilter !== 'undefined' && libGenreFilter !== 'all'));
     html += `<div class="pa-opt-footer-actions">
-      <button type="button" class="pa-opt-clear-btn ${filterActive ? 'is-ready' : ''}" onclick="clearAllLibFilters()">✕ Xóa bộ lọc</button>
+      <button type="button" class="pa-opt-clear-btn ${filterActive ? 'is-ready' : ''}" onclick="clearAllLibFilters()">${ymsIcon('close', 14)} Xóa bộ lọc</button>
     </div>`;
   }
 
@@ -1340,7 +1340,7 @@ function updateUnifiedMultiSelectBarUI() {
     const selCount = selectedPlaylistTrackIndices.size;
     if (countLbl) countLbl.innerText = `Đã chọn ${selCount}/${total} bài`;
     if (selAllBtn) selAllBtn.innerText = (selCount > 0 && selCount === total) ? 'Bỏ chọn' : 'Chọn tất cả';
-    if (slot4Icon) slot4Icon.innerText = '↑';
+    if (slot4Icon) slot4Icon.innerHTML = ymsIcon('arrowUp', 15);
     if (slot4Lbl) slot4Lbl.innerText = 'Lên đầu';
     if (delLbl) delLbl.innerText = 'Xóa khỏi PL';
   } else if (ctx === 'playlist_hub') {
@@ -1348,7 +1348,7 @@ function updateUnifiedMultiSelectBarUI() {
     const selCount = selectedPlaylistIds.size;
     if (countLbl) countLbl.innerText = `Đã chọn ${selCount}/${total} playlist`;
     if (selAllBtn) selAllBtn.innerText = (selCount > 0 && selCount === total) ? 'Bỏ chọn' : 'Chọn tất cả';
-    if (slot4Icon) slot4Icon.innerText = '⧉';
+    if (slot4Icon) slot4Icon.innerHTML = ymsIcon('copy', 15);
     if (slot4Lbl) slot4Lbl.innerText = 'Nhân bản';
     if (delLbl) delLbl.innerText = 'Xóa PL';
   } else if (ctx === 'local') {
@@ -1357,7 +1357,7 @@ function updateUnifiedMultiSelectBarUI() {
     const selCount = selectedLocalSongKeys.size;
     if (countLbl) countLbl.innerText = `Đã chọn ${selCount}/${total} bài`;
     if (selAllBtn) selAllBtn.innerText = (total > 0 && selCount >= total) ? 'Bỏ chọn' : 'Chọn tất cả';
-    if (slot4Icon) slot4Icon.innerText = '♥';
+    if (slot4Icon) slot4Icon.innerHTML = ymsIcon('heart', 15);
     if (slot4Lbl) slot4Lbl.innerText = 'Yêu thích';
     if (delLbl) delLbl.innerText = 'Gỡ khỏi TV';
   }
@@ -1530,7 +1530,7 @@ function togglePlaylistHubSelection(playlistId) {
     const cb = card.querySelector('.pa-pl-grid-check, .pa-pl-checkbox');
     if (cb) {
       cb.classList.toggle('checked', checked);
-      cb.innerText = checked ? '✓' : '';
+      if (cb.textContent) cb.textContent = '';
     }
   }
   updateUnifiedMultiSelectBarUI();
@@ -1577,7 +1577,7 @@ function togglePlaylistTrackSelection(idx) {
     const cb = row.querySelector('.pa-pl-checkbox');
     if (cb) {
       cb.classList.toggle('checked', checked);
-      cb.innerText = checked ? '✓' : '';
+      if (cb.textContent) cb.textContent = '';
     }
   }
   updateUnifiedMultiSelectBarUI();
@@ -1950,8 +1950,8 @@ function renderPlaylistBatchAddList() {
     if (d.source === 'youtube') metaParts.push('YouTube');
 
     row.innerHTML = `
-      <span class="pa-pl-checkbox always-show ${isChecked ? 'checked' : ''}">${isChecked ? '✓' : ''}</span>
-      <img class="pa-pl-track-thumb" style="width:40px; height:40px; min-width:40px;" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+      <span class="pa-pl-checkbox always-show ${isChecked ? 'checked' : ''}"></span>
+      <img class="pa-pl-track-thumb" style="width:40px; height:40px; min-width:40px;" src="${escapeHtml(art)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
       <div class="pa-pl-track-meta">
         <span class="pa-pl-track-title" style="font-size:13.5px;">${escapeHtml(d.title)}</span>
         <span class="pa-pl-track-sub">${escapeHtml(metaParts.join(' · '))}</span>
@@ -1973,7 +1973,7 @@ function renderPlaylistBatchAddList() {
       const cb = row.querySelector('.pa-pl-checkbox');
       if (cb) {
         cb.classList.toggle('checked', nowChecked);
-        cb.innerText = nowChecked ? '✓' : '';
+        if (cb.textContent) cb.textContent = '';
       }
       updateBatchAddFooterUI();
       vibrate();
@@ -2076,14 +2076,14 @@ function buildPlaylistTrackRowEl(pl, item, origIdx, qState, isAppPlaying, kw, lo
     : `${origIdx + 1}`;
 
   row.innerHTML = `
-    <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}">${isSelected ? '✓' : ''}</span>
+    <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}"></span>
     <span class="pa-pl-track-num">${numHtml}</span>
-    <img class="pa-pl-track-thumb" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+    <img class="pa-pl-track-thumb" src="${escapeHtml(art)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
     <div class="pa-pl-track-meta">
       <span class="pa-pl-track-title">${escapeHtml(item.title)}</span>
       <span class="pa-pl-track-sub">${escapeHtml(metaParts.join(' · '))}</span>
     </div>
-    <button type="button" class="pa-pl-track-more" onclick="openPlaylistTrackContextSheet('${escapeHtml(pl.id)}', ${origIdx}, event)" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">⋮</button>
+    <button type="button" class="pa-pl-track-more" onclick="openPlaylistTrackContextSheet('${escapeHtml(pl.id)}', ${origIdx}, event)" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">${ymsIcon('moreVertical', 18)}</button>
     <span class="pa-drag-handle" title="Giữ và kéo để sắp xếp" aria-label="Kéo để sắp xếp">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h16v2H4V9zm0 4h16v2H4v-2z"/></svg>
     </span>
@@ -2106,9 +2106,9 @@ function buildPlaylistTrackRowEl(pl, item, origIdx, qState, isAppPlaying, kw, lo
     }, 430);
   });
   const clearLp = () => { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } };
-  row.addEventListener('pointerup', clearLp);
-  row.addEventListener('pointercancel', clearLp);
-  row.addEventListener('pointermove', clearLp);
+  row.addEventListener('pointerup', clearLp, { passive: true });
+  row.addEventListener('pointercancel', clearLp, { passive: true });
+  row.addEventListener('pointermove', clearLp, { passive: true });
 
   row.onclick = (ev) => {
     if (longPressed) { longPressed = false; return; }
@@ -2135,31 +2135,37 @@ function ensurePlaylistLazyScrollListener() {
   const libTab = document.getElementById('tab-folders');
   if (!libTab || libTab.dataset.plLazyBound === '1') return;
   libTab.dataset.plLazyBound = '1';
+  let plScrollRafPending = false;
   libTab.addEventListener('scroll', () => {
-    if (currentLibCategory !== 'playlists' || !activePlaylistDetailId) return;
-    const kw = (document.getElementById('search-input')?.value || '').trim();
-    if (kw) return;
-    const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
-    if (!pl || playlistDetailRenderLimit >= pl.items.length) return;
-    if (libTab.scrollTop + libTab.clientHeight < libTab.scrollHeight - 240) return;
+    if (plScrollRafPending) return;
+    plScrollRafPending = true;
+    requestAnimationFrame(() => {
+      plScrollRafPending = false;
+      if (currentLibCategory !== 'playlists' || !activePlaylistDetailId) return;
+      const kw = (document.getElementById('search-input')?.value || '').trim();
+      if (kw) return;
+      const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
+      if (!pl || playlistDetailRenderLimit >= pl.items.length) return;
+      if (libTab.scrollTop + libTab.clientHeight < libTab.scrollHeight - 240) return;
 
-    const listEl = document.getElementById('pa-pl-track-list');
-    if (!listEl) return;
-    const prevLimit = playlistDetailRenderLimit;
-    playlistDetailRenderLimit = Math.min(pl.items.length, prevLimit + 80);
-    const qState = UnifiedPlaybackController.getQueueState();
-    const isAppPlaying = (typeof isAppPlayingNow === 'function') ? isAppPlayingNow() : false;
-    const lookup = buildPlaylistSongLookup();
-    const frag = document.createDocumentFragment();
-    for (let i = prevLimit; i < playlistDetailRenderLimit; i++) {
-      frag.appendChild(buildPlaylistTrackRowEl(pl, pl.items[i], i, qState, isAppPlaying, '', lookup));
-    }
-    listEl.appendChild(frag);
-    const moreBtn = document.getElementById('pa-pl-load-more-btn');
-    if (moreBtn) {
-      if (playlistDetailRenderLimit >= pl.items.length) moreBtn.remove();
-      else moreBtn.innerText = `Hiển thị thêm (${pl.items.length - playlistDetailRenderLimit} bài còn lại)`;
-    }
+      const listEl = document.getElementById('pa-pl-track-list');
+      if (!listEl) return;
+      const prevLimit = playlistDetailRenderLimit;
+      playlistDetailRenderLimit = Math.min(pl.items.length, prevLimit + 80);
+      const qState = UnifiedPlaybackController.getQueueState();
+      const isAppPlaying = (typeof isAppPlayingNow === 'function') ? isAppPlayingNow() : false;
+      const lookup = buildPlaylistSongLookup();
+      const frag = document.createDocumentFragment();
+      for (let i = prevLimit; i < playlistDetailRenderLimit; i++) {
+        frag.appendChild(buildPlaylistTrackRowEl(pl, pl.items[i], i, qState, isAppPlaying, '', lookup));
+      }
+      listEl.appendChild(frag);
+      const moreBtn = document.getElementById('pa-pl-load-more-btn');
+      if (moreBtn) {
+        if (playlistDetailRenderLimit >= pl.items.length) moreBtn.remove();
+        else moreBtn.innerText = `Hiển thị thêm (${pl.items.length - playlistDetailRenderLimit} bài còn lại)`;
+      }
+    });
   }, { passive: true });
 }
 
@@ -2256,7 +2262,7 @@ renderLibraryView = function(expandAll = false) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           <span>Playlist</span>
         </button>
-        <span class="pa-fav-pin-badge">★ Ghim đầu danh sách</span>
+        <span class="pa-fav-pin-badge">${ymsIcon('star', 11)} Ghim đầu danh sách</span>
       `;
       wrap.appendChild(backBar);
 
@@ -2303,9 +2309,9 @@ renderLibraryView = function(expandAll = false) {
         const emptyBox = document.createElement('div');
         emptyBox.className = 'pa-pl-empty-state';
         emptyBox.innerHTML = `
-          <div class="pa-pl-empty-icon">♥</div>
+          <div class="pa-pl-empty-icon">${ymsIcon('heart', 28)}</div>
           <div class="pa-pl-empty-title">Chưa có bài yêu thích</div>
-          <div class="pa-pl-empty-desc">Chạm ♥ để lưu bài tại đây.</div>
+          <div class="pa-pl-empty-desc">Chạm ${ymsIcon('heart', 12)} để lưu bài tại đây.</div>
         `;
         wrap.appendChild(emptyBox);
         box.innerHTML = '';
@@ -2340,13 +2346,13 @@ renderLibraryView = function(expandAll = false) {
         row.setAttribute('data-firstchar', firstChar);
         row.innerHTML = `
           <span class="pa-pl-track-num">${isCurrent ? `<div class="eq-wave ${isAppPlaying ? 'playing' : ''}" style="display:flex; justify-content:center;"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>` : `${idx + 1}`}</span>
-          <img class="pa-pl-track-thumb" src="${escapeHtml(song.coverUrl || defaultSvgCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img class="pa-pl-track-thumb" src="${escapeHtml(song.coverUrl || defaultSvgCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
           <div class="pa-pl-track-meta">
             <span class="pa-pl-track-title">${escapeHtml(song.title)}</span>
             <span class="pa-pl-track-sub">${escapeHtml(spec)} · ${escapeHtml(song.artist || 'Nghệ sĩ chưa biết')}${durLabel}</span>
           </div>
-          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">♥</button>
-          <button type="button" class="pa-pl-track-more" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">⋮</button>
+          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">${ymsIcon('heart', 16)}</button>
+          <button type="button" class="pa-pl-track-more" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">${ymsIcon('moreVertical', 18)}</button>
         `;
         const imgEl = row.querySelector('.pa-pl-track-thumb');
         if (imgEl && typeof bindSongCoverImg === 'function') bindSongCoverImg(imgEl, song);
@@ -2373,12 +2379,12 @@ renderLibraryView = function(expandAll = false) {
         row.setAttribute('data-firstchar', firstChar);
         row.innerHTML = `
           <span class="pa-pl-track-num">${rowNum + 1}</span>
-          <img class="pa-pl-track-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img class="pa-pl-track-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
           <div class="pa-pl-track-meta">
             <span class="pa-pl-track-title">${escapeHtml(it.title)}</span>
             <span class="pa-pl-track-sub"><span class="source-badge yt">YT</span> ${escapeHtml(it.channelTitle || it.artist || 'YouTube')}${durLabel}</span>
           </div>
-          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">♥</button>
+          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">${ymsIcon('heart', 16)}</button>
         `;
         const heartBtn = row.querySelector('.pa-fav-heart-btn');
         if (heartBtn) heartBtn.onclick = (ev) => removeTrackFromFavoritesInView(`yt:${it.videoId}`, ev);
@@ -2431,8 +2437,7 @@ renderLibraryView = function(expandAll = false) {
           const cb = row.querySelector('.pa-pl-checkbox');
           if (cb) {
             cb.classList.toggle('checked', isSel);
-            const nextChk = isSel ? '✓' : '';
-            if (cb.innerText !== nextChk) cb.innerText = nextChk;
+            if (cb.textContent) cb.textContent = '';
           }
           const numEl = row.querySelector('.pa-pl-track-num');
           if (numEl) {
@@ -2658,8 +2663,7 @@ renderLibraryView = function(expandAll = false) {
         const chk = card.querySelector('.pa-pl-checkbox, .pa-pl-grid-check');
         if (chk) {
           chk.classList.toggle('checked', isSel);
-          const nextTxt = isSel ? '✓' : '';
-          if (chk.textContent !== nextTxt) chk.textContent = nextTxt;
+          if (chk.textContent) chk.textContent = '';
         }
       }
       updateUnifiedMultiSelectBarUI();
@@ -2769,7 +2773,7 @@ renderLibraryView = function(expandAll = false) {
       card.style.setProperty('--stagger-i', idx);
 
       if (playlistViewMode === 'grid') {
-        const overlayHtml = `<span class="pa-pl-grid-check ${isSelected ? 'checked' : ''}">${isSelected ? '✓' : ''}</span>`;
+        const overlayHtml = `<span class="pa-pl-grid-check ${isSelected ? 'checked' : ''}"></span>`;
         card.innerHTML = `
           ${buildPlaylistMosaicHtml(pl, '', overlayHtml, lookup)}
           <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:2px;">
@@ -2777,18 +2781,18 @@ renderLibraryView = function(expandAll = false) {
               <div class="pa-pl-name" style="${isCurrentPl ? 'color:var(--primary);' : ''}">${escapeHtml(pl.name)}</div>
               <div class="pa-pl-sub-secondary">${escapeHtml(metaParts.join(' · '))}</div>
             </div>
-            <button type="button" class="pa-pl-more-btn" style="width:32px; height:36px; font-size:16px;" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">⋮</button>
+            <button type="button" class="pa-pl-more-btn" style="width:32px; height:36px;" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">${ymsIcon('moreVertical', 18)}</button>
           </div>
         `;
       } else {
         card.innerHTML = `
-          <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}">${isSelected ? '✓' : ''}</span>
+          <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}"></span>
           ${buildPlaylistMosaicHtml(pl, '', '', lookup)}
           <div class="pa-pl-info">
             <div class="pa-pl-name" style="${isCurrentPl ? 'color:var(--primary);' : ''}">${escapeHtml(pl.name)}</div>
             <div class="pa-pl-sub-secondary">${escapeHtml(metaParts.join(' · '))}</div>
           </div>
-          <button type="button" class="pa-pl-more-btn" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">⋮</button>
+          <button type="button" class="pa-pl-more-btn" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">${ymsIcon('moreVertical', 18)}</button>
         `;
       }
 

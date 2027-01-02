@@ -2417,12 +2417,12 @@
 
       function renderStateBadgeHtml(state) {
         if (state === PERM_STATE.GRANTED) {
-          return `<span class="fpip-state-badge state-granted" role="status">✓ Đã cấp</span>`;
+          return `<span class="fpip-state-badge state-granted" role="status">${ymsIcon('check', 12)} Đã cấp</span>`;
         }
         if (state === PERM_STATE.NOT_GRANTED) {
-          return `<span class="fpip-state-badge state-not-granted" role="status">! Chưa cấp</span>`;
+          return `<span class="fpip-state-badge state-not-granted" role="status">${ymsIcon('alertCircle', 12)} Chưa cấp</span>`;
         }
-        return `<span class="fpip-state-badge state-unsupported" role="status">⊘ Không khả dụng</span>`;
+        return `<span class="fpip-state-badge state-unsupported" role="status">${ymsIcon('ban', 12)} Không khả dụng</span>`;
       }
 
       function setTextIfChanged(el, nextText) {
@@ -2480,17 +2480,17 @@
           if (report.env.bridgePresent) {
             if (missingItems.length > 0) {
               nextEnvLimited = true;
-              nextEnvText = `! ${grantedCount}/3 sẵn sàng`;
+              nextEnvText = `${ymsIcon('alertCircle', 12)} ${grantedCount}/3 sẵn sàng`;
             } else {
               nextEnvLimited = false;
-              nextEnvText = `✓ ${grantedCount}/3 sẵn sàng`;
+              nextEnvText = `${ymsIcon('check', 12)} ${grantedCount}/3 sẵn sàng`;
             }
           } else {
             nextEnvLimited = true;
             nextEnvText = 'Web / Chỉ trên APK';
           }
           toggleClassIfChanged(envPillEl, 'is-limited', nextEnvLimited);
-          setTextIfChanged(envPillEl, nextEnvText);
+          if (envPillEl.innerHTML !== nextEnvText) envPillEl.innerHTML = nextEnvText;
         }
 
         if (summaryEl) {
@@ -2557,16 +2557,16 @@
         let nextTxt = 'Chưa kích hoạt';
         if (settings.enabled && ovState === PERM_STATE.GRANTED) {
           nextCls = 'fpip-state-badge state-granted';
-          nextTxt = '✓ Đã bật';
+          nextTxt = `${ymsIcon('check', 12)} Đã bật`;
         } else if (settings.enabled) {
           nextCls = 'fpip-state-badge state-not-granted';
-          nextTxt = '! Thiếu quyền';
+          nextTxt = `${ymsIcon('alertCircle', 12)} Thiếu quyền`;
         } else if (ovState === PERM_STATE.UNSUPPORTED && r && !r.env.bridgePresent) {
           nextCls = 'fpip-state-badge state-unsupported';
-          nextTxt = '⊘ Không khả dụng';
+          nextTxt = `${ymsIcon('ban', 12)} Không khả dụng`;
         }
         setClassNameIfChanged(pill, nextCls);
-        setTextIfChanged(pill, nextTxt);
+        if (pill.innerHTML !== nextTxt) pill.innerHTML = nextTxt;
       }
 
       function updateSystemPipStatusUI(report = null) {
@@ -2581,16 +2581,16 @@
         let nextTxt = 'Chưa bật';
         if (systemPipEnabled && pipState === PERM_STATE.GRANTED) {
           nextCls = 'fpip-state-badge state-granted';
-          nextTxt = '✓ Sẵn sàng';
+          nextTxt = `${ymsIcon('check', 12)} Sẵn sàng`;
         } else if (pipState === PERM_STATE.NOT_GRANTED) {
           nextCls = 'fpip-state-badge state-not-granted';
-          nextTxt = '! Tắt trong App Info';
+          nextTxt = `${ymsIcon('alertCircle', 12)} Tắt trong App Info`;
         } else if (pipState === PERM_STATE.UNSUPPORTED && r && !r.env.hasDocPip) {
           nextCls = 'fpip-state-badge state-unsupported';
-          nextTxt = '⊘ Không khả dụng';
+          nextTxt = `${ymsIcon('ban', 12)} Không khả dụng`;
         }
         setClassNameIfChanged(pill, nextCls);
-        setTextIfChanged(pill, nextTxt);
+        if (pill.innerHTML !== nextTxt) pill.innerHTML = nextTxt;
       }
 
       function syncSettingsUI(opts = {}) {
@@ -2636,34 +2636,34 @@
 
         if (caps.hasNativeOverlay && caps.overlayGranted) {
           nextBadgeTxt = caps.hasCapacitorSystemPip && caps.pipSupported
-            ? '● Overlay + System PiP'
-            : (caps.hasCapacitorOverlay ? '● Android Floating Overlay' : '● Custom Floating Overlay');
+            ? `${ymsDot('solid')} Overlay + System PiP`
+            : (caps.hasCapacitorOverlay ? `${ymsDot('solid')} Android Floating Overlay` : `${ymsDot('solid')} Custom Floating Overlay`);
           nextDescTxt = caps.hasCapacitorOverlay
             ? 'Overlay và System PiP đã sẵn sàng.'
             : 'Đã cấp quyền Overlay.';
         } else if (caps.hasNativeSystemPip && caps.pipSupported) {
-          nextBadgeTxt = '● Android System PiP';
+          nextBadgeTxt = `${ymsDot('solid')} Android System PiP`;
           nextDescTxt = 'System PiP đã sẵn sàng.';
         } else if (caps.hasNativeOverlay && !caps.overlayGranted) {
           nextLimited = true;
-          nextBadgeTxt = '! Thiếu quyền Overlay';
+          nextBadgeTxt = `${ymsIcon('alertCircle', 12)} Thiếu quyền Overlay`;
           nextDescTxt = 'Cần quyền Hiển thị trên ứng dụng khác.';
           if (actionsWrap && grantBtn && caps.canRequestOverlayPerm) {
             showGrant = true;
           }
         } else if (caps.hasNativeSystemPip) {
           nextLimited = true;
-          nextBadgeTxt = '! System PiP chưa sẵn sàng';
+          nextBadgeTxt = `${ymsIcon('alertCircle', 12)} System PiP chưa sẵn sàng`;
           nextDescTxt = caps.permissionReport.items.pip.detail || 'Bật Ảnh trong ảnh trong App Info.';
         } else if (caps.hasDocPip) {
-          nextBadgeTxt = '● Document PiP';
+          nextBadgeTxt = `${ymsDot('solid')} Document PiP`;
           nextDescTxt = 'Hỗ trợ Document PiP trên trình duyệt.';
           if (actionsWrap && launchBtn) {
             showLaunch = true;
           }
         } else {
           nextLimited = true;
-          nextBadgeTxt = hasCapacitorNativeAvailable() ? (caps.overlayGranted ? '● Quyền Overlay đã sẵn sàng' : '! Chưa cấp quyền Overlay') : 'WebView / Browser';
+          nextBadgeTxt = hasCapacitorNativeAvailable() ? (caps.overlayGranted ? `${ymsDot('solid')} Quyền Overlay đã sẵn sàng` : `${ymsIcon('alertCircle', 12)} Chưa cấp quyền Overlay`) : 'WebView / Browser';
           nextDescTxt = hasCapacitorNativeAvailable()
             ? (caps.overlayGranted
               ? 'Đã cấp quyền hiển thị trên ứng dụng khác.'
@@ -2673,7 +2673,7 @@
 
         const showActions = showSysPip || showGrant || showLaunch;
         toggleClassIfChanged(badgeEl, 'is-limited', nextLimited);
-        setTextIfChanged(badgeEl, nextBadgeTxt);
+        if (badgeEl && badgeEl.innerHTML !== nextBadgeTxt) badgeEl.innerHTML = nextBadgeTxt;
         setTextIfChanged(descEl, nextDescTxt);
         setDisplayIfChanged(actionsWrap, showActions ? 'flex' : 'none');
         setDisplayIfChanged(grantBtn, showGrant ? 'inline-flex' : 'none');

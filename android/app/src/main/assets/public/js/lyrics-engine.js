@@ -17,10 +17,20 @@ let peekEnterAltToggle = false;
 
 let cachedLrcCards = [];
 let cachedActiveWordSpans = [];
+let cachedActiveCharEntries = [];
+let cachedActiveWordRanges = [];
+let cachedHydratedLineCard = null;
+const _lrcGraphemeSegmenter = (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function')
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  : null;
 
 if (typeof window.isWordSyncEnabled !== 'boolean') {
   const savedWordSync = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_word_sync', 'true') : 'true';
   window.isWordSyncEnabled = savedWordSync !== 'false';
+}
+if (window.wordSyncGranularity !== 'word' && window.wordSyncGranularity !== 'char') {
+  const savedGran = (typeof safeGetStorage === 'function') ? safeGetStorage('yms_word_sync_granularity', 'word') : 'word';
+  window.wordSyncGranularity = savedGran === 'char' ? 'char' : 'word';
 }
 
 function getSafeLrcData() {
@@ -606,10 +616,10 @@ function resolveYouTubePlayerLyricsState() {
     : 'idle';
   const data = getSafeLrcData();
   if (loadState === 'loading') {
-    return { state: 'loading', current: 'Đang tải lời bài hát...', isEmpty: true };
+    return { state: 'loading', current: 'Đang tải lời...', isEmpty: true };
   }
   if (!data.length) {
-    return { state: 'empty', current: 'Chưa có lời bài hát', isEmpty: true };
+    return { state: 'empty', current: 'Chưa có lời', isEmpty: true };
   }
 
   const curTime = typeof getActivePlaybackCurrentTime === 'function' ? getActivePlaybackCurrentTime() : 0;
@@ -963,14 +973,15 @@ async function fetchLyrics(song, targetToken = getSafePlaybackToken()) {
   const trackMain = document.getElementById('lyrics-track');
   if (trackMain) {
     trackMain.style.transform = 'translate3d(0, 0, 0)';
-    trackMain.innerHTML = '<div class="lrc-line-card lyric-line active" style="top:38%;transform:translate3d(0,-50%,0);opacity:1;"><div class="lrc-line">Đang tải lời bài hát...</div></div>';
+    trackMain.innerHTML = '<div class="lrc-line-card lyric-line active" style="top:38%;transform:translate3d(0,-50%,0);opacity:1;"><div class="lrc-line">Đang tải lời...</div></div>';
   }
-  setPeekLyricState('Đang tải lời bài hát...', '');
+  setPeekLyricState('Đang tải lời...', '');
   window.lrcData = [];
   window.ymsLyricsLoadState = 'loading';
   window.ymsLyricsTrackKey = songIdentityKey;
   window.ymsLyricsOwnerToken = activeToken;
-  updateYouTubePlayerLyricsDOM({ state: 'loading', current: 'Đang tải lời bài hát...', next: '', isEmpty: true }, { instant: true });
+  updateYouTubePlayerLyricsDOM({ state: 'loading', current: 'Đang tải lời...', next: '', isEmpty: true }, { instant: true });
+  dehydrateActiveLineChars();
   cachedLrcCards = [];
   cachedActiveWordSpans = [];
   lastActiveLrcIdx = -1;
@@ -1116,7 +1127,7 @@ function setAutoTranslate(enabled) {
 function toggleTranslation() {
   setAutoTranslate(!isSafeTransEnabled());
   if (typeof showToast === 'function') {
-    showToast(isSafeTransEnabled() ? 'Đã bật dịch lời tiếng Việt' : 'Đã tắt dịch lời');
+    showToast(isSafeTransEnabled() ? 'Bật dịch lời' : 'Tắt dịch lời');
   }
 }
 
@@ -1389,7 +1400,7 @@ async function translateLyricsToVietnamese(targetToken = getSafePlaybackToken())
       if (lastFailedTransToastKey !== failKey) {
         lastFailedTransToastKey = failKey;
         if (typeof showToast === 'function') {
-          showToast('Không tải được lời dịch tiếng Việt — kiểm tra kết nối mạng');
+          showToast('Lỗi tải lời dịch');
         }
       }
       lrcStack.metricsDirty = true;
@@ -1471,16 +1482,28 @@ function isInstrumentalLyricText(txt) {
 
 function updateWordSyncButtonsUI() {
   const enabled = !!window.isWordSyncEnabled;
+  const gran = window.wordSyncGranularity === 'char' ? 'char' : 'word';
   const cb = document.getElementById('toggle-word-sync');
   if (cb) cb.checked = enabled;
   const chip = document.getElementById('btn-word-sync-chip');
   if (chip) {
     chip.classList.toggle('active', enabled);
     chip.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    chip.dataset.wsMode = gran;
   }
   const label = document.getElementById('lrc-word-sync-label');
   const nextTxt = enabled ? 'Word' : 'Line';
   if (label && label.innerText !== nextTxt) label.innerText = nextTxt;
+  const menu = document.getElementById('word-sync-mode-popover');
+  if (menu) {
+    const opts = menu.querySelectorAll('[data-ws-mode]');
+    for (let i = 0; i < opts.length; i++) {
+      const opt = opts[i];
+      const isSel = opt.dataset.wsMode === gran;
+      opt.classList.toggle('is-selected', isSel);
+      opt.setAttribute('aria-checked', isSel ? 'true' : 'false');
+    }
+  }
 }
 
 function toggleWordByWordSync(enabled) {
@@ -1494,7 +1517,44 @@ function toggleWordByWordSync(enabled) {
     renderLyricsView(data, getSafePlaybackToken());
   }
   if (typeof showToast === 'function') {
-    showToast(window.isWordSyncEnabled ? 'Đã bật chạy theo từng chữ (Word)' : 'Đã chuyển sang chạy theo từng dòng (Line)');
+    const granLabel = window.wordSyncGranularity === 'char' ? 'từng chữ cái' : 'từng từ';
+    showToast(window.isWordSyncEnabled ? `Word: ${granLabel}` : 'Chế độ Line');
+  }
+  if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
+  if (typeof vibrate === 'function') vibrate();
+}
+
+function setWordSyncGranularity(mode) {
+  const nextMode = mode === 'char' ? 'char' : 'word';
+  const prevMode = window.wordSyncGranularity === 'char' ? 'char' : 'word';
+  const wasWordEnabled = !!window.isWordSyncEnabled;
+
+  window.wordSyncGranularity = nextMode;
+  if (typeof safeSetStorage === 'function') {
+    safeSetStorage('yms_word_sync_granularity', nextMode);
+  }
+
+  // If user chose a Word style while in Line mode, automatically switch to Word mode and apply it right away
+  if (!wasWordEnabled) {
+    window.isWordSyncEnabled = true;
+    if (typeof safeSetStorage === 'function') {
+      safeSetStorage('yms_word_sync', true);
+    }
+    updateWordSyncButtonsUI();
+    const data = getSafeLrcData();
+    if (data.length > 0) {
+      renderLyricsView(data, getSafePlaybackToken());
+    }
+  } else {
+    updateWordSyncButtonsUI();
+    if (prevMode !== nextMode) {
+      cacheWordSpansForLine(lastActiveLrcIdx);
+      syncLyricsRealTime(true);
+    }
+  }
+
+  if (typeof showToast === 'function') {
+    showToast(nextMode === 'char' ? 'Word: Từng chữ cái' : 'Word: Từng từ');
   }
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
   if (typeof vibrate === 'function') vibrate();
@@ -1510,6 +1570,7 @@ function renderLyricsView(data, activeToken = getSafePlaybackToken()) {
   const trackMain = document.getElementById('lyrics-track');
   if (!trackMain) return;
 
+  dehydrateActiveLineChars();
   initLyricScrollController();
   resetLyricScrollController();
   trackMain.innerHTML = '';
@@ -1529,10 +1590,10 @@ function renderLyricsView(data, activeToken = getSafePlaybackToken()) {
   lyricsViewSyncDirty = false;
 
   if (!data || !data.length) {
-    const msg = navigator.onLine ? 'Không tìm thấy lời cho bài hát này' : 'Ngoại tuyến — Chưa có lời được lưu sẵn';
+    const msg = navigator.onLine ? 'Không có lời' : 'Ngoại tuyến — chưa có lời';
     trackMain.innerHTML = `<div class="lrc-line-card lyric-line active" style="top:38%;transform:translate3d(0,-50%,0);opacity:1;"><div class="lrc-line">${msg}</div></div>`;
     setPeekLyricState(msg, '');
-    updateYouTubePlayerLyricsDOM({ state: 'empty', current: 'Chưa có lời bài hát', next: '', isEmpty: true }, { instant: true });
+    updateYouTubePlayerLyricsDOM({ state: 'empty', current: 'Chưa có lời', next: '', isEmpty: true }, { instant: true });
     return;
   }
 
@@ -3095,6 +3156,121 @@ function resumeAutoScroll(instant = false, targetIdxOverride = null) {
   applyVirtualStackLayout(activeIdx, { instant: !!instant, prevIdx: (wasInteracting || typeof targetIdxOverride === 'number') ? -1 : activeIdx });
 }
 
+function splitWordToGraphemes(text) {
+  const s = String(text || '').normalize('NFC');
+  if (!s) return [];
+  if (_lrcGraphemeSegmenter) {
+    const out = [];
+    for (const seg of _lrcGraphemeSegmenter.segment(s)) {
+      if (seg.segment) out.push(seg.segment);
+    }
+    return out;
+  }
+  return s.match(/\P{M}\p{M}*|\p{M}+/gu) || Array.from(s);
+}
+
+function estimateCharWidthWeight(grapheme) {
+  const ch = String(grapheme || '');
+  if (!ch) return 1;
+  const base = ch.normalize('NFD').charAt(0);
+  if (/[iljtIf1.,!;:'’"`|()[\]{}]/.test(base)) return 0.56;
+  if (base === 'r') return 0.72;
+  if (/[mwMW]/.test(base)) return 1.48;
+  if (/[A-ZĐ]/.test(base)) return 1.18;
+  if (/\s/.test(base)) return 0.5;
+  return 1.0;
+}
+
+function dehydrateActiveLineChars() {
+  if (cachedHydratedLineCard) {
+    const hydrated = cachedHydratedLineCard.querySelectorAll('.lrc-word[data-char-hydrated="1"]');
+    for (let i = 0; i < hydrated.length; i++) {
+      const wEl = hydrated[i];
+      if (typeof wEl._ymsOrigWordText === 'string') {
+        wEl.textContent = wEl._ymsOrigWordText;
+      }
+      delete wEl.dataset.charHydrated;
+      wEl.style.removeProperty('--w-prog');
+      wEl.style.removeProperty('--w-lift');
+      wEl.style.removeProperty('--w-scale');
+      wEl._ymsWaveZero = true;
+    }
+  }
+  cachedActiveCharEntries = [];
+  cachedActiveWordRanges = [];
+  cachedHydratedLineCard = null;
+}
+
+function hydrateCharsForActiveCard(card, wordSpans) {
+  cachedActiveCharEntries = [];
+  cachedActiveWordRanges = [];
+  cachedHydratedLineCard = null;
+  if (!card || !wordSpans || !wordSpans.length) return;
+
+  let cursor = 0;
+  for (let wi = 0; wi < wordSpans.length; wi++) {
+    const wEl = wordSpans[wi];
+    if (!wEl) {
+      cachedActiveWordRanges.push(null);
+      continue;
+    }
+    const origText = (typeof wEl._ymsOrigWordText === 'string') ? wEl._ymsOrigWordText : (wEl.textContent || '');
+    wEl._ymsOrigWordText = origText;
+    const graphemes = splitWordToGraphemes(origText);
+    if (!graphemes.length) {
+      cachedActiveWordRanges.push(null);
+      continue;
+    }
+
+    const weights = new Array(graphemes.length);
+    let totalW = 0;
+    for (let ci = 0; ci < graphemes.length; ci++) {
+      const wt = estimateCharWidthWeight(graphemes[ci]);
+      weights[ci] = wt;
+      totalW += wt;
+    }
+    if (totalW <= 0) totalW = graphemes.length;
+
+    const frag = document.createDocumentFragment();
+    const firstCenter = cursor + 0.5;
+    let accW = 0;
+    for (let ci = 0; ci < graphemes.length; ci++) {
+      const wFrac = weights[ci] / totalW;
+      const sFrac = accW / totalW;
+      accW += weights[ci];
+
+      const chSpan = document.createElement('span');
+      chSpan.className = 'lrc-char';
+      chSpan.textContent = graphemes[ci];
+      const bgSizePct = `${(100 / Math.max(0.01, wFrac)).toFixed(2)}% 100%`;
+      const bgPosPct = wFrac >= 0.999 ? '0% 0' : `${((sFrac / (1 - wFrac)) * 100).toFixed(2)}% 0`;
+      chSpan.style.setProperty('--c-bg-size', bgSizePct);
+      chSpan.style.setProperty('--c-bg-pos', bgPosPct);
+      frag.appendChild(chSpan);
+
+      cachedActiveCharEntries.push({
+        el: chSpan,
+        wordIdx: wi,
+        pos: cursor + 0.5,
+        zeroed: true
+      });
+      cursor += 1;
+    }
+    const lastCenter = cursor - 0.5;
+    cachedActiveWordRanges.push({ firstCenter, lastCenter, count: graphemes.length });
+    // Small virtual spacing between words so the wave drifts smoothly across word boundaries
+    cursor += 0.75;
+
+    wEl.textContent = '';
+    wEl.appendChild(frag);
+    wEl.dataset.charHydrated = '1';
+    wEl.style.removeProperty('--w-lift');
+    wEl.style.removeProperty('--w-scale');
+    wEl._ymsWaveZero = true;
+  }
+  cachedHydratedLineCard = card;
+}
+
 function cacheWordSpansForLine(idx) {
   if (cachedActiveWordSpans.length > 0) {
     for (let wi = 0; wi < cachedActiveWordSpans.length; wi++) {
@@ -3102,9 +3278,11 @@ function cacheWordSpansForLine(idx) {
       if (!prevSpan) continue;
       prevSpan.style.removeProperty('--w-lift');
       prevSpan.style.removeProperty('--w-scale');
+      prevSpan.style.removeProperty('--w-prog');
       prevSpan._ymsWaveZero = true;
     }
   }
+  dehydrateActiveLineChars();
   cachedActiveWordSpans = [];
   lastRenderedWordIdx = -1;
   lastRenderedWordPct = -1;
@@ -3112,6 +3290,9 @@ function cacheWordSpansForLine(idx) {
   const card = idx >= 0 ? cachedLrcCards[idx] : null;
   if (card && window.isWordSyncEnabled) {
     cachedActiveWordSpans = Array.from(card.querySelectorAll('.lrc-word'));
+    if (window.wordSyncGranularity === 'char' && cachedActiveWordSpans.length > 0) {
+      hydrateCharsForActiveCard(card, cachedActiveWordSpans);
+    }
   }
 }
 
@@ -3204,6 +3385,7 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
 
   const lineWords = window.isWordSyncEnabled ? resolveLineWordsForKaraoke(lineObj, nextLineObj) : null;
   if (lineWords && lineWords.length > 0 && cachedActiveWordSpans.length > 0) {
+    const useCharWave = cachedActiveCharEntries.length > 0 && cachedActiveWordRanges.length > 0;
     let activeWordIdx = -1;
     for (let w = 0; w < lineWords.length; w++) {
       if (effectiveTime >= lineWords[w].time) activeWordIdx = w;
@@ -3213,6 +3395,9 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
     let wordFillPct = 124;
     let wavePos = -999;
     const lastIdx = lineWords.length - 1;
+    const WAVE_CHAR_RADIUS = 4.5;
+    const WAVE_WORD_RADIUS = 2.16;
+
     if (activeWordIdx >= 0) {
       const wStart = lineWords[activeWordIdx].time;
       const wEnd = (activeWordIdx + 1 < lineWords.length)
@@ -3222,28 +3407,55 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
             : (nextLineObj ? nextLineObj.time : wStart + 0.65));
       const wDur = Math.max(0.09, wEnd - wStart);
       const rawProg = Math.max(0, Math.min(1, (effectiveTime - wStart) / wDur));
-      // Sweep from -24% to +124% so the wide soft-feather edge glides cleanly in and out
+      // Sweep from -24% to +124% so the wide soft-feather edge glides cleanly across the whole word
       wordFillPct = Math.round((-24 + rawProg * 148) * 2) / 2;
 
-      // Continuous wave cursor: peaks mid-word (rawProg = 0.5), bridges smoothly between adjacent words,
-      // and glides past lastIdx + 1.35 at end of line so the final word settles gently back to 0px
-      if (activeWordIdx === lastIdx && rawProg >= 0.5) {
-        const tailT = (rawProg - 0.5) / 0.5;
-        wavePos = lastIdx + tailT * 1.35;
+      if (useCharWave) {
+        const curRange = cachedActiveWordRanges[activeWordIdx];
+        if (curRange) {
+          let prevLast = null;
+          for (let p = activeWordIdx - 1; p >= 0; p--) {
+            if (cachedActiveWordRanges[p]) { prevLast = cachedActiveWordRanges[p].lastCenter; break; }
+          }
+          let nextFirst = null;
+          for (let n = activeWordIdx + 1; n <= lastIdx; n++) {
+            if (cachedActiveWordRanges[n]) { nextFirst = cachedActiveWordRanges[n].firstCenter; break; }
+          }
+          const segStart = prevLast !== null ? (prevLast + curRange.firstCenter) * 0.5 : (curRange.firstCenter - 0.6);
+          const segEnd = nextFirst !== null ? (curRange.lastCenter + nextFirst) * 0.5 : (curRange.lastCenter + 0.55);
+          wavePos = segStart + rawProg * (segEnd - segStart);
+          // Smoothly carry the wider wave crest past the final character so the line ends relaxed at 0px
+          if (activeWordIdx === lastIdx && rawProg > 0.65) {
+            const tailT = (rawProg - 0.65) / 0.35;
+            wavePos += tailT * (WAVE_CHAR_RADIUS * 0.96);
+          }
+        }
       } else {
-        wavePos = activeWordIdx + (rawProg - 0.5);
+        if (activeWordIdx === lastIdx && rawProg >= 0.5) {
+          const tailT = (rawProg - 0.5) / 0.5;
+          wavePos = lastIdx + tailT * WAVE_WORD_RADIUS;
+        } else {
+          wavePos = activeWordIdx + (rawProg - 0.5);
+        }
       }
     } else {
       const lead = lineWords[0].time - effectiveTime;
-      if (lead >= 0 && lead < 0.16) {
-        wavePos = -0.5 - 0.85 * (lead / 0.16);
+      if (lead >= 0 && lead < 0.35) {
+        if (useCharWave && cachedActiveWordRanges[0]) {
+          const firstPos = cachedActiveWordRanges[0].firstCenter;
+          wavePos = (firstPos - 0.6) - (lead / 0.35) * (WAVE_CHAR_RADIUS * 0.85);
+        } else {
+          wavePos = -0.5 - 1.35 * (lead / 0.35);
+        }
       }
     }
 
     const lastWordDone = (activeWordIdx === lastIdx && wordFillPct >= 122);
     const effectiveDoneIdx = lastWordDone ? lineWords.length : activeWordIdx;
     const reducedMotion = document.body.classList.contains('yms-reduced-motion');
-    const qWavePos = (reducedMotion || wavePos < -50) ? -999 : Math.round(wavePos * 100) / 100;
+    const isLowTier = document.body.classList.contains('perf-tier-low');
+    const quantStep = isLowTier ? 12 : 24;
+    const qWavePos = (reducedMotion || wavePos < -50) ? -999 : Math.round(wavePos * quantStep) / quantStep;
 
     if (effectiveDoneIdx === lastRenderedWordIdx && wordFillPct === lastRenderedWordPct && qWavePos === lastRenderedWavePos) return;
 
@@ -3266,23 +3478,44 @@ function syncLyricsRealTime(instantScroll = false, frameNow = 0) {
 
     if (qWavePos !== lastRenderedWavePos) {
       lastRenderedWavePos = qWavePos;
-      const WAVE_RADIUS = 1.35;
-      for (let wi = 0; wi < cachedActiveWordSpans.length; wi++) {
-        const span = cachedActiveWordSpans[wi];
-        if (!span) continue;
-        const dist = qWavePos < -50 ? WAVE_RADIUS : Math.abs(wi - qWavePos);
-        if (dist < WAVE_RADIUS) {
-          const lift = 0.5 * (1 + Math.cos((dist / WAVE_RADIUS) * Math.PI));
-          const yPx = (-2.2 * lift).toFixed(2);
-          const isLong = span.classList.contains('is-long-word');
-          const sc = (1 + (isLong ? 0.032 : 0.012) * lift).toFixed(4);
-          span.style.setProperty('--w-lift', `${yPx}px`);
-          span.style.setProperty('--w-scale', sc);
-          span._ymsWaveZero = false;
-        } else if (!span._ymsWaveZero) {
-          span.style.setProperty('--w-lift', '0px');
-          span.style.setProperty('--w-scale', '1');
-          span._ymsWaveZero = true;
+      if (useCharWave) {
+        const peakLiftPx = 2.0;
+        const peakScale = 0.012;
+        for (let ci = 0; ci < cachedActiveCharEntries.length; ci++) {
+          const entry = cachedActiveCharEntries[ci];
+          const chEl = entry && entry.el;
+          if (!chEl) continue;
+          const dist = qWavePos < -50 ? WAVE_CHAR_RADIUS : Math.abs(entry.pos - qWavePos);
+          if (dist < WAVE_CHAR_RADIUS) {
+            const lift = 0.5 * (1 + Math.cos((dist / WAVE_CHAR_RADIUS) * Math.PI));
+            const yPx = (-peakLiftPx * lift).toFixed(2);
+            const sc = (1 + peakScale * lift).toFixed(4);
+            chEl.style.setProperty('--c-lift', `${yPx}px`);
+            chEl.style.setProperty('--c-scale', sc);
+            entry.zeroed = false;
+          } else if (!entry.zeroed) {
+            chEl.style.setProperty('--c-lift', '0px');
+            chEl.style.setProperty('--c-scale', '1');
+            entry.zeroed = true;
+          }
+        }
+      } else {
+        for (let wi = 0; wi < cachedActiveWordSpans.length; wi++) {
+          const span = cachedActiveWordSpans[wi];
+          if (!span) continue;
+          const dist = qWavePos < -50 ? WAVE_WORD_RADIUS : Math.abs(wi - qWavePos);
+          if (dist < WAVE_WORD_RADIUS) {
+            const lift = 0.5 * (1 + Math.cos((dist / WAVE_WORD_RADIUS) * Math.PI));
+            const yPx = (-2.0 * lift).toFixed(2);
+            const sc = (1 + 0.012 * lift).toFixed(4);
+            span.style.setProperty('--w-lift', `${yPx}px`);
+            span.style.setProperty('--w-scale', sc);
+            span._ymsWaveZero = false;
+          } else if (!span._ymsWaveZero) {
+            span.style.setProperty('--w-lift', '0px');
+            span.style.setProperty('--w-scale', '1');
+            span._ymsWaveZero = true;
+          }
         }
       }
     }
@@ -3402,7 +3635,7 @@ function toggleLyricAnim(enabled) {
     lyricsViewSyncDirty = true;
   }
   if (typeof showToast === 'function') {
-    showToast(isSafeLyricAnimEnabled() ? 'Đã bật chế độ Spotify Lyric' : 'Đã chuyển sang lời nhạc thường');
+    showToast(isSafeLyricAnimEnabled() ? 'Spotify Lyric: Bật' : 'Spotify Lyric: Tắt');
   }
   if (typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') YMSSettings.refreshAll();
   if (typeof vibrate === 'function') vibrate();
@@ -3416,8 +3649,8 @@ function applySpotifyLyricStyleUI(enabled) {
   const pillLabel = document.getElementById('lrc-mode-pill-label');
   if (pillBtn) pillBtn.classList.toggle('active', !!enabled);
   if (pillIcon && !pillIcon.querySelector('svg')) {
-    const nextGlyph = enabled ? '✦' : '☰';
-    if (pillIcon.innerText !== nextGlyph) pillIcon.innerText = nextGlyph;
+    const nextHtml = enabled ? ymsIcon('sparkles', 13) : ymsIcon('lines', 13);
+    if (pillIcon.innerHTML !== nextHtml) pillIcon.innerHTML = nextHtml;
   }
   if (pillLabel && pillLabel.innerText !== (enabled ? 'Spotify' : 'Lời thường')) pillLabel.innerText = enabled ? 'Spotify' : 'Lời thường';
 }
@@ -3560,6 +3793,8 @@ window.initLyricsEngine = initLyricsEngine;
 window.cleanupLyricsEngine = cleanupLyricsEngine;
 window.onLyricsTabDeactivated = onLyricsTabDeactivated;
 window.toggleWordByWordSync = toggleWordByWordSync;
+window.setWordSyncGranularity = setWordSyncGranularity;
+window.updateWordSyncButtonsUI = updateWordSyncButtonsUI;
 window.setLyricAnimSpeed = setLyricAnimSpeed;
 window.applyLyricAnimSpeedUI = applyLyricAnimSpeedUI;
 window.setPeekLyricState = setPeekLyricState;

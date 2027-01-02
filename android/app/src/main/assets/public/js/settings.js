@@ -21,11 +21,11 @@ function setSleepTimer(val) {
       }
       if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
       if (typeof syncPlaybackUI === 'function') syncPlaybackUI(false);
-      if (typeof showToast === 'function') showToast('Đã tắt nhạc theo hẹn giờ');
+      if (typeof showToast === 'function') showToast('Đã tắt nhạc');
     }, parseInt(val, 10) * 60000);
-    if (typeof showToast === 'function') showToast(`Hẹn giờ tắt sau ${val} phút`);
+    if (typeof showToast === 'function') showToast(`Hẹn tắt: ${val} phút`);
   } else if (val === 'eot') {
-    if (typeof showToast === 'function') showToast('Sẽ tắt nhạc sau khi hết bài');
+    if (typeof showToast === 'function') showToast('Hẹn tắt: hết bài');
   } else {
     if (typeof showToast === 'function') showToast('Đã tắt hẹn giờ');
   }
@@ -170,12 +170,12 @@ function initWebViewSettingsDiagnostics() {
 
   if (badge) {
     if (bridge) {
-      badge.innerText = '● Android Bridge Đã Kết Nối';
+      badge.innerHTML = `${ymsDot('solid')} Android Bridge Đã Kết Nối`;
       badge.classList.add('connected');
     } else if (isWebView) {
-      badge.innerText = '● Android WebView';
+      badge.innerHTML = `${ymsDot('solid')} Android WebView`;
     } else {
-      badge.innerText = '● WebView / PWA Mode';
+      badge.innerHTML = `${ymsDot('solid')} WebView / PWA Mode`;
     }
   }
   if (info) {
@@ -222,9 +222,9 @@ async function copyWebViewBridgeSpec() {
   const txt = codeEl ? codeEl.innerText : '';
   try {
     await navigator.clipboard.writeText(txt);
-    if (typeof showToast === 'function') showToast('Đã sao chép giao diện WebView Bridge');
+    if (typeof showToast === 'function') showToast('Đã sao chép');
   } catch (e) {
-    if (typeof showToast === 'function') showToast('Hãy chọn và sao chép đoạn mã trong khung');
+    if (typeof showToast === 'function') showToast('Không thể sao chép');
   }
 }
 
@@ -586,7 +586,7 @@ var YMSSettings = (() => {
     const curLayout = (typeof playerLayout === 'string' && playerLayout) ? playerLayout : 'poweramp';
     openOptionSheet({
       title: lang === 'en' ? 'Player Layout' : 'Kiểu trình phát',
-      subtitle: lang === 'en' ? 'Choose how the main player screen looks' : 'Chọn giao diện hiển thị trên màn hình Player',
+      subtitle: '',
       options: [
         { val: 'poweramp', label: 'Poweramp' },
         { val: 'half-vinyl', label: lang === 'en' ? 'Half Vinyl' : 'Nửa đĩa than' },
@@ -609,7 +609,7 @@ var YMSSettings = (() => {
     const curViz = (typeof visualizerStyle === 'string' && visualizerStyle) ? visualizerStyle : 'liquid';
     openOptionSheet({
       title: 'Visualizer',
-      subtitle: lang === 'en' ? 'Choose the audio wave style' : 'Chọn kiểu sóng âm hiển thị theo nhạc',
+      subtitle: '',
       options: [
         { val: 'liquid', label: lang === 'en' ? 'Liquid' : 'Sóng lỏng' },
         { val: 'bars', label: lang === 'en' ? 'Bars' : 'Cột' },
@@ -725,7 +725,7 @@ var YMSSettings = (() => {
     lastRenderedSearchKey = searchKey;
 
     if (!matches.length) {
-      const emptyTxt = lang === 'en' ? 'No matching settings found.' : 'Không tìm thấy cài đặt phù hợp.';
+      const emptyTxt = lang === 'en' ? 'No results' : 'Không tìm thấy';
       const existingEmpty = resultsEl.firstElementChild && resultsEl.firstElementChild.classList.contains('settings-empty-search')
         ? resultsEl.firstElementChild
         : null;
@@ -810,7 +810,7 @@ var YMSSettings = (() => {
       btn.className = 'sheet-item';
       btn.style.cssText = 'width:100%; border:none; background:transparent; justify-content:space-between; min-height:48px; text-align:left;';
       if (isSelected) btn.style.color = 'var(--primary)';
-      btn.innerHTML = `<span>${escapeHtml(opt.label)}</span><span style="font-weight:800; color:var(--primary);">${isSelected ? '✓' : ''}</span>`;
+      btn.innerHTML = `<span>${escapeHtml(opt.label)}</span><span style="display:inline-flex; align-items:center; color:var(--primary);">${isSelected ? ymsIcon('check', 15) : ''}</span>`;
       btn.onclick = () => {
         if (typeof closeAllOverlays === 'function') closeAllOverlays();
         if (typeof onSelect === 'function') onSelect(opt.val);
@@ -831,10 +831,10 @@ var YMSSettings = (() => {
       : (typeof detectMatchingEqPreset === 'function' ? detectMatchingEqPreset(savedEqGains) : 'flat');
     openOptionSheet({
       title: 'Preset Equalizer',
-      subtitle: curPreset === 'custom' ? 'Đang dùng cấu hình thủ công' : '',
+      subtitle: curPreset === 'custom' ? 'Thủ công' : '',
       currentVal: curPreset,
       options: [
-        { val: 'flat', label: 'Flat (0 dB mặc định)' },
+        { val: 'flat', label: 'Flat' },
         { val: 'bass', label: 'Bass Boost' },
         { val: 'pop', label: 'Pop' },
         { val: 'rock', label: 'Rock' },
@@ -852,11 +852,11 @@ var YMSSettings = (() => {
       title: getLang() === 'en' ? 'Sleep Timer' : 'Hẹn giờ tắt nhạc',
       currentVal: cur,
       options: [
-        { val: 'off', label: getLang() === 'en' ? 'Off' : 'Tắt hẹn giờ' },
-        { val: '15', label: getLang() === 'en' ? '15 minutes' : '15 phút' },
-        { val: '30', label: getLang() === 'en' ? '30 minutes' : '30 phút' },
-        { val: '60', label: getLang() === 'en' ? '60 minutes' : '60 phút' },
-        { val: 'eot', label: getLang() === 'en' ? 'End of track' : 'Sau khi hết bài hiện tại' }
+        { val: 'off', label: getLang() === 'en' ? 'Off' : 'Tắt' },
+        { val: '15', label: getLang() === 'en' ? '15 min' : '15 phút' },
+        { val: '30', label: getLang() === 'en' ? '30 min' : '30 phút' },
+        { val: '60', label: getLang() === 'en' ? '60 min' : '60 phút' },
+        { val: 'eot', label: getLang() === 'en' ? 'End of track' : 'Hết bài' }
       ],
       onSelect: (val) => {
         if (typeof setSleepTimer === 'function') setSleepTimer(val);
@@ -888,13 +888,13 @@ var YMSSettings = (() => {
     const lang = getLang();
     openOptionSheet({
       title: lang === 'en' ? 'Adaptive Performance' : 'Hiệu năng thích ứng',
-      subtitle: hwInfo ? `${lang === 'en' ? 'Device' : 'Thiết bị'}: ${hwInfo} (${detected})` : '',
+      subtitle: '',
       currentVal: cur,
       options: [
-        { val: 'auto', label: lang === 'en' ? `Auto (Detected: ${detected})` : `Tự động (Nhận diện: ${detected})` },
-        { val: 'low', label: lang === 'en' ? 'Low — Battery & low-RAM optimization' : 'Thấp — Tối ưu tối đa cho máy yếu (< 300k)' },
-        { val: 'medium', label: lang === 'en' ? 'Medium — Balanced 30fps effects' : 'Trung bình — Cân bằng mượt mà (300k–600k)' },
-        { val: 'high', label: lang === 'en' ? 'High — Full 60fps animations & blur' : 'Cao — Đầy đủ hiệu ứng 60fps & blur' }
+        { val: 'auto', label: lang === 'en' ? `Auto (${detected})` : `Tự động (${detected})` },
+        { val: 'low', label: lang === 'en' ? 'Low' : 'Thấp' },
+        { val: 'medium', label: lang === 'en' ? 'Medium' : 'Trung bình' },
+        { val: 'high', label: lang === 'en' ? 'High' : 'Cao' }
       ],
       onSelect: (val) => {
         if (window.YMSPerf && typeof window.YMSPerf.setMode === 'function') {
@@ -944,7 +944,7 @@ var YMSSettings = (() => {
   function confirmYouTubeSignOut() {
     openConfirmDialog({
       title: 'Đăng xuất Google',
-      message: 'Ngắt kết nối tài khoản Google khỏi YMS? Các playlist nhạc nội bộ trên máy vẫn được giữ nguyên.',
+      message: 'Ngắt kết nối Google? Nhạc và playlist trên máy vẫn giữ nguyên.',
       confirmLabel: 'Đăng xuất',
       destructive: true,
       onConfirm: () => {
@@ -963,9 +963,9 @@ var YMSSettings = (() => {
 
   function confirmClearYouTubeCache() {
     openConfirmDialog({
-      title: 'Xóa bộ nhớ đệm YouTube',
-      message: 'Xóa cache tìm kiếm và metadata YouTube đã lưu tạm. Dữ liệu sẽ được tải lại khi bạn tìm kiếm hoặc phát nhạc.',
-      confirmLabel: 'Xóa cache',
+      title: 'Xóa cache YouTube',
+      message: 'Xóa dữ liệu tìm kiếm và metadata tạm?',
+      confirmLabel: 'Xóa',
       destructive: true,
       onConfirm: () => {
         if (typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.clearCaches === 'function') {
@@ -974,7 +974,7 @@ var YMSSettings = (() => {
         if (typeof YouTubeApiClient !== 'undefined' && typeof YouTubeApiClient.clearCache === 'function') {
           YouTubeApiClient.clearCache();
         }
-        if (typeof showToast === 'function') showToast('Đã xóa bộ nhớ đệm YouTube');
+        if (typeof showToast === 'function') showToast('Đã xóa cache YouTube');
         refreshAll();
       }
     });
@@ -983,8 +983,8 @@ var YMSSettings = (() => {
   function confirmClearYouTubeHistory() {
     openConfirmDialog({
       title: 'Xóa lịch sử tìm kiếm',
-      message: 'Xóa toàn bộ các từ khóa tìm kiếm YouTube đã lưu trên thiết bị?',
-      confirmLabel: 'Xóa lịch sử',
+      message: 'Xóa toàn bộ từ khóa đã lưu?',
+      confirmLabel: 'Xóa',
       destructive: true,
       onConfirm: () => {
         if (typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.clearSearchHistory === 'function') {
@@ -996,7 +996,7 @@ var YMSSettings = (() => {
         if (typeof YouTubeLibraryModule !== 'undefined' && typeof YouTubeLibraryModule.renderExploreView === 'function') {
           try { YouTubeLibraryModule.renderExploreView(); } catch (e) {}
         }
-        if (typeof showToast === 'function') showToast('Đã xóa lịch sử tìm kiếm YouTube');
+        if (typeof showToast === 'function') showToast('Đã xóa lịch sử YouTube');
         refreshAll();
       }
     });
@@ -1079,8 +1079,8 @@ var YMSSettings = (() => {
       if (perfSubEl) {
         const hw = window.YMSPerf.getHardwareSummary();
         const nextPerfSub = lang === 'en'
-          ? `${hw ? hw + ' · ' : ''}Active tier: ${tier.toUpperCase()}`
-          : `${hw ? hw + ' · ' : ''}Mức đang chạy: ${tierNames[tier] || tier}`;
+          ? `Tier: ${tier.toUpperCase()}`
+          : `Mức: ${tierNames[tier] || tier}`;
         setTextIfChanged(perfSubEl, nextPerfSub);
       }
     }
@@ -1180,8 +1180,8 @@ var YMSSettings = (() => {
     const ytAccSub = document.getElementById('set-yt-acc-sub');
     const ytAccBtn = document.getElementById('btn-set-yt-account-action');
     const ytExtra = document.getElementById('set-yt-account-extra-actions');
-    setTextIfChanged(ytAccTitle, ytAccConnected ? (ytDisplay || 'Đã kết nối Google') : 'Chưa kết nối Google');
-    setTextIfChanged(ytAccSub, ytAccConnected ? (ytEmail || 'Phiên đồng bộ YouTube đang hoạt động') : 'Đăng nhập để đồng bộ Playlist và video đã thích');
+    setTextIfChanged(ytAccTitle, ytAccConnected ? (ytDisplay || 'Đã kết nối Google') : 'Chưa kết nối');
+    setTextIfChanged(ytAccSub, ytAccConnected ? (ytEmail || 'Đã đăng nhập') : 'Chưa đăng nhập');
     setTextIfChanged(ytAccBtn, ytAccConnected ? 'Làm mới' : 'Đăng nhập');
     const nextYtExtraDisplay = ytAccConnected ? 'flex' : 'none';
     if (ytExtra && ytExtra.style.display !== nextYtExtraDisplay) ytExtra.style.display = nextYtExtraDisplay;
@@ -1190,29 +1190,29 @@ var YMSSettings = (() => {
     const ytRetryBtn = document.getElementById('btn-set-yt-retry-quota');
     if (ytQuotaSub) {
       if (isQuotaExceeded()) {
-        setTextIfChanged(ytQuotaSub, 'API tạm hết quota — đang dùng cache & trình phát nhúng');
+        setTextIfChanged(ytQuotaSub, 'Tạm hết quota — đang dùng cache');
         if (ytRetryBtn && ytRetryBtn.style.display !== 'inline-flex') ytRetryBtn.style.display = 'inline-flex';
       } else if (ytRetryBtn && ytRetryBtn.style.display !== 'none') {
         ytRetryBtn.style.display = 'none';
       }
     }
     const ytCacheSub = document.getElementById('set-yt-cache-sub');
-    setTextIfChanged(ytCacheSub, `${cacheStats.searchCount || 0} tìm kiếm · ${cacheStats.metaCount || 0} metadata video`);
+    setTextIfChanged(ytCacheSub, `${cacheStats.searchCount || 0} tìm kiếm · ${cacheStats.metaCount || 0} video`);
     const ytHistSub = document.getElementById('set-yt-history-sub');
-    setTextIfChanged(ytHistSub, `${cacheStats.historyCount || 0} từ khóa đã lưu`);
+    setTextIfChanged(ytHistSub, `${cacheStats.historyCount || 0} từ khóa`);
 
     const songCount = Array.isArray(allSongs) ? allSongs.length : 0;
     const libSub = document.getElementById('set-lib-stats-sub');
-    setTextIfChanged(libSub, `${songCount} bài hát trong thư viện · Giữ nguyên playlist & metadata`);
+    setTextIfChanged(libSub, `${songCount} bài`);
 
     const sourcesSum = document.getElementById('set-sum-sources');
     if (sourcesSum) {
       const ytPart = ytAccConnected
         ? (ytDisplay || 'Google')
-        : (lang === 'en' ? 'Google: Off' : 'Chưa đăng nhập');
+        : (lang === 'en' ? 'Signed out' : 'Chưa đăng nhập');
       const libPart = songCount > 0
-        ? (lang === 'en' ? `${songCount} tracks` : `${songCount} bài hát`)
-        : (lang === 'en' ? 'No local tracks' : 'Chưa quét nhạc');
+        ? (lang === 'en' ? `${songCount} songs` : `${songCount} bài`)
+        : (lang === 'en' ? 'Empty' : 'Trống');
       setTextIfChanged(sourcesSum, `${ytPart} · ${libPart}`);
     }
     setTextIfChanged(
@@ -1292,7 +1292,7 @@ var YMSSettings = (() => {
     safeSetStorage(DEV_MODE_STORAGE_KEY, next ? 'true' : 'false');
     refreshAll();
     if (typeof showToast === 'function') {
-      showToast(next ? 'Đã bật Chế độ nhà phát triển' : 'Đã tắt Chế độ nhà phát triển');
+      showToast(next ? 'Đã bật Dev Mode' : 'Đã tắt Dev Mode');
     }
     if (typeof vibrate === 'function') vibrate();
     if (next && activeGroup === 'system') {

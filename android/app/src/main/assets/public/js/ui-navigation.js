@@ -198,7 +198,7 @@ function initMiniPlayerSwipe() {
   miniEl.addEventListener('touchcancel', endMiniSwipe, { passive: true });
 }
 
-const NO_TAB_SWIPE_SELECTOR = '.bottom-nav, #mini-player, #art-touch-zone, #wave-seek-wrapper, #player-more-popover, #lyrics-quick-popover, .btn-player-more, .eq-fader-zone, .eq-band-col, .ytm-hscroll, .ytm-home-card, .ytm-artist-card, .ytm-lib-segment, .yt-chips-row, .lrc-tools-group, .alphabet-index, .lib-nav-pills, .pa-cover-strip, .pa-lib-toolbar, .pa-pl-toolbar, .pa-pl-actions-grid, .pa-pl-actions-bar, .pa-pl-hub-actions, .pa-pl-back-bar, .pa-drag-handle, .blur-slider-row, .segmented-group, [role="slider"], [data-no-tab-swipe="1"], input, textarea, select';
+const NO_TAB_SWIPE_SELECTOR = '.bottom-nav, #mini-player, #art-touch-zone, #wave-seek-wrapper, #player-more-popover, #lyrics-quick-popover, #word-sync-mode-popover, .btn-player-more, .eq-fader-zone, .eq-band-col, .ytm-hscroll, .ytm-home-card, .ytm-artist-card, .ytm-lib-segment, .yt-chips-row, .lrc-tools-group, .alphabet-index, .lib-nav-pills, .pa-cover-strip, .pa-lib-toolbar, .pa-pl-toolbar, .pa-pl-actions-grid, .pa-pl-actions-bar, .pa-pl-hub-actions, .pa-pl-back-bar, .pa-drag-handle, .blur-slider-row, .segmented-group, [role="slider"], [data-no-tab-swipe="1"], input, textarea, select';
 
 function lockHorizontalScrollElement(el) {
   if (!el || el.nodeType !== 1) return;
@@ -467,7 +467,7 @@ function initMainTabSwipeNavigation() {
   container.addEventListener('touchstart', (e) => {
     resetGesture();
     if (!e.touches || e.touches.length !== 1) { blockedGesture = true; return; }
-    if (document.querySelector('.modal-dialog.active, .bottom-sheet.active, .player-more-popover.active, .lyrics-quick-popover.active')) {
+    if (document.querySelector('.modal-dialog.active, .bottom-sheet.active, .player-more-popover.active, .lyrics-quick-popover.active, .word-sync-mode-popover.active')) {
       blockedGesture = true;
       return;
     }
@@ -548,7 +548,7 @@ let pendingProgrammaticPopCount = 0;
 let pendingOverlayHistoryTimer = null;
 
 function hasAnyActiveOverlayDom() {
-  return !!document.querySelector('.bottom-sheet.active, .modal-dialog.active, .player-more-popover.active, .lyrics-quick-popover.active');
+  return !!document.querySelector('.bottom-sheet.active, .modal-dialog.active, .player-more-popover.active, .lyrics-quick-popover.active, .word-sync-mode-popover.active');
 }
 
 function scheduleOverlayHistorySync() {
@@ -1224,9 +1224,6 @@ function collectStaggerTargets(hostEl, mode) {
     _pushVisibleUnique(out, seen, hostEl.querySelector('.lyrics-toolbar-compact'), MAX);
     _pushVisibleUnique(out, seen, hostEl.querySelector('#lyrics-stage-wrapper'), MAX);
   } else if (mode === 'folders') {
-    _pushVisibleUnique(out, seen, hostEl.querySelector('.lib-header'), MAX);
-    _pushVisibleUnique(out, seen, hostEl.querySelector('#lib-search-wrap'), MAX);
-    _pushVisibleUnique(out, seen, hostEl.querySelector('#lib-nav-pills'), MAX);
     _pushVisibleUnique(out, seen, hostEl.querySelector('#pa-lib-toolbar-slot'), MAX);
     const list = hostEl.querySelector('#song-list');
     _pushFirstChildren(out, seen, list, MAX, true);
@@ -1234,10 +1231,6 @@ function collectStaggerTargets(hostEl, mode) {
     _pushVisibleUnique(out, seen, document.getElementById('pa-lib-toolbar-slot'), MAX);
     _pushFirstChildren(out, seen, hostEl, MAX, true);
   } else if (mode === 'youtube') {
-    _pushVisibleUnique(out, seen, hostEl.querySelector('.yt-header-bar'), MAX);
-    _pushVisibleUnique(out, seen, hostEl.querySelector('#ytm-global-search-box'), MAX);
-    _pushVisibleUnique(out, seen, hostEl.querySelector('#yt-history-chips'), MAX);
-    _pushVisibleUnique(out, seen, hostEl.querySelector('#yt-subnav-bar'), MAX);
     const activePane = hostEl.querySelector('.yt-subtab-pane.active');
     _pushFirstChildren(out, seen, activePane, MAX, true);
   } else if (mode === 'youtube-sub') {
@@ -1245,24 +1238,18 @@ function collectStaggerTargets(hostEl, mode) {
   } else if (mode === 'settings') {
     const detail = hostEl.querySelector('#settings-detail-view.active');
     if (detail) {
-      _pushVisibleUnique(out, seen, detail.querySelector('.settings-sub-header'), MAX);
       _pushFirstChildren(out, seen, detail.querySelector('.settings-panel.active'), MAX, true);
     } else {
       const home = hostEl.querySelector('#settings-home-view');
       if (home) {
-        _pushVisibleUnique(out, seen, home.querySelector('.settings-home-header'), MAX);
-        _pushVisibleUnique(out, seen, home.querySelector('.settings-search-box'), MAX);
         _pushVisibleUnique(out, seen, home.querySelector('#settings-status-card'), MAX);
         _pushVisibleUnique(out, seen, home.querySelector('.settings-quick-grid'), MAX);
         _pushVisibleUnique(out, seen, home.querySelector('.settings-hub-card'), MAX);
       }
     }
   } else if (mode === 'settings-detail') {
-    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-sub-header'), MAX);
     _pushFirstChildren(out, seen, hostEl.querySelector('.settings-panel.active'), MAX, true);
   } else if (mode === 'settings-home') {
-    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-home-header'), MAX);
-    _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-search-box'), MAX);
     _pushVisibleUnique(out, seen, hostEl.querySelector('#settings-status-card'), MAX);
     _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-quick-grid'), MAX);
     _pushVisibleUnique(out, seen, hostEl.querySelector('.settings-hub-card'), MAX);
@@ -1331,34 +1318,25 @@ function triggerStaggeredEnter(hostEl, mode, dir = 'up') {
   const targets = collectStaggerTargets(hostEl, mode);
   if (!targets.length) return;
 
-  const isHighTier = !!(
-    document.body &&
-    document.body.classList.contains('perf-tier-high') &&
-    !document.body.classList.contains('no-ui-blur') &&
-    !document.body.classList.contains('yms-battery-saver')
-  );
-  const xMag = isHighTier ? 18 : 14;
+  const xMag = 12;
   let sx = '0px';
-  let sy = isHighTier ? '12px' : '10px';
+  let sy = '8px';
   if (dir === 'right') {
     sx = xMag + 'px';
-    sy = isHighTier ? '6px' : '5px';
+    sy = '4px';
   } else if (dir === 'left') {
     sx = -xMag + 'px';
-    sy = isHighTier ? '6px' : '5px';
+    sy = '4px';
   }
 
   const prev = _ymsStaggerState.get(hostEl) || { gen: 0, timer: null, items: [] };
   const gen = prev.gen + 1;
 
-  // Single style flush to restart synchronously without an un-animated flash frame
-  void hostEl.offsetWidth;
-
   for (let i = 0; i < targets.length; i++) {
     const it = targets[i];
     _stripConflictSlideClasses(it);
     if (it.style) {
-      it.style.setProperty('--stagger-i', String(Math.min(i, 4)));
+      it.style.setProperty('--stagger-i', String(Math.min(i, 3)));
       it.style.setProperty('--stagger-x', sx);
       it.style.setProperty('--stagger-y', sy);
     }
@@ -1369,7 +1347,7 @@ function triggerStaggeredEnter(hostEl, mode, dir = 'up') {
     const cur = _ymsStaggerState.get(hostEl);
     if (!cur || cur.gen !== gen) return;
     clearStaggeredEnter(hostEl);
-  }, 420);
+  }, 260);
 
   _ymsStaggerState.set(hostEl, { gen, timer, items: targets });
 }
@@ -1386,6 +1364,9 @@ function setTab(name, el, opts = {}) {
   }
   if (name !== 'lyrics' && typeof closeLyricsQuickPopover === 'function') {
     closeLyricsQuickPopover();
+  }
+  if (name !== 'lyrics' && typeof closeWordSyncModePopover === 'function') {
+    closeWordSyncModePopover();
   }
   const prevActive = tabs.find(t => t.classList.contains('active'));
   const prevName = prevActive ? prevActive.id.replace('tab-', '') : 'player';
@@ -1503,11 +1484,7 @@ function setTab(name, el, opts = {}) {
       window._libNeedsPlayingHighlightSync = false;
       updateLibraryNowPlayingState();
     }
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        if (typeof syncLibNavIndicator === 'function') syncLibNavIndicator(true);
-      });
-    } else if (typeof syncLibNavIndicator === 'function') {
+    if (typeof syncLibNavIndicator === 'function') {
       syncLibNavIndicator(true);
     }
   } else if (name === 'settings' && typeof YMSSettings !== 'undefined' && typeof YMSSettings.refreshAll === 'function') {
@@ -1816,6 +1793,8 @@ const YMS_OVERLAY_IDS = [
   'player-more-popover',
   'lyrics-quick-backdrop',
   'lyrics-quick-popover',
+  'word-sync-mode-backdrop',
+  'word-sync-mode-popover',
   'sheet-backdrop',
   'bottom-sheet',
   'metadata-modal',
@@ -2118,9 +2097,163 @@ function toggleLyricsQuickPopover() {
   return openLyricsQuickPopover();
 }
 
+let _suppressWordSyncClickUntil = 0;
+
+function positionWordSyncModePopover() {
+  const popover = document.getElementById('word-sync-mode-popover');
+  const btn = document.getElementById('btn-word-sync-chip');
+  if (!popover) return;
+
+  const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+  const sideMargin = vw < 340 ? 12 : 14;
+  const popWidth = popover.offsetWidth || Math.min(vw - sideMargin * 2, 232);
+  const btnRect = (btn && typeof btn.getBoundingClientRect === 'function') ? btn.getBoundingClientRect() : null;
+  const hasRect = !!(btnRect && (btnRect.width > 0 || btnRect.height > 0));
+
+  let leftPx = sideMargin;
+  let topPx = 64;
+  let originX = Math.round(popWidth / 2);
+  if (hasRect) {
+    const center = btnRect.left + btnRect.width / 2;
+    leftPx = Math.round(Math.max(sideMargin, Math.min(vw - popWidth - sideMargin, center - popWidth / 2)));
+    topPx = Math.round(btnRect.bottom + 8);
+    originX = Math.round(Math.max(16, Math.min(popWidth - 16, center - leftPx)));
+  }
+
+  popover.style.setProperty('--lq-left', `${leftPx}px`);
+  popover.style.setProperty('--lq-right', 'auto');
+  popover.style.setProperty('--lq-top', `${topPx}px`);
+  popover.style.setProperty('--lq-origin-x', `${originX}px`);
+}
+
+function openWordSyncModePopover() {
+  const tabLyrics = document.getElementById('tab-lyrics');
+  if (tabLyrics && !tabLyrics.classList.contains('active')) return false;
+  if (document.body && document.body.classList.contains('yms-in-pip')) return false;
+
+  const popover = document.getElementById('word-sync-mode-popover');
+  const backdrop = document.getElementById('word-sync-mode-backdrop');
+  const btn = document.getElementById('btn-word-sync-chip');
+  if (!popover) return false;
+
+  closeLyricsQuickPopover({ skipHistorySync: true });
+  if (typeof updateWordSyncButtonsUI === 'function') updateWordSyncButtonsUI();
+  positionWordSyncModePopover();
+  pushOverlayState('word-sync-mode');
+
+  popover.classList.add('active');
+  popover.setAttribute('aria-hidden', 'false');
+  if (backdrop) {
+    backdrop.classList.add('active');
+    backdrop.setAttribute('aria-hidden', 'false');
+  }
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+
+  if (!window.__ymsWordSyncPopoverResizeBound) {
+    window.__ymsWordSyncPopoverResizeBound = true;
+    window.addEventListener('resize', () => {
+      const p = document.getElementById('word-sync-mode-popover');
+      if (p && p.classList.contains('active')) positionWordSyncModePopover();
+    }, { passive: true });
+  }
+  return true;
+}
+
+function closeWordSyncModePopover(opts = {}) {
+  const popover = document.getElementById('word-sync-mode-popover');
+  const backdrop = document.getElementById('word-sync-mode-backdrop');
+  const btn = document.getElementById('btn-word-sync-chip');
+  const wasActive = !!(popover && popover.classList.contains('active'));
+
+  if (popover) {
+    popover.classList.remove('active');
+    popover.setAttribute('aria-hidden', 'true');
+  }
+  if (backdrop) {
+    backdrop.classList.remove('active');
+    backdrop.setAttribute('aria-hidden', 'true');
+  }
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+
+  if (!opts.skipHistorySync) {
+    if (opts.fromPopState) {
+      overlayHistoryCount = 0;
+      if (pendingOverlayHistoryTimer) {
+        clearTimeout(pendingOverlayHistoryTimer);
+        pendingOverlayHistoryTimer = null;
+      }
+    } else if (wasActive && overlayHistoryCount > 0) {
+      overlayHistoryCount = Math.max(0, overlayHistoryCount - 1);
+      scheduleOverlayHistorySync();
+    }
+  }
+  return wasActive;
+}
+
+function initWordSyncLongPress() {
+  const btn = document.getElementById('btn-word-sync-chip');
+  if (!btn || btn.dataset.longPressBound === '1') return;
+  btn.dataset.longPressBound = '1';
+
+  let pressTimer = null;
+  let activePointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let didTrigger = false;
+
+  const cancelPress = () => {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    btn.classList.remove('is-long-pressing');
+    activePointerId = null;
+  };
+
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    cancelPress();
+    didTrigger = false;
+    activePointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    btn.classList.add('is-long-pressing');
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      didTrigger = true;
+      _suppressWordSyncClickUntil = Date.now() + 550;
+      btn.classList.remove('is-long-pressing');
+      if (typeof vibrate === 'function') vibrate();
+      openWordSyncModePopover();
+    }, 420);
+  });
+
+  btn.addEventListener('pointermove', (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+      cancelPress();
+    }
+  });
+
+  btn.addEventListener('pointerup', () => {
+    if (didTrigger) {
+      _suppressWordSyncClickUntil = Date.now() + 450;
+    }
+    cancelPress();
+  });
+  btn.addEventListener('pointercancel', cancelPress);
+  btn.addEventListener('pointerleave', () => {
+    if (!didTrigger) cancelPress();
+  });
+  btn.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+}
+
 function closeAllOverlays(fromPopState = false) {
   closePlayerMoreMenu({ fromPopState, skipHistorySync: true });
   closeLyricsQuickPopover({ fromPopState, skipHistorySync: true });
+  closeWordSyncModePopover({ fromPopState, skipHistorySync: true });
 
   YMS_OVERLAY_IDS.forEach(id => {
     const el = document.getElementById(id);
@@ -2155,7 +2288,7 @@ async function sheetEnqueueNext() {
   closeAllOverlays();
   if (idx !== -1 && allSongs[idx] && typeof UnifiedPlaybackController !== 'undefined') {
     const added = await UnifiedPlaybackController.enqueueTracks([buildUnifiedTrackDescriptorFromLocal(allSongs[idx])], true);
-    if (added) showToast(`Sẽ phát tiếp theo: "${allSongs[idx].title}"`);
+    if (added) showToast(`Phát tiếp: "${allSongs[idx].title}"`);
     vibrate();
   }
 }
@@ -2165,7 +2298,7 @@ async function sheetEnqueueLast() {
   closeAllOverlays();
   if (idx !== -1 && allSongs[idx] && typeof UnifiedPlaybackController !== 'undefined') {
     const added = await UnifiedPlaybackController.enqueueTracks([buildUnifiedTrackDescriptorFromLocal(allSongs[idx])], false);
-    if (added) showToast(`Đã thêm "${allSongs[idx].title}" vào cuối hàng đợi`);
+    if (added) showToast(`Đã thêm "${allSongs[idx].title}"`);
     vibrate();
   }
 }
@@ -2176,7 +2309,7 @@ function sheetRemoveFromLibrary() {
   if (idx !== -1 && allSongs[idx]) {
     const title = allSongs[idx].title;
     if (typeof deleteLibrarySongsByKeys === 'function') deleteLibrarySongsByKeys([allSongs[idx].key]);
-    showToast(`Đã xóa "${title}" khỏi chỉ mục thư viện`);
+    showToast(`Đã xóa "${title}"`);
     vibrate();
   }
 }
@@ -2188,7 +2321,7 @@ function sheetToggleFav() {
     added ? favorites.add(key) : favorites.delete(key);
     safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
     if (selectedSheetSongIdx === curIndex && typeof updateFavUI === 'function') updateFavUI(key);
-    showToast(added ? 'Đã thêm vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
+    showToast(added ? 'Đã thích' : 'Đã bỏ thích');
   }
   closeAllOverlays();
   if (typeof renderLibraryView === 'function') renderLibraryView();
@@ -2552,14 +2685,14 @@ function setWebViewMediaSessionEnabled(enabled) {
   wvMediaSessionEnabled = !!enabled;
   safeSetStorage('yms_wv_mediasession', String(wvMediaSessionEnabled));
   syncWebViewMediaSession(isAppPlayingNow(), true);
-  showToast(wvMediaSessionEnabled ? 'Đã bật điều khiển màn hình khóa' : 'Đã tắt điều khiển màn hình khóa');
+  showToast(wvMediaSessionEnabled ? 'Khóa màn hình: Bật' : 'Khóa màn hình: Tắt');
   vibrate();
 }
 
 function setWebViewHeadsetPauseEnabled(enabled) {
   wvHeadsetPauseEnabled = !!enabled;
   safeSetStorage('yms_wv_headset_pause', String(wvHeadsetPauseEnabled));
-  showToast(wvHeadsetPauseEnabled ? 'Đã bật tự tạm dừng khi rút tai nghe' : 'Đã tắt tự tạm dừng khi rút tai nghe');
+  showToast(wvHeadsetPauseEnabled ? 'Rút tai nghe: Bật' : 'Rút tai nghe: Tắt');
   vibrate();
 }
 
@@ -2567,7 +2700,7 @@ function setWebViewWakeLockEnabled(enabled) {
   wvWakeLockEnabled = !!enabled;
   safeSetStorage('yms_wv_wakelock', String(wvWakeLockEnabled));
   updateWakeLockForPlayback(isAppPlayingNow());
-  showToast(wvWakeLockEnabled ? 'Đã bật giữ sáng màn hình khi phát' : 'Đã tắt giữ sáng màn hình');
+  showToast(wvWakeLockEnabled ? 'Giữ sáng: Bật' : 'Giữ sáng: Tắt');
   vibrate();
 }
 
@@ -2584,7 +2717,7 @@ window.onHeadsetDisconnected = window.onAudioBecomingNoisy = function() {
     if (typeof audio !== 'undefined' && audio && !audio.paused) audio.pause();
     if (typeof YouTubeEngine !== 'undefined') YouTubeEngine.pause();
     if (typeof syncPlaybackUI === 'function') syncPlaybackUI(false);
-    showToast('Đã tạm dừng do ngắt tai nghe / thiết bị âm thanh');
+    showToast('Đã tạm dừng (rút tai nghe)');
   }
 };
 
@@ -2812,6 +2945,11 @@ window.handleAndroidBack = function(fromPopState = false) {
   const activeLyricsPopover = document.getElementById('lyrics-quick-popover');
   if (activeLyricsPopover && activeLyricsPopover.classList.contains('active')) {
     closeLyricsQuickPopover({ fromPopState: fromPopState === true });
+    return true;
+  }
+  const activeWordSyncPopover = document.getElementById('word-sync-mode-popover');
+  if (activeWordSyncPopover && activeWordSyncPopover.classList.contains('active')) {
+    closeWordSyncModePopover({ fromPopState: fromPopState === true });
     return true;
   }
 
@@ -3141,7 +3279,7 @@ function bindQueueDrawerGestures(listEl) {
       if (dx <= -76) {
         if (isCurrent) {
           row.style.transform = '';
-          if (typeof showToast === 'function') showToast('Không thể xóa bài đang phát');
+          if (typeof showToast === 'function') showToast('Đang phát, không xóa được');
           return;
         }
         if (typeof UnifiedPlaybackController !== 'undefined' && typeof UnifiedPlaybackController.removeQueueItem === 'function') {
@@ -3251,7 +3389,7 @@ function renderQueueDrawer(showAll = false, preserveScroll = false) {
         `<div class="queue-swipe-bg" aria-hidden="true">${isCurrent ? 'Đang phát' : 'Xóa'}</div>` +
         `<div class="queue-item-row ${isCurrent ? 'active' : ''}${unplayable ? ' is-unplayable' : ''}" data-q-idx="${idx}"${unplayable ? ' style="opacity:0.55"' : ''}>` +
           `<div class="queue-item-main">` +
-            `<span class="queue-item-num" style="color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? '▶' : (idx + 1)}</span>` +
+            `<span class="queue-item-num" style="color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? ymsIcon('play', 11) : (idx + 1)}</span>` +
             `<img class="queue-item-thumb" src="${escapeHtml(coverUrl)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${safeDefaultCover}'" alt="">` +
             `<div class="queue-item-text">` +
               `<div class="queue-item-title" style="color:${isCurrent ? 'var(--primary)' : 'var(--on-surface)'};">${escapeHtml(title)}</div>` +
@@ -3372,11 +3510,17 @@ const YMS_DELEGATED_ACTIONS = {
   // Lyrics
   toggleLyricsQuickPopover: () => { toggleLyricsQuickPopover(); },
   closeLyricsQuickPopover: () => { closeLyricsQuickPopover(); },
+  closeWordSyncModePopover: () => { closeWordSyncModePopover(); },
+  selectWordSyncGranularity: (_el, param) => {
+    if (typeof setWordSyncGranularity === 'function') setWordSyncGranularity(param);
+    closeWordSyncModePopover();
+  },
   toggleLyricAnimButton: () => {
     const cur = (typeof isLyricAnimEnabled !== 'undefined') ? !!isLyricAnimEnabled : false;
     if (typeof toggleLyricAnim === 'function') toggleLyricAnim(!cur);
   },
   toggleWordSyncButton: () => {
+    if (Date.now() < _suppressWordSyncClickUntil) return;
     const cur = (typeof window.isWordSyncEnabled === 'boolean') ? window.isWordSyncEnabled : true;
     if (typeof toggleWordByWordSync === 'function') toggleWordByWordSync(!cur);
   },
@@ -3603,7 +3747,7 @@ const YMS_DELEGATED_ACTIONS = {
       YMSSettings.refreshAll();
     }
     if (typeof showToast === 'function') {
-      showToast(next ? 'Đã bật nhật ký chẩn đoán đồng bộ' : 'Đã tắt nhật ký chẩn đoán');
+      showToast(next ? 'Nhật ký: Bật' : 'Nhật ký: Tắt');
     }
   },
   copyDiagnosticLogs: async () => {
@@ -3613,17 +3757,17 @@ const YMS_DELEGATED_ACTIONS = {
       const text = JSON.stringify(report, null, 2);
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(text);
-        if (typeof showToast === 'function') showToast('Đã sao chép nhật ký chẩn đoán');
+        if (typeof showToast === 'function') showToast('Đã sao chép nhật ký');
       } else {
-        if (typeof showToast === 'function') showToast('Không thể truy cập clipboard — xem window.YMSDiag.getReport()');
+        if (typeof showToast === 'function') showToast('Lỗi clipboard');
       }
     } catch (_e) {
-      if (typeof showToast === 'function') showToast('Không thể sao chép nhật ký');
+      if (typeof showToast === 'function') showToast('Lỗi sao chép');
     }
   },
   clearDiagnosticLogs: () => {
     if (window.YMSDiag && typeof window.YMSDiag.clear === 'function') window.YMSDiag.clear();
-    if (typeof showToast === 'function') showToast('Đã xóa nhật ký chẩn đoán');
+    if (typeof showToast === 'function') showToast('Đã xóa nhật ký');
   },
 
   // YouTube Music
@@ -3713,10 +3857,10 @@ const YMS_DELEGATED_ACTIONS = {
     const removed = UnifiedPlaybackController.clearUpcomingQueue();
     if (removed > 0) {
       vibrate();
-      if (typeof showToast === 'function') showToast(`Đã xóa ${removed} bài sắp phát`);
+      if (typeof showToast === 'function') showToast(`Đã xóa ${removed} bài`);
       if (typeof renderQueueDrawer === 'function') renderQueueDrawer(false, true);
     } else if (typeof showToast === 'function') {
-      showToast('Không còn bài sắp phát để xóa');
+      showToast('Không có bài sắp phát');
     }
   },
   toggleMultiSelectAll: () => { if (typeof toggleMultiSelectAll === 'function') toggleMultiSelectAll(); },
@@ -3761,6 +3905,10 @@ function initDelegatedEventHandlers() {
     if (stopEl && stopEl !== actionEl && actionEl.contains(stopEl)) return;
     const actionName = actionEl.dataset.action;
     if (!actionName) return;
+    if (actionName === 'toggleWordSyncButton' && Date.now() < _suppressWordSyncClickUntil) {
+      event.preventDefault();
+      return;
+    }
     if (actionEl.dataset.vibrate === '1' && typeof vibrate === 'function') vibrate();
     runDelegatedAction(actionName, actionEl, event);
   });
@@ -3821,9 +3969,17 @@ function initDelegatedEventHandlers() {
         event.preventDefault();
         closeLyricsQuickPopover();
         document.getElementById('btn-lrc-quick-settings')?.focus();
+        return;
+      }
+      const wordSyncPopover = document.getElementById('word-sync-mode-popover');
+      if (wordSyncPopover && wordSyncPopover.classList.contains('active')) {
+        event.preventDefault();
+        closeWordSyncModePopover();
+        document.getElementById('btn-word-sync-chip')?.focus();
       }
     }
   });
+  initWordSyncLongPress();
 }
 
 window.mountStaticTemplates = mountStaticTemplates;

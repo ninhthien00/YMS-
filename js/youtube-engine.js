@@ -62,12 +62,112 @@ window.extractYouTubeVideoId = extractYouTubeVideoId;
 window.extractCleanSongQueryFromYouTube = extractCleanSongQueryFromYouTube;
 
 /* --------------------------------------------------------------------------
+   STRICT MUSIC-ONLY CLASSIFIER (Shared by search, drilldowns & offline cache)
+   -------------------------------------------------------------------------- */
+const YMSMusicFilter = (() => {
+  const MUSIC_CATEGORY_ID = '10';
+  const MIN_TRACK_SECONDS = 25;
+  const MAX_STANDARD_SECONDS = 7200; // 2 hours (longer only if clearly album/live/mix)
+
+  // Strong non-music exclusions (VN + EN)
+  const NON_MUSIC_TITLE_RE = /(?:^|[\s([{\-–—|:;,])(vlogs?|daily\s*life|a\s*day\s*in\s*(?:my|the)\s*life|morning\s*routine|night\s*routine|grwm|get\s*ready\s*with\s*me|mukbang|unboxing|haul|q\s*&\s*a|room\s*tour|house\s*tour|travel\s*diary|du\s*l[iị]ch|nh[aậ]t\s*k[yý]\s*ng[aà]y|m[oộ]t\s*ng[aà]y|gameplay|let'?s\s*play|walkthrough|playthrough|speedrun|no\s*commentary|full\s*game|gaming|twitch|valorant|fortnite|minecraft|roblox|genshin|honkai|pubg|free\s*fire|li[eê]n\s*qu[aâ]n|li[eê]n\s*minh|dota|csgo|cs2|gta\s*[45]?|elden\s*ring|esports|streamer|podcasts?|interviews?|ph[oỏ]ng\s*v[aấ]n|talk\s*show|talkshow|t[aâ]m\s*s[uự]|tr[oò]\s*chuy[eệ]n|b[aà]n\s*tr[oò]n|kh[aá]ch\s*m[oờ]i|audiobooks?|s[aá]ch\s*n[oó]i|radio\s*show|reactions?|reacts?\s*to|first\s*time\s*(?:hearing|listening|watching)|reviews?|đ[aá]nh\s*gi[aá]|ph[aâ]n\s*t[ií]ch|breakdown|vocal\s*coach\s*reacts?|producer\s*reacts?|tier\s*list|unpopular\s*opinion|behind\s*the\s*scenes|h[aậ]u\s*tr[uư][oờ]ng|making\s*of|bloopers|b[iì]nh\s*lu[aậ]n|th[uử]\s*th[aá]ch|challenge|pranks?|try\s*not\s*to|tutorials?|how\s*to\s*(?:play|sing|make|mix|master|use|fix|build|cook|draw)|h[uư][oớ]ng\s*d[aẫ]n|(?:guitar|piano|drum|bass|violin|ukulele)\s*lesson|chord\s*progression|c[aá]ch\s*(?:đ[aá]nh|h[aá]t|l[aà]m|ch[oơ]i)|d[aạ]y\s*(?:đ[aà]n|h[aá]t|nh[aạ]c)|lessons?|courses?|kh[oó]a\s*h[oọ]c|lectures?|b[aà]i\s*gi[aả]ng|tips\s*and\s*tricks|explained|documentary|t[aà]i\s*li[eệ]u|fl\s*studio\s*tutorial|ableton\s*tutorial|breaking\s*news|news\s*update|b[aả]n\s*tin|tin\s*t[uứ]c|th[oờ]i\s*s[uự]|drama|scandal|press\s*conference|h[oọ]p\s*b[aá]o|full\s*movie|phim\s*(?:ng[aắ]n|h[aà]i|l[eẻ]|b[oộ]|chi[eế]u\s*r[aạ]p)|short\s*film|official\s*trailer|movie\s*trailer|teaser\s*trailer|comedy\s*show|stand[-\s]*up|sketch|recap|compilation\s*h[aà]i|memes?|tiktok\s*funny|b[oó]ng\s*đ[aá]|football\s*highlights?|white\s*noise|rain\s*sounds?|ti[eế]ng\s*m[uư]a|asmr|guided\s*meditation|study\s*with\s*me|pomodoro|ep\.?\s*\d+\s*[-|:])/i;
+
+  const NON_MUSIC_CHANNEL_RE = /\b(gaming|games|gamer|gameplay|plays|podcasts?|news|tv\s*news|tin\s*t[uứ]c|reactions?|reacts|reviews?|tutorials?|vlogs?|comedy|pranks?|memes?|tech\s*review|esports|talk\s*show)\b/i;
+
+  const NON_MUSIC_DESC_RE = /\b(full\s*podcast|podcast\s*episode|gameplay\s*walkthrough|gaming\s*channel|subscribe\s*for\s*daily\s*vlogs|movie\s*review|tech\s*review|news\s*coverage|comedy\s*special|guided\s*meditation|white\s*noise\s*for\s*sleep|reacting\s*to)\b/i;
+
+  const TOPIC_CHANNEL_RE = /\s-\s*Topic$/i;
+  const TRUSTED_MUSIC_CHANNEL_RE = /(vevo|\bmusic\b|\brecords?\b|\brecordings?\b|\blabel\b|\baudio\b|\bsounds?\b|\bentertainment\b|\bstudio\b|\bband\b|\borchestra\b|\bchoir\b|\bnh[aạ]c\b|\b[aâ]m\s*nh[aạ]c\b|\bsinger\b|\bartist\b)/i;
+
+  const POSITIVE_MUSIC_RE = /\b(official\s*(?:music\s*video|video|audio|lyric\s*video|lyrics?|visualizer|visualiser|mv|m\/v)|music\s*video|m\/v|mv|audio|lyrics?|l[oờ]i\s*b[aà]i\s*h[aá]t|visualizer|visualiser|single|album|ep|ost|soundtrack|theme\s*song|nh[aạ]c\s*phim|live(?:\s*(?:performance|session|at|in|from|version|acoustic|concert))?|acoustic|unplugged|concert|tour|cover|remix|remaster(?:ed)?|version|ver\.|ft\.|feat\.|featuring|prod\.|instrumental|karaoke|beat|track|song|b[aà]i\s*h[aá]t|ca\s*kh[uú]c|b[aả]n\s*nh[aạ]c|radio\s*edit|extended\s*mix|slowed|reverb|nightcore|lo[-\s]?fi|hip[\s-]?hop|rap|pop|rock|ballad|indie|r&b|rnb|jazz|edm|metal|classical|folk|bolero|v[-\s]?pop|k[-\s]?pop|j[-\s]?pop|c[-\s]?pop|provided\s*to\s*youtube\s*by|released\s*on:|auto-generated\s*by\s*youtube|nh[aạ]c\s*tr[eẻ]|nh[aạ]c\s*hay|tuy[eể]n\s*t[aậ]p)\b/i;
+
+  const LONG_MUSIC_ALLOWED_RE = /\b(full\s*album|album|concert|live\s*(?:set|session|concert|performance|festival)|festival|dj\s*set|symphony|opera|playlist|mixtape|nonstop|medley|tuy[eể]n\s*t[aậ]p|nh[aạ]c)\b/i;
+
+  const PLAYLIST_MUSIC_RE = /\b(album|full\s*album|ep|discography|ost|soundtrack|nh[aạ]c\s*phim|music|playlist|songs?|tracks?|singles?|greatest\s*hits|best\s*of|top\s*(?:hits|\d+\s*(?:songs?|nh[aạ]c|b[aà]i))|tuy[eể]n\s*t[aậ]p|nh[aạ]c|b[aà]i\s*h[aá]t|ca\s*kh[uú]c|ballad|pop|v[-\s]?pop|k[-\s]?pop|j[-\s]?pop|rap|hip[\s-]?hop|r&b|rnb|indie|lo[-\s]?fi|chill|acoustic|edm|rock|jazz|bolero|karaoke|instrumental|live|concert|session|chart|bxh|nh[uữ]ng\s*b[aà]i|nghe\s*nh[aạ]c|essential|classics|mixtape|official|audio|mv)\b/i;
+
+  function isTopicChannel(channelTitle) {
+    return TOPIC_CHANNEL_RE.test(String(channelTitle || '').trim());
+  }
+
+  function isStrictMusicVideo(meta, opts = {}) {
+    if (!meta) return false;
+    const requireCat = opts.requireCategoryId !== false;
+    const cat = String(meta.categoryId || '').trim();
+    if (cat) {
+      if (cat !== MUSIC_CATEGORY_ID) return false;
+    } else if (requireCat && !meta.musicVerified) {
+      return false;
+    }
+
+    const title = String(meta.title || '').trim();
+    const channel = String(meta.channelTitle || '').trim();
+    const desc = String(meta.description || '').slice(0, 420);
+    const tagsStr = Array.isArray(meta.tags) ? meta.tags.slice(0, 20).join(' ') : String(meta.tags || '');
+    const dur = Number(meta.duration || 0);
+    const liveStatus = String(meta.liveBroadcastContent || '').toLowerCase();
+
+    if (!title) return false;
+    if (liveStatus === 'upcoming' && dur === 0) return false;
+
+    const isTopic = isTopicChannel(channel);
+    const isVevo = /vevo$/i.test(channel);
+
+    // Duration sanity guards
+    if (dur > 0 && dur < MIN_TRACK_SECONDS) return false;
+    if (dur > MAX_STANDARD_SECONDS && !LONG_MUSIC_ALLOWED_RE.test(`${title} ${desc}`)) return false;
+
+    // Auto-generated YouTube Music Topic tracks in category 10 are guaranteed music releases.
+    if (isTopic && (cat === MUSIC_CATEGORY_ID || meta.musicVerified)) {
+      return true;
+    }
+
+    // Strict exclusions on title, channel, and description
+    if (NON_MUSIC_TITLE_RE.test(title)) return false;
+    if (NON_MUSIC_DESC_RE.test(desc)) return false;
+    if (!isVevo && NON_MUSIC_CHANNEL_RE.test(channel)) return false;
+
+    // If explicitly marked verified from a previous strict check with cat=10 and passed exclusions
+    if (meta.musicVerified && (!cat || cat === MUSIC_CATEGORY_ID)) return true;
+
+    // Positive music verification (welcomes indie artists & partial lyric matches without demanding "Official Audio")
+    if (isVevo || TRUSTED_MUSIC_CHANNEL_RE.test(channel)) return true;
+    if (POSITIVE_MUSIC_RE.test(`${title} ${desc} ${tagsStr}`)) return true;
+    if (/\s[-–—|]\s/.test(title) && dur >= 45 && dur <= 900) return true;
+    if (cat === MUSIC_CATEGORY_ID && dur >= 60 && dur <= 540) return true;
+
+    return false;
+  }
+
+  function isStrictMusicPlaylist(meta) {
+    if (!meta) return false;
+    const title = String(meta.title || '').trim();
+    const channel = String(meta.channelTitle || '').trim();
+    const desc = String(meta.description || '').slice(0, 320);
+    if (!title) return false;
+    if (meta.itemCount != null && Number.isFinite(Number(meta.itemCount)) && Number(meta.itemCount) <= 0) return false;
+
+    if (NON_MUSIC_TITLE_RE.test(title)) return false;
+    if (NON_MUSIC_DESC_RE.test(desc)) return false;
+    if (/youtube\s*music/i.test(channel) || isTopicChannel(channel) || /vevo$/i.test(channel)) return true;
+    if (NON_MUSIC_CHANNEL_RE.test(channel)) return false;
+
+    if (TRUSTED_MUSIC_CHANNEL_RE.test(channel)) return true;
+    if (PLAYLIST_MUSIC_RE.test(`${title} ${desc}`)) return true;
+    return false;
+  }
+
+  return { MUSIC_CATEGORY_ID, isTopicChannel, isStrictMusicVideo, isStrictMusicPlaylist };
+})();
+window.YMSMusicFilter = YMSMusicFilter;
+
+/* --------------------------------------------------------------------------
    1. INDEPENDENT YOUTUBE ENGINE (Quota Manager, 45m Cache, Auto-Recovery, Lazy IFrame)
    -------------------------------------------------------------------------- */
 var YouTubeEngine = (() => {
-  const CACHE_STORAGE_KEY = 'yms_yt_search_cache_v2';
-  const LEGACY_CACHE_KEY = 'yms_yt_search_cache_v1';
-  const META_CACHE_STORAGE_KEY = 'yms_yt_video_meta_cache_v2';
+  const CACHE_STORAGE_KEY = 'yms_yt_search_cache_v3_music';
+  const LEGACY_CACHE_KEY = 'yms_yt_search_cache_v2';
+  const META_CACHE_STORAGE_KEY = 'yms_yt_video_meta_cache_v3_music';
+  const SEARCH_CACHE_PREFIX = 'ytm_music_v1::';
   const QUOTA_STATE_STORAGE_KEY = 'yms_yt_quota_state_v1';
   const HISTORY_STORAGE_KEY = 'yms_yt_search_history_v1';
   try { localStorage.removeItem('yms_yt_api_key'); } catch (e) {}
@@ -404,6 +504,9 @@ var YouTubeEngine = (() => {
       thumbnail: item.thumbnail,
       duration: Number(item.duration || 0),
       embeddable: item.embeddable !== false,
+      categoryId: String(item.categoryId || ''),
+      liveBroadcastContent: String(item.liveBroadcastContent || ''),
+      musicVerified: !!item.musicVerified,
       ts
     });
   }
@@ -466,14 +569,17 @@ var YouTubeEngine = (() => {
 
   function findFallbackCachedResults(cleanQuery, pageToken = null) {
     const norm = normalizeQuery(cleanQuery);
-    const exactKey = `${norm}::${pageToken || 'first'}`;
+    const exactKey = `${SEARCH_CACHE_PREFIX}${norm}::${pageToken || 'first'}`;
 
     const exactEntry = memoryCache.get(exactKey);
-    if (exactEntry && Array.isArray(exactEntry.items) && exactEntry.items.length > 0) {
-      return { items: exactEntry.items, nextPageToken: null, fromCache: true, cacheMode: 'exact-stale' };
+    if (exactEntry && exactEntry.musicOnly && Array.isArray(exactEntry.items) && exactEntry.items.length > 0) {
+      const verifiedExact = exactEntry.items.filter(it => YMSMusicFilter.isStrictMusicVideo(it, { requireCategoryId: true }));
+      if (verifiedExact.length > 0) {
+        return { items: verifiedExact, nextPageToken: null, fromCache: true, cacheMode: 'exact-stale' };
+      }
     }
 
-    const pool = collectAllCachedTracks();
+    const pool = collectAllCachedTracks().filter(it => YMSMusicFilter.isStrictMusicVideo(it, { requireCategoryId: true }));
     if (!pool.length) {
       return { items: [], nextPageToken: null, fromCache: true, cacheMode: 'empty-cache' };
     }
@@ -482,7 +588,7 @@ var YouTubeEngine = (() => {
     if (tokens.length > 0) {
       const scored = [];
       for (const item of pool) {
-        const hay = `${item.title || ''} ${item.channelTitle || ''}`.toLowerCase();
+        const hay = `${item.title || ''} ${item.channelTitle || ''} ${item.artist || ''}`.toLowerCase();
         let score = 0;
         if (hay.includes(norm)) score += 10;
         for (const tok of tokens) {
@@ -501,15 +607,7 @@ var YouTubeEngine = (() => {
       }
     }
 
-    if (!pageToken) {
-      return {
-        items: pool.slice(0, 15),
-        nextPageToken: null,
-        fromCache: true,
-        cacheMode: 'recent-cache'
-      };
-    }
-
+    // Strict Music-Only rule: never return unrelated fallback tracks.
     return { items: [], nextPageToken: null, fromCache: true, cacheMode: 'empty-cache' };
   }
 
@@ -685,11 +783,11 @@ var YouTubeEngine = (() => {
     }
 
     const normQuery = normalizeQuery(cleanQuery);
-    const cacheKey = `${normQuery}::${pageToken || 'first'}`;
+    const cacheKey = `${SEARCH_CACHE_PREFIX}${normQuery}::${pageToken || 'first'}`;
     const now = Date.now();
 
     const cached = memoryCache.get(cacheKey);
-    if (cached && (now - cached.ts) < CACHE_TTL_MS) {
+    if (cached && cached.musicOnly && (now - cached.ts) < CACHE_TTL_MS) {
       memoryCache.delete(cacheKey);
       memoryCache.set(cacheKey, cached);
       lastQuery = cleanQuery;
@@ -809,8 +907,8 @@ var YouTubeEngine = (() => {
           return { res, json };
         };
 
-        const searchFields = encodeURIComponent('nextPageToken,items(id/videoId,snippet(title,channelTitle,thumbnails(high/url,medium/url,default/url)))');
-        let searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=15&q=${encodeURIComponent(cleanQuery)}&fields=${searchFields}`;
+        const searchFields = encodeURIComponent('nextPageToken,items(id/videoId,snippet(title,channelTitle,description,liveBroadcastContent,thumbnails(high/url,medium/url,default/url)))');
+        let searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=${YMSMusicFilter.MUSIC_CATEGORY_ID}&maxResults=25&q=${encodeURIComponent(cleanQuery)}&fields=${searchFields}`;
         if (pageToken) searchUrl += `&pageToken=${encodeURIComponent(pageToken)}`;
 
         const { res: searchRes, json: searchJson } = await executePublicApiCall(searchUrl);
@@ -842,50 +940,88 @@ var YouTubeEngine = (() => {
 
         for (const vid of ids) {
           const m = videoMetaCache.get(vid);
-          if (m && (reqNow - m.ts) < CACHE_TTL_MS) {
-            detailsMap.set(vid, { duration: m.duration, embeddable: m.embeddable });
+          if (m && m.categoryId && (reqNow - m.ts) < CACHE_TTL_MS) {
+            detailsMap.set(vid, {
+              duration: m.duration,
+              embeddable: m.embeddable,
+              categoryId: m.categoryId,
+              title: m.title,
+              channelTitle: m.channelTitle,
+              description: '',
+              tags: [],
+              liveBroadcastContent: m.liveBroadcastContent || '',
+              musicVerified: !!m.musicVerified
+            });
           } else {
             uncachedIds.push(vid);
           }
         }
 
         if (uncachedIds.length > 0) {
-          const vidFields = encodeURIComponent('items(id,contentDetails/duration,status/embeddable)');
-          const vidUrl = `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,status&id=${encodeURIComponent(uncachedIds.join(','))}&fields=${vidFields}`;
+          const vidFields = encodeURIComponent('items(id,snippet(title,channelTitle,categoryId,description,tags,liveBroadcastContent),contentDetails/duration,status/embeddable)');
+          const vidUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status&id=${encodeURIComponent(uncachedIds.join(','))}&fields=${vidFields}`;
           const { res: vidRes, json: vidJson } = await executePublicApiCall(vidUrl);
           if (vidRes.ok && vidJson && !vidJson.error) {
             recordQuotaUsage(1);
             for (const v of (vidJson.items || [])) {
               detailsMap.set(v.id, {
                 duration: parseIso8601Duration(v.contentDetails?.duration),
-                embeddable: v.status?.embeddable !== false
+                embeddable: v.status?.embeddable !== false,
+                categoryId: String(v.snippet?.categoryId || ''),
+                title: v.snippet?.title ? decodeHtmlEntities(v.snippet.title) : '',
+                channelTitle: v.snippet?.channelTitle ? decodeHtmlEntities(v.snippet.channelTitle) : '',
+                description: v.snippet?.description || '',
+                tags: Array.isArray(v.snippet?.tags) ? v.snippet.tags : [],
+                liveBroadcastContent: String(v.snippet?.liveBroadcastContent || '')
               });
             }
           }
         }
 
-        const mapped = rawItems
-          .filter(it => it.id && it.id.videoId && it.snippet)
-          .map(it => {
-            const vid = it.id.videoId;
-            const det = detailsMap.get(vid) || { duration: 0, embeddable: true };
-            const thumbs = it.snippet.thumbnails || {};
-            const trackObj = {
-              source: 'youtube',
-              videoId: vid,
-              title: decodeHtmlEntities(it.snippet.title),
-              channelTitle: decodeHtmlEntities(it.snippet.channelTitle),
-              thumbnail: (thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
-              duration: det.duration,
-              embeddable: det.embeddable
-            };
-            upsertVideoMeta(trackObj, reqNow);
-            return trackObj;
-          });
+        const seenMappedIds = new Set();
+        const mapped = [];
+        for (const it of rawItems) {
+          if (!it || !it.id || !it.id.videoId || !it.snippet) continue;
+          const vid = it.id.videoId;
+          if (seenMappedIds.has(vid)) continue;
+          const det = detailsMap.get(vid);
+          if (!det) continue; // Strict: drop videos without verified metadata/categoryId
+          const thumbs = it.snippet.thumbnails || {};
+          const title = decodeHtmlEntities(det.title || it.snippet.title);
+          const channelTitle = decodeHtmlEntities(det.channelTitle || it.snippet.channelTitle);
+          const candidateMeta = {
+            title,
+            channelTitle,
+            description: det.description || it.snippet.description || '',
+            tags: det.tags || [],
+            categoryId: det.categoryId,
+            duration: det.duration,
+            liveBroadcastContent: det.liveBroadcastContent || it.snippet.liveBroadcastContent || '',
+            musicVerified: !!det.musicVerified
+          };
+          if (!YMSMusicFilter.isStrictMusicVideo(candidateMeta, { requireCategoryId: true })) {
+            continue;
+          }
+          seenMappedIds.add(vid);
+          const trackObj = {
+            source: 'youtube',
+            videoId: vid,
+            title,
+            channelTitle,
+            thumbnail: (thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
+            duration: det.duration,
+            embeddable: det.embeddable,
+            categoryId: det.categoryId,
+            liveBroadcastContent: candidateMeta.liveBroadcastContent,
+            musicVerified: true
+          };
+          upsertVideoMeta(trackObj, reqNow);
+          mapped.push(trackObj);
+        }
 
         const rawNextTok = searchJson.nextPageToken || null;
         const nextTok = (pageToken && rawNextTok === pageToken) ? null : rawNextTok;
-        memoryCache.set(cacheKey, { ts: reqNow, query: cleanQuery, items: mapped, nextPageToken: nextTok });
+        memoryCache.set(cacheKey, { ts: reqNow, query: cleanQuery, musicOnly: true, items: mapped, nextPageToken: nextTok });
         savePersistentCache();
         saveVideoMetaCache();
         recordSearchHistory(cleanQuery);
@@ -1622,7 +1758,7 @@ function renderYouTubeHistoryChips() {
   }
   box.style.display = 'flex';
   box.innerHTML = hist.map(q =>
-    `<button type="button" class="yt-chip history-chip" data-query="${escapeHtml(q)}" onclick="quickYouTubeQuery(this.dataset.query)">↺ ${escapeHtml(q)}</button>`
+    `<button type="button" class="yt-chip history-chip" data-query="${escapeHtml(q)}" onclick="quickYouTubeQuery(this.dataset.query)">${ymsIcon('history', 12)} ${escapeHtml(q)}</button>`
   ).join('');
 }
 window.renderYouTubeHistoryChips = renderYouTubeHistoryChips;
@@ -1889,8 +2025,8 @@ function patchYouTubeCardStatesInContainer(containerEl) {
     if (favBtn && vid) {
       const isFav = (typeof favorites !== 'undefined') ? favorites.has(`yt:${vid}`) : false;
       if (favBtn.classList.contains('fav-active') !== isFav) favBtn.classList.toggle('fav-active', isFav);
-      const nextHeart = isFav ? '♥' : '♡';
-      if (favBtn.innerText !== nextHeart) favBtn.innerText = nextHeart;
+      const nextHeart = isFav ? ymsIcon('heart', 17) : ymsIcon('heartOutline', 17);
+      if (favBtn.innerHTML !== nextHeart) favBtn.innerHTML = nextHeart;
     }
   }
 }
@@ -1908,7 +2044,7 @@ function renderYouTubeResults(cacheMode = null) {
     }
     const emptyMsg = YouTubeEngine.isQuotaExceeded()
       ? 'Hết quota API. Dán link YouTube để phát.'
-      : 'Không tìm thấy kết quả';
+      : 'Không tìm thấy nhạc phù hợp';
     listEl.innerHTML = `<div class="ytm-empty-box">${emptyMsg}</div>`;
     return;
   }
@@ -1941,7 +2077,7 @@ function renderYouTubeResults(cacheMode = null) {
 
     card.innerHTML = `
       <div class="yt-thumb-wrap">
-        <img class="yt-thumb-img" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        <img class="yt-thumb-img" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
         <span class="yt-dur-badge">${durStr}</span>
       </div>
       <div class="song-info">
@@ -1949,7 +2085,7 @@ function renderYouTubeResults(cacheMode = null) {
         <span class="song-card-sub">${escapeHtml(subText)}</span>
       </div>
       <div class="yt-card-actions" onclick="event.stopPropagation();">
-        <button type="button" class="yt-icon-btn ${isFav ? 'fav-active' : ''}" data-action="fav" aria-label="Yêu thích" title="Yêu thích" onclick="YouTubePlayerBridge.toggleFavorite(YouTubeEngine.getResults()[${idx}], this)">${isFav ? '♥' : '♡'}</button>
+        <button type="button" class="yt-icon-btn ${isFav ? 'fav-active' : ''}" data-action="fav" aria-label="Yêu thích" title="Yêu thích" onclick="YouTubePlayerBridge.toggleFavorite(YouTubeEngine.getResults()[${idx}], this)">${isFav ? ymsIcon('heart', 17) : ymsIcon('heartOutline', 17)}</button>
         <button type="button" class="yt-icon-btn" aria-label="Thêm vào Playlist YouTube" title="Thêm vào Playlist YouTube" onclick="YouTubeLibraryModule.openAddToYouTubePlaylistModal(YouTubeEngine.getResults()[${idx}])" style="font-size:11px; font-weight:800;">+YT</button>
         <button type="button" class="yt-icon-btn" aria-label="Thêm vào Playlist YMS" title="Thêm vào Playlist YMS" onclick="openAddTrackToPlaylistModal(buildUnifiedTrackDescriptorFromYouTube(YouTubeEngine.getResults()[${idx}]))">+</button>
       </div>
@@ -4918,23 +5054,23 @@ var YouTubeAccountModule = (() => {
       badgeEl.className = 'yt-status-line';
       if (oauthState.status === 'connected') {
         badgeEl.classList.add('connected');
-        badgeEl.innerText = '● Đã kết nối';
+        badgeEl.innerHTML = `${ymsDot('solid')} Đã kết nối`;
       } else if (oauthState.status === 'refreshing' || oauthState.status === 'verifying') {
         badgeEl.classList.add('connected');
-        badgeEl.innerText = oauthState.status === 'verifying' ? '↻ Đang khôi phục phiên' : '↻ Đang làm mới phiên';
+        badgeEl.innerHTML = oauthState.status === 'verifying' ? `${ymsIcon('refresh', 12, 'is-spinning')} Đang khôi phục phiên` : `${ymsIcon('refresh', 12, 'is-spinning')} Đang làm mới phiên`;
       } else if (oauthState.status === 'offline_hold') {
         badgeEl.classList.add('expiring');
-        badgeEl.innerText = '● Ngoại tuyến — giữ phiên';
+        badgeEl.innerHTML = `${ymsDot('solid')} Ngoại tuyến — giữ phiên`;
       } else if (oauthState.status === 'reauth_required') {
         badgeEl.classList.add('expired');
-        badgeEl.innerText = '● Cần xác thực lại';
+        badgeEl.innerHTML = `${ymsDot('solid')} Cần xác thực lại`;
       } else if (oauthState.status === 'connecting') {
-        badgeEl.innerText = '◌ Đang xác thực...';
+        badgeEl.innerHTML = `${ymsDot('pulse')} Đang xác thực...`;
       } else if (oauthState.status === 'error') {
         badgeEl.classList.add('error');
-        badgeEl.innerText = '● Lỗi kết nối';
+        badgeEl.innerHTML = `${ymsDot('solid')} Lỗi kết nối`;
       } else {
-        badgeEl.innerText = '● Chưa kết nối';
+        badgeEl.innerHTML = `${ymsDot('solid')} Chưa kết nối`;
       }
     }
 
@@ -5117,7 +5253,7 @@ var YouTubePlayerBridge = (() => {
 
     if (btnEl) {
       btnEl.classList.toggle('fav-active', added);
-      btnEl.innerText = added ? '♥' : '♡';
+      btnEl.innerHTML = added ? ymsIcon('heart', 17) : ymsIcon('heartOutline', 17);
     }
     const activeYt = UnifiedPlaybackController.getActiveSource() === 'youtube' ? YouTubeEngine.getCurrentTrack() : null;
     if (activeYt && activeYt.videoId === validId) {
@@ -5317,7 +5453,7 @@ var YouTubeLibraryModule = (() => {
         el.innerHTML = `
           <div class="yt-sentinel-error">
             <span>${escapeHtml(state.error)}</span>
-            <button type="button" class="btn-tool yt-sentinel-retry-btn" data-yt-retry="${escapeHtml(key)}">↻ Thử lại</button>
+            <button type="button" class="btn-tool yt-sentinel-retry-btn" data-yt-retry="${escapeHtml(key)}">${ymsIcon('refresh', 13)} Thử lại</button>
           </div>
         `;
         const retryBtn = el.querySelector('[data-yt-retry]');
@@ -5617,12 +5753,13 @@ var YouTubeLibraryModule = (() => {
     };
   }
 
-  async function enrichVideoDurations(tracks) {
+  async function enrichVideoDurations(tracks, needCategory = false) {
     const missingIds = [];
     const seenIds = new Set();
     for (const t of tracks) {
       const validId = t && !t.unavailable ? extractYouTubeVideoId(t.videoId) : null;
-      if (validId && !t.duration && !seenIds.has(validId)) { seenIds.add(validId); missingIds.push(validId); }
+      const missingMeta = !t.duration || (needCategory && !t.categoryId);
+      if (validId && missingMeta && !seenIds.has(validId)) { seenIds.add(validId); missingIds.push(validId); }
     }
     if (!missingIds.length) return tracks;
 
@@ -5633,8 +5770,8 @@ var YouTubeLibraryModule = (() => {
 
     for (const chunk of chunks) {
       try {
-        const fields = encodeURIComponent('items(id,contentDetails/duration,status/embeddable,status/privacyStatus)');
-        const url = `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,status&id=${encodeURIComponent(chunk.join(','))}&fields=${fields}`;
+        const fields = encodeURIComponent('items(id,snippet(title,channelTitle,categoryId,description,tags,liveBroadcastContent),contentDetails/duration,status/embeddable,status/privacyStatus)');
+        const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status&id=${encodeURIComponent(chunk.join(','))}&fields=${fields}`;
         const data = await YouTubeApiClient.request(url, { requireAuth: false, useCache: true });
         if (data && Array.isArray(data.items)) {
           chunk.forEach(id => succeededIds.add(id));
@@ -5642,7 +5779,13 @@ var YouTubeLibraryModule = (() => {
             detailsMap.set(v.id, {
               duration: parseIso8601Duration(v.contentDetails?.duration),
               embeddable: v.status?.embeddable !== false,
-              privacyStatus: v.status?.privacyStatus || ''
+              privacyStatus: v.status?.privacyStatus || '',
+              categoryId: String(v.snippet?.categoryId || ''),
+              title: v.snippet?.title ? decodeHtmlEntities(v.snippet.title) : '',
+              channelTitle: v.snippet?.channelTitle ? decodeHtmlEntities(v.snippet.channelTitle) : '',
+              description: v.snippet?.description || '',
+              tags: Array.isArray(v.snippet?.tags) ? v.snippet.tags : [],
+              liveBroadcastContent: String(v.snippet?.liveBroadcastContent || '')
             });
           }
         }
@@ -5654,8 +5797,16 @@ var YouTubeLibraryModule = (() => {
       const det = detailsMap.get(t.videoId);
       if (det) {
         return {
-          ...t, duration: det.duration || t.duration, embeddable: det.embeddable,
+          ...t,
+          title: det.title || t.title,
+          channelTitle: det.channelTitle || t.channelTitle,
+          duration: det.duration || t.duration,
+          embeddable: det.embeddable,
           privacyStatus: det.privacyStatus || t.privacyStatus,
+          categoryId: det.categoryId || t.categoryId || '',
+          description: det.description || t.description || '',
+          tags: det.tags || t.tags || [],
+          liveBroadcastContent: det.liveBroadcastContent || t.liveBroadcastContent || '',
           unavailableReason: !det.embeddable ? 'Chủ sở hữu video không cho phép phát nhúng' : (t.unavailableReason || '')
         };
       }
@@ -5694,7 +5845,7 @@ var YouTubeLibraryModule = (() => {
     if (!containerEl) return;
     if (!tracks || !tracks.length) {
       containerEl._ytStructSig = '';
-      containerEl.innerHTML = '<div class="ytm-empty-box">Không có bài hát nào trong mục này.</div>';
+      containerEl.innerHTML = `<div class="ytm-empty-box">${contextTag === 'drilldown' ? 'Không tìm thấy nhạc phù hợp' : 'Không có bài hát nào trong mục này.'}</div>`;
       return;
     }
     const plId = playlistContext && playlistContext.playlistId ? playlistContext.playlistId : '';
@@ -5734,7 +5885,7 @@ var YouTubeLibraryModule = (() => {
       if (validId) card.dataset.vid = validId;
       card.innerHTML = `
         <div class="yt-thumb-wrap">
-          <img class="yt-thumb-img" src="${escapeHtml(item.thumbnail || defaultSvgCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img class="yt-thumb-img" src="${escapeHtml(item.thumbnail || defaultSvgCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
           <span class="yt-dur-badge">${durStr}</span>
         </div>
         <div class="song-info">
@@ -5742,7 +5893,7 @@ var YouTubeLibraryModule = (() => {
           <span class="song-card-sub">${escapeHtml(subLine)}</span>
         </div>
         <div class="yt-card-actions" onclick="event.stopPropagation();">
-          <button type="button" class="yt-icon-btn ${isFav ? 'fav-active' : ''}" data-action="fav" aria-label="Yêu thích" title="Yêu thích" ${!validId ? 'disabled style="opacity:0.35;"' : ''}>${isFav ? '♥' : '♡'}</button>
+          <button type="button" class="yt-icon-btn ${isFav ? 'fav-active' : ''}" data-action="fav" aria-label="Yêu thích" title="Yêu thích" ${!validId ? 'disabled style="opacity:0.35;"' : ''}>${isFav ? ymsIcon('heart', 17) : ymsIcon('heartOutline', 17)}</button>
           <button type="button" class="yt-icon-btn" data-action="ytpl" aria-label="Thêm vào Playlist YouTube" title="Thêm vào Playlist YouTube" style="font-size:11px; font-weight:800;" ${!validId ? 'disabled style="opacity:0.35;"' : ''}>+YT</button>
           <button type="button" class="yt-icon-btn" data-action="ymspl" aria-label="Thêm vào Playlist YMS" title="Thêm vào Playlist YMS" ${isUnavailable ? 'disabled style="opacity:0.35;"' : ''}>+</button>
         </div>
@@ -6396,7 +6547,7 @@ var YouTubeLibraryModule = (() => {
             <div style="font-size:14px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(ch.title)}</div>
             <div style="font-size:11.5px; color:var(--outline); margin-top:2px;">${ch.videoCount} video · ${ch.subscriberCount} người đăng ký</div>
           </div>
-          <button type="button" class="btn-tool active" style="min-height:40px; padding:6px 12px; font-size:12px;" onclick="YouTubePlayerBridge.enqueueAll(YouTubeLibraryModule.getLibraryItems(), false)">▶ Phát tất cả</button>
+          <button type="button" class="btn-tool active" style="min-height:40px; padding:6px 12px; font-size:12px;" onclick="YouTubePlayerBridge.enqueueAll(YouTubeLibraryModule.getLibraryItems(), false)">${ymsIcon('play', 12)} Phát tất cả</button>
         </div>
       </div>
     `;
@@ -6494,7 +6645,7 @@ var YouTubeLibraryModule = (() => {
         listEl.innerHTML = `
           <div class="ytm-empty-box is-error">
             <div>Không thể tải thư viện YouTube: ${escapeHtml(msg)}</div>
-            <button type="button" class="btn-tool" style="min-height:40px; padding:8px 14px;" onclick="YouTubeLibraryModule.syncLibrary(true)">↻ Thử lại</button>
+            <button type="button" class="btn-tool" style="min-height:40px; padding:8px 14px;" onclick="YouTubeLibraryModule.syncLibrary(true)">${ymsIcon('refresh', 13)} Thử lại</button>
           </div>
         `;
       }
@@ -6611,12 +6762,12 @@ var YouTubeLibraryModule = (() => {
       card.className = `pa-pl-card${isCurrentPl ? ' is-playing-pl' : ''}`;
       card.dataset.plId = pl.id || '';
       card.innerHTML = `
-        <div class="pa-pl-mosaic"><img src="${escapeHtml(firstCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;"></div>
+        <div class="pa-pl-mosaic"><img src="${escapeHtml(firstCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;"></div>
         <div class="pa-pl-info">
           <div class="pa-pl-name" style="${isCurrentPl ? 'color:var(--primary);' : ''}">${escapeHtml(pl.name || 'Playlist YMS')}</div>
           <div class="pa-pl-sub-secondary">${items.length} bài · ${ytCount} YouTube</div>
         </div>
-        <span style="color:var(--outline); font-size:18px; padding-right:4px; flex-shrink:0;">›</span>
+        <span style="color:var(--outline); padding-right:4px; flex-shrink:0; display:inline-flex; align-items:center;">${ymsIcon('chevronRight', 17)}</span>
       `;
       card.onclick = () => {
         if (typeof openYouTubePlaylistsShortcut === 'function') openYouTubePlaylistsShortcut();
@@ -6672,12 +6823,12 @@ var YouTubeLibraryModule = (() => {
       const card = document.createElement('div');
       card.className = 'pa-pl-card';
       card.innerHTML = `
-        <div class="pa-pl-mosaic"><img src="${escapeHtml(thumb)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;"></div>
+        <div class="pa-pl-mosaic"><img src="${escapeHtml(thumb)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;"></div>
         <div class="pa-pl-info">
           <div class="pa-pl-name">${escapeHtml(title)}</div>
           <div class="pa-pl-sub-secondary">${count} video · ${escapeHtml(privacyText)}</div>
         </div>
-        <span style="color:var(--outline); font-size:18px; padding-right:4px; flex-shrink:0;">›</span>
+        <span style="color:var(--outline); padding-right:4px; flex-shrink:0; display:inline-flex; align-items:center;">${ymsIcon('chevronRight', 17)}</span>
       `;
       card.onclick = () => openYouTubePlaylistDetail(pl);
       surface.appendChild(card);
@@ -6734,7 +6885,7 @@ var YouTubeLibraryModule = (() => {
         listEl.innerHTML = `
           <div class="ytm-empty-box is-error">
             <div>Không thể tải danh sách Playlist: ${escapeHtml(msg)}</div>
-            <button type="button" class="btn-tool" style="min-height:40px; padding:8px 14px;" onclick="YouTubeLibraryModule.syncPlaylists(true)">↻ Thử lại</button>
+            <button type="button" class="btn-tool" style="min-height:40px; padding:8px 14px;" onclick="YouTubeLibraryModule.syncPlaylists(true)">${ymsIcon('refresh', 13)} Thử lại</button>
           </div>
         `;
       }
@@ -6819,12 +6970,12 @@ var YouTubeLibraryModule = (() => {
         </div>
         <div class="pa-pl-actions-bar">
           <div class="pa-pl-primary-cta-group">
-            <button type="button" class="pa-pl-cta-play" onclick="YouTubePlayerBridge.enqueueAll(YouTubeLibraryModule.getActivePlaylistItems(), false, YouTubeLibraryModule.getActivePlaylistContext())">▶ Phát</button>
-            <button type="button" class="pa-pl-cta-shuffle" onclick="YouTubePlayerBridge.enqueueAll(YouTubeLibraryModule.getActivePlaylistItems(), true, YouTubeLibraryModule.getActivePlaylistContext())">🔀 Trộn</button>
+            <button type="button" class="pa-pl-cta-play" onclick="YouTubePlayerBridge.enqueueAll(YouTubeLibraryModule.getActivePlaylistItems(), false, YouTubeLibraryModule.getActivePlaylistContext())">${ymsIcon('play', 14)} Phát</button>
+            <button type="button" class="pa-pl-cta-shuffle" onclick="YouTubePlayerBridge.enqueueAll(YouTubeLibraryModule.getActivePlaylistItems(), true, YouTubeLibraryModule.getActivePlaylistContext())">${ymsIcon('shuffle', 14)} Trộn</button>
           </div>
           <div class="pa-pl-secondary-icons">
-            <button type="button" class="ytm-icon-action" title="Thêm vào hàng đợi" aria-label="Thêm vào hàng đợi" onclick="YouTubePlayerBridge.addTracksToQueue(YouTubeLibraryModule.getActivePlaylistItems())">+</button>
-            <button type="button" class="ytm-icon-action" title="Lưu sang Playlist YMS" aria-label="Lưu sang Playlist YMS" onclick="YouTubeLibraryModule.saveActivePlaylistToYms()">💾</button>
+            <button type="button" class="ytm-icon-action" title="Thêm vào hàng đợi" aria-label="Thêm vào hàng đợi" onclick="YouTubePlayerBridge.addTracksToQueue(YouTubeLibraryModule.getActivePlaylistItems())">${ymsIcon('plus', 18)}</button>
+            <button type="button" class="ytm-icon-action" title="Lưu sang Playlist YMS" aria-label="Lưu sang Playlist YMS" onclick="YouTubeLibraryModule.saveActivePlaylistToYms()">${ymsIcon('save', 17)}</button>
           </div>
         </div>
       </div>
@@ -7072,7 +7223,7 @@ var YouTubeLibraryModule = (() => {
   }
 
   function setSearchTypeSilent(type) {
-    searchType = ['all', 'video', 'playlist', 'channel'].includes(type) ? type : 'all';
+    searchType = ['all', 'video', 'playlist'].includes(type) ? type : 'all';
     drilldownState = null;
     typedSearchLoadMoreError = '';
     searchVideoLoadState = { loading: false, error: '' };
@@ -7099,10 +7250,11 @@ var YouTubeLibraryModule = (() => {
   function renderTypedSearchResults() {
     const listEl = document.getElementById('yt-results-list');
     if (!listEl) return;
-    if (!typedResults.length) {
+    const visibleTyped = typedResults.filter(e => e && e.kind !== 'channel');
+    if (!visibleTyped.length) {
       listEl._ytTypedSig = '';
       const hasQ = !!(typedLastQuery || (document.getElementById('yt-search-input')?.value || '').trim());
-      listEl.innerHTML = `<div class="ytm-empty-box">${hasQ ? 'Không tìm thấy kết quả' : 'Tìm bài hát, nghệ sĩ hoặc dán link YouTube.'}</div>`;
+      listEl.innerHTML = `<div class="ytm-empty-box">${hasQ ? 'Không tìm thấy nhạc phù hợp' : 'Tìm bài hát, nghệ sĩ hoặc dán link YouTube.'}</div>`;
       return;
     }
     const typedSig = `${searchType}|` + typedResults.map(e => {
@@ -7134,7 +7286,7 @@ var YouTubeLibraryModule = (() => {
         if (item.videoId) card.dataset.vid = item.videoId;
         card.innerHTML = `
           <div class="yt-thumb-wrap">
-            <img class="yt-thumb-img" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+            <img class="yt-thumb-img" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
             <span class="yt-dur-badge">${durStr}</span>
           </div>
           <div class="song-info">
@@ -7142,7 +7294,7 @@ var YouTubeLibraryModule = (() => {
             <span class="song-card-sub">${escapeHtml(item.channelTitle || 'YouTube')}</span>
           </div>
           <div class="yt-card-actions" onclick="event.stopPropagation();">
-            <button type="button" class="yt-icon-btn ${isFav ? 'fav-active' : ''}" data-action="fav">${isFav ? '♥' : '♡'}</button>
+            <button type="button" class="yt-icon-btn ${isFav ? 'fav-active' : ''}" data-action="fav">${isFav ? ymsIcon('heart', 17) : ymsIcon('heartOutline', 17)}</button>
             <button type="button" class="yt-icon-btn" data-action="ytpl" style="font-size:11px; font-weight:800;">+YT</button>
             <button type="button" class="yt-icon-btn" data-action="ymspl">+</button>
           </div>
@@ -7156,28 +7308,18 @@ var YouTubeLibraryModule = (() => {
         };
         surface.appendChild(card);
       } else if (entry.kind === 'channel') {
-        const card = document.createElement('div');
-        card.className = 'yt-result-card';
-        card.innerHTML = `
-          <img class="yt-channel-avatar" referrerpolicy="no-referrer" src="${escapeHtml(entry.thumbnail)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
-          <div class="song-info">
-            <span class="song-card-title">${escapeHtml(entry.title)}</span>
-            <span class="song-card-sub">Nghệ sĩ / Kênh · ${escapeHtml(entry.description || 'Chạm để xem bài hát')}</span>
-          </div>
-          <span style="color:var(--outline); font-size:18px; padding-right:4px;">›</span>
-        `;
-        card.onclick = () => openChannelDrilldown(entry);
-        surface.appendChild(card);
+        // Strict Music-Only rule: channels are hidden from search results.
+        return;
       } else if (entry.kind === 'playlist') {
         const card = document.createElement('div');
         card.className = 'yt-result-card';
         card.innerHTML = `
-          <div class="yt-thumb-wrap is-square"><img class="yt-thumb-img" src="${escapeHtml(entry.thumbnail)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;"></div>
+          <div class="yt-thumb-wrap is-square"><img class="yt-thumb-img" src="${escapeHtml(entry.thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;"></div>
           <div class="song-info">
             <span class="song-card-title">${escapeHtml(entry.title)}</span>
             <span class="song-card-sub">Album / Playlist · ${escapeHtml(entry.channelTitle)}</span>
           </div>
-          <span style="color:var(--outline); font-size:18px; padding-right:4px;">›</span>
+          <span style="color:var(--outline); padding-right:4px; display:inline-flex; align-items:center;">${ymsIcon('chevronRight', 17)}</span>
         `;
         card.onclick = () => openSearchPlaylistDrilldown(entry);
         surface.appendChild(card);
@@ -7204,30 +7346,74 @@ var YouTubeLibraryModule = (() => {
     }
 
     const prevToken = resetList ? null : typedNextToken;
-    const apiType = searchType === 'all' ? 'video,channel,playlist' : searchType;
-    let url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=${encodeURIComponent(apiType)}&maxResults=15&q=${encodeURIComponent(query)}`;
+    const isPlaylistOnly = searchType === 'playlist';
+    const isAllMode = searchType === 'all';
+    const fieldsParam = encodeURIComponent('nextPageToken,items(id,snippet(title,channelTitle,description,liveBroadcastContent,thumbnails(high/url,medium/url,default/url)))');
+    let url = isPlaylistOnly
+      ? `https://www.googleapis.com/youtube/v3/search?part=snippet&type=playlist&maxResults=25&q=${encodeURIComponent(query)}&fields=${fieldsParam}`
+      : `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=${YMSMusicFilter.MUSIC_CATEGORY_ID}&maxResults=25&q=${encodeURIComponent(query)}&fields=${fieldsParam}`;
     if (!resetList && prevToken) url += `&pageToken=${encodeURIComponent(prevToken)}`;
 
     try {
       const data = await YouTubeApiClient.request(url, { requireAuth: false, useCache: true, forceRefresh: forceRetry });
       const raw = Array.isArray(data.items) ? data.items : [];
-      const videoSeeds = raw.filter(it => it.id && it.id.kind === 'youtube#video').map(normalizeYouTubeTrack).filter(Boolean);
-      const enrichedVideos = await enrichVideoDurations(videoSeeds);
-      const videoById = new Map(enrichedVideos.map(v => [v.videoId, v]));
+      const mapped = [];
 
-      const mapped = raw.map(it => {
-        const kind = it.id?.kind;
-        if (kind === 'youtube#video' && it.id.videoId) return { kind: 'video', item: videoById.get(it.id.videoId) || normalizeYouTubeTrack(it) };
-        if (kind === 'youtube#channel' && it.id.channelId) {
+      if (isPlaylistOnly) {
+        for (const it of raw) {
+          if (it.id?.kind !== 'youtube#playlist' || !it.id.playlistId) continue;
           const thumbs = it.snippet?.thumbnails || {};
-          return { kind: 'channel', channelId: it.id.channelId, title: decodeHtmlEntities(it.snippet?.channelTitle || it.snippet?.title || 'Nghệ sĩ'), description: decodeHtmlEntities(it.snippet?.description || ''), thumbnail: thumbs.medium?.url || thumbs.default?.url || defaultSvgCover };
+          const plMeta = {
+            title: decodeHtmlEntities(it.snippet?.title || ''),
+            channelTitle: decodeHtmlEntities(it.snippet?.channelTitle || 'YouTube'),
+            description: decodeHtmlEntities(it.snippet?.description || '')
+          };
+          if (!YMSMusicFilter.isStrictMusicPlaylist(plMeta)) continue;
+          mapped.push({
+            kind: 'playlist',
+            playlistId: it.id.playlistId,
+            title: plMeta.title || 'Album / Playlist',
+            channelTitle: plMeta.channelTitle,
+            thumbnail: thumbs.medium?.url || thumbs.high?.url || thumbs.default?.url || defaultSvgCover
+          });
         }
-        if (kind === 'youtube#playlist' && it.id.playlistId) {
-          const thumbs = it.snippet?.thumbnails || {};
-          return { kind: 'playlist', playlistId: it.id.playlistId, title: decodeHtmlEntities(it.snippet?.title || 'Album / Playlist'), channelTitle: decodeHtmlEntities(it.snippet?.channelTitle || 'YouTube'), thumbnail: thumbs.medium?.url || thumbs.high?.url || thumbs.default?.url || defaultSvgCover };
+      } else {
+        const videoSeeds = raw
+          .filter(it => it.id && it.id.kind === 'youtube#video' && it.id.videoId)
+          .map(normalizeYouTubeTrack)
+          .filter(Boolean);
+        const enrichedVideos = await enrichVideoDurations(videoSeeds, true);
+        for (const v of enrichedVideos) {
+          if (!v || !v.videoId || !YMSMusicFilter.isStrictMusicVideo(v, { requireCategoryId: true })) continue;
+          mapped.push({ kind: 'video', item: { ...v, musicVerified: true } });
         }
-        return null;
-      }).filter(Boolean);
+
+        // In 'all' mode (first page), optionally append strictly verified music playlists/albums (never channels).
+        if (isAllMode && resetList && !(typeof YouTubeEngine !== 'undefined' && YouTubeEngine.isQuotaExceeded && YouTubeEngine.isQuotaExceeded())) {
+          try {
+            const plUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=playlist&maxResults=8&q=${encodeURIComponent(query)}&fields=${fieldsParam}`;
+            const plData = await YouTubeApiClient.request(plUrl, { requireAuth: false, useCache: true, forceRefresh: forceRetry });
+            const plRaw = Array.isArray(plData.items) ? plData.items : [];
+            for (const it of plRaw) {
+              if (it.id?.kind !== 'youtube#playlist' || !it.id.playlistId) continue;
+              const thumbs = it.snippet?.thumbnails || {};
+              const plMeta = {
+                title: decodeHtmlEntities(it.snippet?.title || ''),
+                channelTitle: decodeHtmlEntities(it.snippet?.channelTitle || 'YouTube'),
+                description: decodeHtmlEntities(it.snippet?.description || '')
+              };
+              if (!YMSMusicFilter.isStrictMusicPlaylist(plMeta)) continue;
+              mapped.push({
+                kind: 'playlist',
+                playlistId: it.id.playlistId,
+                title: plMeta.title || 'Album / Playlist',
+                channelTitle: plMeta.channelTitle,
+                thumbnail: thumbs.medium?.url || thumbs.high?.url || thumbs.default?.url || defaultSvgCover
+              });
+            }
+          } catch (e) {}
+        }
+      }
 
       if (resetList) {
         typedResults = dedupTypedEntries([], mapped).items;
@@ -7251,7 +7437,9 @@ var YouTubeLibraryModule = (() => {
       }
       if (resetList && (err?.message === 'OFFLINE') && searchType === 'all' && typeof YouTubeEngine !== 'undefined' && typeof YouTubeEngine.collectAllCachedTracks === 'function') {
         const qNorm = String(query || '').toLowerCase();
-        const cachedMatches = YouTubeEngine.collectAllCachedTracks().filter(t => `${t.title || ''} ${t.channelTitle || ''}`.toLowerCase().includes(qNorm)).slice(0, 15);
+        const cachedMatches = YouTubeEngine.collectAllCachedTracks()
+          .filter(t => YMSMusicFilter.isStrictMusicVideo(t, { requireCategoryId: true }) && `${t.title || ''} ${t.channelTitle || ''} ${t.artist || ''}`.toLowerCase().includes(qNorm))
+          .slice(0, 15);
         if (cachedMatches.length) {
           typedResults = cachedMatches.map(item => ({ kind: 'video', item }));
           typedNextToken = null;
@@ -7288,12 +7476,12 @@ var YouTubeLibraryModule = (() => {
     ddBar.innerHTML = `
       <div class="pa-pl-back-bar" style="margin-bottom:0; justify-content:space-between; gap:8px;">
         <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
-          <button type="button" class="pa-pl-back-btn" onclick="YouTubeLibraryModule.exitSearchDrilldown()">‹ Kết quả</button>
+          <button type="button" class="pa-pl-back-btn" onclick="YouTubeLibraryModule.exitSearchDrilldown()">${ymsIcon('chevronLeft', 15)} Kết quả</button>
           <span style="font-size:12.5px; font-weight:800; color:var(--primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(title)}</span>
         </div>
         <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-          <button type="button" class="btn-tool active" style="min-height:36px; padding:5px 10px; font-size:11.5px;" onclick="YouTubeLibraryModule.playDrilldown(false)">▶ Phát</button>
-          <button type="button" class="btn-tool" style="min-height:36px; padding:5px 10px; font-size:11.5px;" onclick="YouTubeLibraryModule.playDrilldown(true)">🔀 Trộn</button>
+          <button type="button" class="btn-tool active" style="min-height:36px; padding:5px 10px; font-size:11.5px;" onclick="YouTubeLibraryModule.playDrilldown(false)">${ymsIcon('play', 12)} Phát</button>
+          <button type="button" class="btn-tool" style="min-height:36px; padding:5px 10px; font-size:11.5px;" onclick="YouTubeLibraryModule.playDrilldown(true)">${ymsIcon('shuffle', 12)} Trộn</button>
         </div>
       </div>
     `;
@@ -7322,10 +7510,12 @@ var YouTubeLibraryModule = (() => {
     ytInfiniteScroll.deactivate('search');
 
     try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(channelEntry.channelId)}&type=video&order=viewCount&maxResults=15`;
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(channelEntry.channelId)}&type=video&videoCategoryId=${YMSMusicFilter.MUSIC_CATEGORY_ID}&order=viewCount&maxResults=25`;
       const data = await YouTubeApiClient.request(url, { requireAuth: false });
       const seeds = (data.items || []).map(normalizeYouTubeTrack).filter(Boolean);
-      drilldownState.items = dedupTracksByVideoId([], await enrichVideoDurations(seeds)).items;
+      const enriched = await enrichVideoDurations(seeds, true);
+      const musicOnly = enriched.filter(v => YMSMusicFilter.isStrictMusicVideo(v, { requireCategoryId: true })).map(v => ({ ...v, musicVerified: true }));
+      drilldownState.items = dedupTracksByVideoId([], musicOnly).items;
       drilldownState.nextToken = data.nextPageToken || null;
       renderTrackCardsList(listEl, drilldownState.items, 'drilldown', null);
       syncSearchSentinel();
@@ -7346,7 +7536,9 @@ var YouTubeLibraryModule = (() => {
 
     try {
       const res = await fetchPlaylistItemsPage(plEntry.playlistId, null, false);
-      drilldownState.items = dedupTracksByVideoId([], res.items).items;
+      const enriched = await enrichVideoDurations(res.items || [], true);
+      const musicOnly = enriched.filter(v => YMSMusicFilter.isStrictMusicVideo(v, { requireCategoryId: true })).map(v => ({ ...v, musicVerified: true }));
+      drilldownState.items = dedupTracksByVideoId([], musicOnly).items;
       drilldownState.nextToken = res.nextPageToken;
       renderTrackCardsList(listEl, drilldownState.items, 'drilldown', getDrilldownPlaylistContext());
       syncSearchSentinel();
@@ -7371,17 +7563,20 @@ var YouTubeLibraryModule = (() => {
       syncSearchSentinel();
       try {
         if (drilldownState.kind === 'channel') {
-          const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(drilldownState.id)}&type=video&order=viewCount&maxResults=15&pageToken=${encodeURIComponent(prevToken)}`;
+          const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(drilldownState.id)}&type=video&videoCategoryId=${YMSMusicFilter.MUSIC_CATEGORY_ID}&order=viewCount&maxResults=25&pageToken=${encodeURIComponent(prevToken)}`;
           const data = await YouTubeApiClient.request(url, { requireAuth: false });
           const seeds = (data.items || []).map(normalizeYouTubeTrack).filter(Boolean);
-          const enriched = await enrichVideoDurations(seeds);
-          const merged = dedupTracksByVideoId(drilldownState.items, enriched);
+          const enriched = await enrichVideoDurations(seeds, true);
+          const musicOnly = enriched.filter(v => YMSMusicFilter.isStrictMusicVideo(v, { requireCategoryId: true })).map(v => ({ ...v, musicVerified: true }));
+          const merged = dedupTracksByVideoId(drilldownState.items, musicOnly);
           drilldownState.items = merged.items;
           const nextTok = data.nextPageToken && data.nextPageToken !== prevToken ? data.nextPageToken : null;
           drilldownState.nextToken = (merged.addedCount === 0 && !nextTok) ? null : nextTok;
         } else {
           const res = await fetchPlaylistItemsPage(drilldownState.id, prevToken, false);
-          const merged = dedupTracksByVideoId(drilldownState.items, res.items);
+          const enriched = await enrichVideoDurations(res.items || [], true);
+          const musicOnly = enriched.filter(v => YMSMusicFilter.isStrictMusicVideo(v, { requireCategoryId: true })).map(v => ({ ...v, musicVerified: true }));
+          const merged = dedupTracksByVideoId(drilldownState.items, musicOnly);
           drilldownState.items = merged.items;
           const nextTok = res.nextPageToken && res.nextPageToken !== prevToken ? res.nextPageToken : null;
           drilldownState.nextToken = (merged.addedCount === 0 && !nextTok) ? null : nextTok;

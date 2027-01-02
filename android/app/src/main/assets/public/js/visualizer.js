@@ -13,8 +13,9 @@ let bufferLength = 0;
 let eqBands = [];
 let visualizerRunning = false;
 let vizRafId = null;
+const VIZ_WAVE_H = 124;
 let vizCssWidth = typeof window !== 'undefined' ? window.innerWidth : 360;
-let vizCssHeight = 124;
+let vizCssHeight = 196;
 let vizBackingW = 0;
 let vizBackingH = 0;
 let canvas = null;
@@ -26,6 +27,30 @@ const vizMidPts = Array.from({ length: VIZ_LIQUID_SEGMENTS + 1 }, () => ({ x: 0,
 const vizFrontPts = Array.from({ length: VIZ_LIQUID_SEGMENTS + 1 }, () => ({ x: 0, y: 0 }));
 const vizWavePts = Array.from({ length: 64 }, () => ({ x: 0, y: 0 }));
 const vizEchoPts = Array.from({ length: 64 }, () => ({ x: 0, y: 0 }));
+const vizExpDecay = new Float32Array(128);
+for (let _i = 0; _i < 128; _i++) vizExpDecay[_i] = Math.exp(-_i / 36);
+let _vizLiquidTrigSeg = -1;
+let _vizLiquidU = null;
+let _vizLiquidBell = null;
+let _vizLiquidTaper = null;
+let _vizLiquidDist = null;
+function ensureVizLiquidTrig(segments) {
+  if (_vizLiquidTrigSeg === segments && _vizLiquidU) return;
+  _vizLiquidTrigSeg = segments;
+  const len = segments + 1;
+  _vizLiquidU = new Float32Array(len);
+  _vizLiquidBell = new Float32Array(len);
+  _vizLiquidTaper = new Float32Array(len);
+  _vizLiquidDist = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    const u = i / segments;
+    const bell = Math.sin(u * Math.PI);
+    _vizLiquidU[i] = u;
+    _vizLiquidBell[i] = bell;
+    _vizLiquidTaper[i] = 0.35 + 0.65 * bell;
+    _vizLiquidDist[i] = Math.abs(u - 0.5) * 2;
+  }
+}
 let lastVizIdleDrawTs = 0;
 let lastVizDrawTs = 0;
 let vizFrameSkipToggle = false;
@@ -155,12 +180,14 @@ function resizeCanvas() {
   if (!canvas || !canvasCtx) return;
   const vp = getVizPerf();
   const isLiquid = visualizerStyle === 'liquid';
+  // Canvas uses filter: blur(1.4px), so matching DPR saves 36-70% GPU fill-rate on phones with identical look.
   const effectiveDprCap = isLiquid
-    ? ((vp.tier === 'high' && !vp.batterySaver) ? 1.25 : 1.0)
-    : vp.dprCap;
+    ? 1.0
+    : Math.min(vp.dprCap, 1.5);
   const dpr = Math.min(window.devicePixelRatio || 1, effectiveDprCap);
   vizCssWidth = window.innerWidth;
-  vizCssHeight = 124;
+  const renderedH = Math.round((canvas.getBoundingClientRect && canvas.getBoundingClientRect().height) || 0);
+  vizCssHeight = renderedH > 80 ? renderedH : 196;
   const nextW = Math.max(1, Math.floor(vizCssWidth * dpr));
   const nextH = Math.max(1, Math.floor(vizCssHeight * dpr));
   if (nextW !== vizBackingW || nextH !== vizBackingH) {
@@ -433,7 +460,8 @@ function drawVisualizer(now) {
     rawTreble = 0.22 + 0.14 * Math.cos(t * 7.9);
     for (let i = 0; i < vizLen; i++) {
       const wave = Math.sin(t * 6.0 + i * 0.24) * 0.5 + 0.5;
-      vizData[i] = Math.round((0.18 + 0.48 * wave * Math.exp(-i / 36)) * 255);
+      const decay = i < 128 ? vizExpDecay[i] : Math.exp(-i / 36);
+      vizData[i] = Math.round((0.18 + 0.48 * wave * decay) * 255);
     }
   } else if (isLocalPlaying) {
     analyser.getByteFrequencyData(dataArray);
@@ -488,6 +516,7 @@ function drawVisualizer(now) {
   const [sR, sG, sB] = tones.s;
   const [hlR, hlG, hlB] = tones.hl;
 
+  const waveH = Math.min(VIZ_WAVE_H, H);
   if (visualizerStyle === 'liquid') {
     const act = fluidState.activityMix;
     const bass = fluidState.smoothBass * act;
@@ -501,45 +530,46 @@ function drawVisualizer(now) {
     fluidState.phase3 += dt * 2.35 * (0.25 + act * (0.75 + treb * 2.2));
 
     const segments = vp.liquidSegments;
+    ensureVizLiquidTrig(segments);
     const stepX = W / segments;
-    const baseElevation = H * (0.20 + (1 - act) * 0.02 + bass * 0.28 + kick * 0.08);
+    const baseElevation = waveH * (0.20 + (1 - act) * 0.02 + bass * 0.28 + kick * 0.08);
     const idleBreath = Math.sin(fluidState.phase1 * 0.85) * 3.5 * (1 - act * 0.65);
 
     for (let i = 0; i <= segments; i++) {
-      const u = i / segments;
+      const u = _vizLiquidU[i];
       const x = i * stepX;
-      const centerBell = Math.sin(u * Math.PI);
-      const edgeTaper = 0.35 + 0.65 * centerBell;
+      const centerBell = _vizLiquidBell[i];
+      const edgeTaper = _vizLiquidTaper[i];
 
       let binEnergy = 0;
       if (isPlaying && vizLen > 0) {
-        const binIdx = Math.min(vizLen - 1, Math.floor(Math.abs(u - 0.5) * 2 * (vizLen * 0.55)));
+        const binIdx = Math.min(vizLen - 1, Math.floor(_vizLiquidDist[i] * (vizLen * 0.55)));
         binEnergy = (vizData[binIdx] / 255) * act;
       }
 
-      const distFromCenter = Math.abs(u - 0.5) * 2;
+      const distFromCenter = _vizLiquidDist[i];
       const soliton = Math.cos(distFromCenter * 5.2 - fluidState.phase1 * 2.4) * kick * 16 * centerBell;
 
       const amp1 = (5.5 + bass * 34 + binEnergy * 10) * edgeTaper;
       const w1 = Math.sin(u * Math.PI * 2.2 + fluidState.phase1) * amp1
                + Math.cos(u * Math.PI * 4.0 - fluidState.phase1 * 0.7) * (amp1 * 0.32)
                + soliton;
-      const y1 = H - (baseElevation * 1.12 + idleBreath + w1);
+      const y1 = waveH - (baseElevation * 1.12 + idleBreath + w1);
 
       const amp2 = (4.5 + bass * 26 + mid * 18 + binEnergy * 8) * edgeTaper;
       const w2 = Math.sin(u * Math.PI * 3.1 + fluidState.phase2) * amp2
                + Math.sin(u * Math.PI * 5.4 + fluidState.phase1 * 1.3) * (amp2 * 0.28)
                - soliton * 0.7;
-      const y2 = H - (baseElevation * 0.88 - idleBreath * 0.8 + w2);
+      const y2 = waveH - (baseElevation * 0.88 - idleBreath * 0.8 + w2);
 
       const amp3 = (3.2 + mid * 13 + treb * 16 + bass * 12) * edgeTaper;
       const w3 = Math.cos(u * Math.PI * 4.5 + fluidState.phase3) * amp3
                + Math.sin(u * Math.PI * 7.5 - fluidState.phase2 * 1.4) * (amp3 * 0.3);
-      const y3 = H - (baseElevation * 0.64 + idleBreath * 0.5 + w3);
+      const y3 = waveH - (baseElevation * 0.64 + idleBreath * 0.5 + w3);
 
-      vizBackPts[i].x = x; vizBackPts[i].y = Math.max(8, Math.min(H - 4, y1));
-      vizMidPts[i].x = x; vizMidPts[i].y = Math.max(12, Math.min(H - 3, y2));
-      vizFrontPts[i].x = x; vizFrontPts[i].y = Math.max(16, Math.min(H - 2, y3));
+      vizBackPts[i].x = x; vizBackPts[i].y = Math.max(8, Math.min(waveH - 4, y1));
+      vizMidPts[i].x = x; vizMidPts[i].y = Math.max(12, Math.min(waveH - 3, y2));
+      vizFrontPts[i].x = x; vizFrontPts[i].y = Math.max(16, Math.min(waveH - 2, y3));
     }
 
     const actBucket = Math.round(act * 12);
@@ -551,22 +581,25 @@ function drawVisualizer(now) {
       vizGradCache.liquidKey = lKey;
       const qAct = actBucket / 12;
 
-      const grad1 = canvasCtx.createLinearGradient(0, H * 0.25, 0, H);
+      const grad1 = canvasCtx.createLinearGradient(0, waveH * 0.25, 0, H);
       grad1.addColorStop(0, `rgba(${sR}, ${sG}, ${sB}, ${0.30 + qAct * 0.14})`);
-      grad1.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.02)`);
+      grad1.addColorStop(0.58, `rgba(${sR}, ${sG}, ${sB}, ${0.12 + qAct * 0.06})`);
+      grad1.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0)`);
       vizGradCache.grad1 = grad1;
       vizGradCache.stroke1 = `rgba(${sR}, ${sG}, ${sB}, ${0.34 + qAct * 0.20})`;
 
-      const grad2 = canvasCtx.createLinearGradient(0, H * 0.3, 0, H);
+      const grad2 = canvasCtx.createLinearGradient(0, waveH * 0.3, 0, H);
       grad2.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, ${0.44 + qAct * 0.20})`);
-      grad2.addColorStop(0.65, `rgba(${pR}, ${pG}, ${pB}, ${0.20 + qAct * 0.10})`);
-      grad2.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.03)`);
+      grad2.addColorStop(0.45, `rgba(${pR}, ${pG}, ${pB}, ${0.22 + qAct * 0.10})`);
+      grad2.addColorStop(0.76, `rgba(${pR}, ${pG}, ${pB}, ${0.08 + qAct * 0.04})`);
+      grad2.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0)`);
       vizGradCache.grad2 = grad2;
       vizGradCache.stroke2 = `rgba(${pR}, ${pG}, ${pB}, ${0.56 + qAct * 0.22})`;
 
-      const grad3 = canvasCtx.createLinearGradient(0, H * 0.42, 0, H);
+      const grad3 = canvasCtx.createLinearGradient(0, waveH * 0.42, 0, H);
       grad3.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, ${0.24 + qAct * 0.16})`);
-      grad3.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0.02)`);
+      grad3.addColorStop(0.62, `rgba(${pR}, ${pG}, ${pB}, ${0.08 + qAct * 0.05})`);
+      grad3.addColorStop(1, `rgba(${pR}, ${pG}, ${pB}, 0)`);
       vizGradCache.grad3 = grad3;
       vizGradCache.stroke3 = `rgba(${hlR}, ${hlG}, ${hlB}, ${0.42 + qAct * 0.24})`;
     }
@@ -602,14 +635,16 @@ function drawVisualizer(now) {
     const barWidth = Math.max(2.5, (W - totalGap - 18) / barCount);
     const startX = (W - (barCount * barWidth + totalGap)) * 0.5;
     const barEase = 1 - Math.exp(-dt * 16.0);
+    const barBaseY = Math.min(H, waveH + 34);
 
-    const bKey = `${H}:${pR},${pG},${pB}:${sR},${sG},${sB}:${hlR},${hlG},${hlB}`;
+    const bKey = `${H}:${pR >> 2},${pG >> 2},${pB >> 2}:${sR >> 2},${sG >> 2},${sB >> 2}:${hlR >> 2},${hlG >> 2},${hlB >> 2}`;
     if (vizGradCache.barsKey !== bKey) {
       vizGradCache.barsKey = bKey;
-      const barGrad = canvasCtx.createLinearGradient(0, H * 0.18, 0, H);
+      const barGrad = canvasCtx.createLinearGradient(0, waveH * 0.18, 0, barBaseY);
       barGrad.addColorStop(0, `rgba(${hlR}, ${hlG}, ${hlB}, 0.76)`);
-      barGrad.addColorStop(0.55, `rgba(${pR}, ${pG}, ${pB}, 0.58)`);
-      barGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.20)`);
+      barGrad.addColorStop(0.50, `rgba(${pR}, ${pG}, ${pB}, 0.54)`);
+      barGrad.addColorStop(0.80, `rgba(${sR}, ${sG}, ${sB}, 0.18)`);
+      barGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0)`);
       vizGradCache.barGrad = barGrad;
     }
     canvasCtx.fillStyle = vizGradCache.barGrad;
@@ -620,13 +655,14 @@ function drawVisualizer(now) {
     for (let i = 0; i < barCount; i++) {
       const targetVal = isPlaying ? (vizData[i] / 255) : 0;
       fluidState.smoothBars[i] += (targetVal - fluidState.smoothBars[i]) * barEase;
-      const barHeight = Math.max(3, fluidState.smoothBars[i] * H * 0.74 * fluidState.activityMix);
+      const barHeight = Math.max(3, fluidState.smoothBars[i] * waveH * 0.74 * fluidState.activityMix);
       const x = startX + i * (barWidth + 3.5);
-      const y = H - barHeight;
+      const y = waveH - barHeight;
+      const drawH = barBaseY - y;
       if (useRoundRect) {
-        canvasCtx.roundRect(x, y, barWidth, barHeight, [r, r, 0, 0]);
+        canvasCtx.roundRect(x, y, barWidth, drawH, [r, r, 0, 0]);
       } else {
-        canvasCtx.rect(x, y, barWidth, barHeight);
+        canvasCtx.rect(x, y, barWidth, drawH);
       }
     }
     canvasCtx.fill();
@@ -636,18 +672,19 @@ function drawVisualizer(now) {
     for (let i = 0; i < sliceCount; i++) {
       const x = (i / (sliceCount - 1)) * W;
       const norm = isPlaying ? ((vizData[i] / 255) - 0.35) * fluidState.activityMix : 0;
-      const y = H * 0.60 - norm * H * 0.58;
-      const yEcho = H * 0.64 - norm * H * 0.44;
-      vizWavePts[i].x = x; vizWavePts[i].y = Math.max(8, Math.min(H - 6, y));
-      vizEchoPts[i].x = x; vizEchoPts[i].y = Math.max(12, Math.min(H - 4, yEcho));
+      const y = waveH * 0.60 - norm * waveH * 0.58;
+      const yEcho = waveH * 0.64 - norm * waveH * 0.44;
+      vizWavePts[i].x = x; vizWavePts[i].y = Math.max(8, Math.min(waveH - 6, y));
+      vizEchoPts[i].x = x; vizEchoPts[i].y = Math.max(12, Math.min(waveH - 4, yEcho));
     }
 
-    const wKey = `${H}:${pR},${pG},${pB}:${sR},${sG},${sB}:${hlR},${hlG},${hlB}`;
+    const wKey = `${H}:${pR >> 2},${pG >> 2},${pB >> 2}:${sR >> 2},${sG >> 2},${sB >> 2}:${hlR >> 2},${hlG >> 2},${hlB >> 2}`;
     if (vizGradCache.waveKey !== wKey) {
       vizGradCache.waveKey = wKey;
-      const waveGrad = canvasCtx.createLinearGradient(0, H * 0.22, 0, H);
+      const waveGrad = canvasCtx.createLinearGradient(0, waveH * 0.22, 0, H);
       waveGrad.addColorStop(0, `rgba(${pR}, ${pG}, ${pB}, 0.28)`);
-      waveGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0.02)`);
+      waveGrad.addColorStop(0.62, `rgba(${sR}, ${sG}, ${sB}, 0.08)`);
+      waveGrad.addColorStop(1, `rgba(${sR}, ${sG}, ${sB}, 0)`);
       vizGradCache.waveGrad = waveGrad;
       vizGradCache.waveStrokeEcho = `rgba(${sR}, ${sG}, ${sB}, 0.44)`;
       vizGradCache.waveStrokeMain = `rgba(${hlR}, ${hlG}, ${hlB}, 0.78)`;

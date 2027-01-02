@@ -2387,7 +2387,7 @@ function toggleLocalSongSelection(songKey) {
       const cb = card.querySelector('.pa-pl-checkbox');
       if (cb) {
         cb.classList.toggle('checked', checked);
-        cb.innerText = checked ? '✓' : '';
+        if (cb.textContent) cb.textContent = '';
       }
     }
   });
@@ -2585,7 +2585,7 @@ function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
 
   const checkbox = document.createElement('span');
   checkbox.className = `pa-pl-checkbox${isSelected ? ' checked' : ''}`;
-  checkbox.innerText = isSelected ? '✓' : '';
+  if (checkbox.textContent) checkbox.textContent = '';
 
   const left = document.createElement('div');
   left.className = 'song-card-left';
@@ -2619,7 +2619,7 @@ function buildLocalSongCardEl(song, queueSongs = null, queueTitle = '') {
   right.style.cssText = 'display:flex; align-items:center; gap:4px; flex-shrink:0;';
   right.innerHTML = `
     <div class="eq-wave ${isCurrent && isLocalPlaying ? 'playing' : ''}" data-song-id="${song.id}"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
-    <button type="button" class="pa-song-menu-btn" data-song-id="${song.id}" style="background:none; border:none; color:var(--outline); font-size:20px; padding:6px 8px; cursor:pointer;" title="Tùy chọn">⋮</button>
+    <button type="button" class="pa-song-menu-btn" data-song-id="${song.id}" style="background:none; border:none; color:var(--outline); padding:6px 8px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;" title="Tùy chọn" aria-label="Tùy chọn">${ymsIcon('moreVertical', 19)}</button>
   `;
 
   card.appendChild(left);
@@ -2642,12 +2642,12 @@ function renderGroupCategoryCard(group, category, idx) {
   const folderChip = category === 'folders'
     ? `<span class="pa-folder-chip"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></span>`
     : (category === 'genres'
-      ? `<span class="pa-folder-chip" style="font-size:9px; font-weight:900;">♪</span>`
+      ? `<span class="pa-folder-chip" style="display:inline-flex; align-items:center; justify-content:center;">${ymsIcon('musicNote', 10)}</span>`
       : '');
 
   card.innerHTML = `
     <div class="pa-cat-thumb${isArtist ? ' is-circle' : ''}">
-      <img src="${escapeHtml(coverSrc)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+      <img src="${escapeHtml(coverSrc)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
       ${folderChip}
     </div>
     <div class="pa-pl-info">
@@ -2694,7 +2694,7 @@ function renderAlbumGridCard(group, idx) {
 
   card.innerHTML = `
     <div class="pa-pl-mosaic">
-      <img src="${escapeHtml(coverSrc)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+      <img src="${escapeHtml(coverSrc)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
       <span class="pa-pl-grid-badge">${group.songs.length} bài</span>
       <button type="button" class="pa-pl-grid-play-fab" title="Phát album">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px;"><path d="M8 5v14l11-7z"/></svg>
@@ -2748,8 +2748,7 @@ function patchLibraryRenderedSelectionAndActive(box) {
     const cb = card.querySelector('.pa-pl-checkbox');
     if (cb) {
       cb.classList.toggle('checked', isSel);
-      const nextChk = isSel ? '✓' : '';
-      if (cb.innerText !== nextChk) cb.innerText = nextChk;
+      if (cb.textContent) cb.textContent = '';
     }
     const titleEl = card.querySelector('.song-card-title');
     if (titleEl && titleEl.style.color) titleEl.style.color = '';
@@ -2834,7 +2833,7 @@ function renderLibraryViewBase(expandAll = false) {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
         <span>${catBackNames[d.category] || 'Danh mục'}</span>
       </button>
-      <span style="font-size:11px; font-weight:800; color:var(--outline);">⇅ ${sortLabelMap[libTrackSortMode] || 'A-Z'}</span>
+      <span style="font-size:11px; font-weight:800; color:var(--outline); display:inline-flex; align-items:center; gap:3px;">${ymsIcon('sortArrows', 12)} ${sortLabelMap[libTrackSortMode] || 'A-Z'}</span>
     `;
     wrap.appendChild(backBar);
 
@@ -3028,7 +3027,7 @@ function renderLibraryViewBase(expandAll = false) {
 
   const header = document.createElement('div');
   header.className = 'pa-pl-summary';
-  header.innerHTML = `<span>${currentLibCategory === 'favs' ? 'Bài hát yêu thích' : 'Tất cả bài hát'} (${filtered.length})</span><span>⇅ ${sortLabelMap[libTrackSortMode] || 'A-Z'}</span>`;
+  header.innerHTML = `<span>${currentLibCategory === 'favs' ? 'Bài hát yêu thích' : 'Tất cả bài hát'} (${filtered.length})</span><span style="display:inline-flex; align-items:center; gap:3px;">${ymsIcon('sortArrows', 12)} ${sortLabelMap[libTrackSortMode] || 'A-Z'}</span>`;
   frag.appendChild(header);
 
   const listContainer = document.createElement('div');

@@ -3649,8 +3649,8 @@ function applySpotifyLyricStyleUI(enabled) {
   const pillLabel = document.getElementById('lrc-mode-pill-label');
   if (pillBtn) pillBtn.classList.toggle('active', !!enabled);
   if (pillIcon && !pillIcon.querySelector('svg')) {
-    const nextGlyph = enabled ? '✦' : '☰';
-    if (pillIcon.innerText !== nextGlyph) pillIcon.innerText = nextGlyph;
+    const nextHtml = enabled ? ymsIcon('sparkles', 13) : ymsIcon('lines', 13);
+    if (pillIcon.innerHTML !== nextHtml) pillIcon.innerHTML = nextHtml;
   }
   if (pillLabel && pillLabel.innerText !== (enabled ? 'Spotify' : 'Lời thường')) pillLabel.innerText = enabled ? 'Spotify' : 'Lời thường';
 }

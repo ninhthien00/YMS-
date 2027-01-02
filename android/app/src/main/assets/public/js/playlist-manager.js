@@ -277,7 +277,7 @@ function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup =
   if (pl.customCover) {
     return `
       <div class="pa-pl-mosaic ${extraClass}">
-        <img src="${escapeHtml(pl.customCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        <img src="${escapeHtml(pl.customCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
         ${overlayHtml}
       </div>
     `;
@@ -287,7 +287,7 @@ function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup =
   if (uniqueCovers.length >= 4) {
     return `
       <div class="pa-pl-mosaic is-collage ${extraClass}">
-        ${uniqueCovers.slice(0, 4).map(src => `<img src="${escapeHtml(src)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">`).join('')}
+        ${uniqueCovers.slice(0, 4).map(src => `<img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">`).join('')}
         ${overlayHtml}
       </div>
     `;
@@ -295,7 +295,7 @@ function buildPlaylistMosaicHtml(pl, extraClass = '', overlayHtml = '', lookup =
   if (uniqueCovers.length > 0) {
     return `
       <div class="pa-pl-mosaic ${extraClass}">
-        <img src="${escapeHtml(uniqueCovers[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        <img src="${escapeHtml(uniqueCovers[0])}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
         ${overlayHtml}
       </div>
     `;
@@ -366,7 +366,7 @@ function openAddCurrentToPlaylist() {
   if (typeof UnifiedPlaybackController !== 'undefined' && UnifiedPlaybackController.getActiveSource() === 'youtube') {
     const yt = (typeof YouTubeEngine !== 'undefined') ? YouTubeEngine.getCurrentTrack() : null;
     if (!yt) {
-      showToast('Chưa có bài hát nào đang phát');
+      showToast('Chưa có bài đang phát');
       return;
     }
     openAddTrackToPlaylistModal(buildUnifiedTrackDescriptorFromYouTube(yt));
@@ -376,7 +376,7 @@ function openAddCurrentToPlaylist() {
     openAddTrackToPlaylistModal(buildUnifiedTrackDescriptorFromLocal(allSongs[curIndex]));
     return;
   }
-  showToast('Chưa có bài hát nào đang phát');
+  showToast('Chưa có bài đang phát');
 }
 
 function sheetAddToPlaylist() {
@@ -408,7 +408,7 @@ function addTrackToPlaylistById(playlistId, trackDescriptor) {
     if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
     renderPlaylistPickerList();
     if (currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
-    showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Các bài đã có trong "${pl.name}"`);
+    showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Đã có trong "${pl.name}"`);
     vibrate();
     return;
   }
@@ -420,7 +420,7 @@ function addTrackToPlaylistById(playlistId, trackDescriptor) {
       : (it.source === 'local' && it.key === trackDescriptor.key)
   );
   if (exists) {
-    showToast(`Bài hát đã có trong "${pl.name}"`);
+    showToast(`Đã có trong "${pl.name}"`);
     return;
   }
   pl.items.push({ ...trackDescriptor });
@@ -437,7 +437,7 @@ function createPlaylistAndAddPending() {
   const input = document.getElementById('new-playlist-name-input');
   const name = String(input?.value || '').trim().replace(/\s+/g, ' ');
   if (!name) {
-    showToast('Vui lòng nhập tên playlist');
+    showToast('Nhập tên playlist');
     return;
   }
   const existing = findPlaylistByNameNormalized(name);
@@ -446,7 +446,7 @@ function createPlaylistAndAddPending() {
     if (pendingTrackForPlaylist || (Array.isArray(pendingBatchTracksForPlaylist) && pendingBatchTracksForPlaylist.length > 0)) {
       addTrackToPlaylistById(existing.id, pendingTrackForPlaylist);
     } else {
-      showToast(`Playlist "${existing.name}" đã tồn tại`);
+      showToast(`"${existing.name}" đã tồn tại`);
     }
     return;
   }
@@ -469,7 +469,7 @@ function createPlaylistAndAddPending() {
   } else {
     renderPlaylistPickerList();
     if (currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
-    showToast(`Đã tạo playlist "${name}"`);
+    showToast(`Đã tạo "${name}"`);
   }
 }
 
@@ -477,7 +477,7 @@ function renderPlaylistPickerList() {
   const listEl = document.getElementById('playlist-picker-list');
   if (!listEl) return;
   if (!ymsPlaylists.length) {
-    listEl.innerHTML = '<div style="text-align:center; padding:14px; font-size:12px; color:var(--outline);">Chưa có playlist nào. Tạo playlist mới ở trên!</div>';
+    listEl.innerHTML = '<div style="text-align:center; padding:14px; font-size:12px; color:var(--outline);">Chưa có playlist</div>';
     return;
   }
   listEl.innerHTML = ymsPlaylists.map(pl => `
@@ -535,7 +535,7 @@ function renderPlaylistEditorCoverStrip(pl = null) {
     const isAct = selectedEditorCoverUrl === src;
     stripHtml += `
       <div class="pa-cover-opt ${isAct ? 'active' : ''}" data-src="${escapeHtml(src)}" onclick="selectEditorCoverOption(this.dataset.src, this)">
-        <img src="${escapeHtml(src)}" alt="" onerror="this.onerror=null;this.src=defaultSvgCover;">
+        <img src="${escapeHtml(src)}" alt="" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
       </div>
     `;
   });
@@ -596,13 +596,13 @@ function handleCustomPlaylistCoverUpload(input) {
         selectedEditorCoverUrl = canvas.toDataURL('image/jpeg', 0.84);
         const pl = editingPlaylistId ? ymsPlaylists.find(p => p.id === editingPlaylistId) : null;
         renderPlaylistEditorCoverStrip(pl);
-        showToast('Đã chọn ảnh bìa tùy chỉnh');
+        showToast('Đã chọn ảnh bìa');
         vibrate();
       } catch (e) {
-        showToast('Không thể xử lý ảnh đã chọn');
+        showToast('Không xử lý được ảnh');
       }
     };
-    img.onerror = () => showToast('Định dạng ảnh không hợp lệ');
+    img.onerror = () => showToast('Ảnh không hợp lệ');
     img.src = String(reader.result || '');
   };
   reader.readAsDataURL(file);
@@ -612,12 +612,12 @@ function savePlaylistEditorModal() {
   const name = String(document.getElementById('pl-edit-name')?.value || '').trim().replace(/\s+/g, ' ');
   const desc = String(document.getElementById('pl-edit-desc')?.value || '').trim();
   if (!name) {
-    showToast('Vui lòng nhập tên playlist');
+    showToast('Nhập tên playlist');
     return;
   }
   const duplicate = findPlaylistByNameNormalized(name, editingPlaylistId);
   if (duplicate) {
-    showToast(`Tên playlist "${duplicate.name}" đã tồn tại`);
+    showToast(`"${duplicate.name}" đã tồn tại`);
     return;
   }
 
@@ -652,7 +652,7 @@ function savePlaylistEditorModal() {
     if (currentLibCategory === 'playlists') {
       openPlaylistDetailView(newPl.id);
     }
-    showToast(`Đã tạo playlist "${name}"`);
+    showToast(`Đã tạo "${name}"`);
     vibrate();
   }
 }
@@ -697,7 +697,7 @@ function deleteYmsPlaylist(playlistId, e) {
     lastPlaylistNavDirection = 'back';
   }
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast(`Đã xóa playlist "${target.name}"`);
+  showToast(`Đã xóa "${target.name}"`);
   vibrate();
 }
 
@@ -789,10 +789,10 @@ async function plTrackCtxAction(action) {
     await playPlaylistTrack(pl.id, ref.origIdx);
   } else if (action === 'play_next') {
     const added = (typeof UnifiedPlaybackController !== 'undefined') ? await UnifiedPlaybackController.enqueueTracks([item], true) : 0;
-    if (added) showToast(`Sẽ phát tiếp theo: "${item.title}"`);
+    if (added) showToast(`Phát tiếp: "${item.title}"`);
   } else if (action === 'queue') {
     const added = (typeof UnifiedPlaybackController !== 'undefined') ? await UnifiedPlaybackController.enqueueTracks([item], false) : 0;
-    if (added) showToast(`Đã thêm "${item.title}" vào hàng đợi`);
+    if (added) showToast(`Đã thêm "${item.title}"`);
   } else if (action === 'copy_to_pl') {
     openAddTrackToPlaylistModal({ ...item });
   } else if (action === 'move_top') {
@@ -804,7 +804,7 @@ async function plTrackCtxAction(action) {
       saveYmsPlaylists();
       if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
       if (typeof renderLibraryView === 'function') renderLibraryView();
-      showToast('Đã đưa bài hát lên đầu playlist');
+      showToast('Đã đưa lên đầu');
     }
   } else if (action === 'remove') {
     removeItemFromPlaylist(pl.id, ref.origIdx);
@@ -854,7 +854,7 @@ function clearAllLibFilters() {
   safeSetStorage('yms_lib_genre_filter', 'all');
   if (typeof closeAllOverlays === 'function') closeAllOverlays();
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast('Đã xóa bộ lọc thư viện');
+  showToast('Đã xóa bộ lọc');
   vibrate();
 }
 
@@ -914,7 +914,7 @@ function getFavoritePlaylistSnapshot(kw = '') {
 async function playFavoritesPlaylist(forceShuffle = false) {
   const snap = getFavoritePlaylistSnapshot('');
   if (!snap.allItems.length) {
-    showToast('Chưa có bài hát yêu thích nào');
+    showToast('Chưa có bài yêu thích');
     return;
   }
   let startIdx = 0;
@@ -933,7 +933,7 @@ async function playFavoritesPlaylist(forceShuffle = false) {
   if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   await UnifiedPlaybackController.playUnifiedItem(snap.allItems[startIdx], snap.allItems, startIdx, FAVORITES_PLAYLIST_ID, 'Bài hát yêu thích');
   if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-  showToast(forceShuffle ? 'Trộn phát Bài hát yêu thích' : 'Đang phát Bài hát yêu thích');
+  showToast(forceShuffle ? 'Trộn bài yêu thích' : 'Phát bài yêu thích');
   vibrate();
 }
 
@@ -954,7 +954,7 @@ function removeTrackFromFavoritesInView(favKey, e) {
     updateFavUI(favKey);
   }
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast('Đã bỏ khỏi Yêu thích');
+  showToast('Đã bỏ thích');
   vibrate();
 }
 
@@ -1017,9 +1017,9 @@ function openLibOptionsSheet(mode = 'tracks') {
       <button type="button" class="pa-opt-chip ${playlistViewMode === 'grid' ? 'active' : ''}" onclick="if(playlistViewMode!=='grid') togglePlaylistViewMode(); closeAllOverlays();">Thẻ lưới</button>
     </div>`;
     html += `<div class="pa-opt-section-title">Thao tác</div><div class="pa-opt-chips">
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(false)">▶ Phát tất cả</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(true)">🔀 Trộn tất cả</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); togglePlaylistHubMultiSelectMode()">☑ Chọn nhiều Playlist</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(false)">${ymsIcon('play', 12)} Phát tất cả</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); playAllPlaylistsLibrary(true)">${ymsIcon('shuffle', 13)} Trộn tất cả</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); togglePlaylistHubMultiSelectMode()">${ymsIcon('checkSquare', 13)} Chọn nhiều Playlist</button>
     </div>`;
   } else if (mode === 'playlist_detail' && activePlaylistDetailId && activePlaylistDetailId !== FAVORITES_PLAYLIST_ID) {
     const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
@@ -1040,8 +1040,8 @@ function openLibOptionsSheet(mode = 'tracks') {
     html += `<div class="pa-opt-section-title">Thao tác nhanh</div><div class="pa-opt-chips">
       <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); openPlaylistBatchAddModal('${escapeHtml(activePlaylistDetailId)}')">+ Thêm nhiều bài</button>
       <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); enqueueEntirePlaylist('${escapeHtml(activePlaylistDetailId)}')">+ Hàng đợi</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); openPlaylistEditorModal('${escapeHtml(activePlaylistDetailId)}')">✎ Sửa tên &amp; ảnh bìa</button>
-      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); cycleRepeatFromPlaylist()">🔁 Chế độ lặp</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); openPlaylistEditorModal('${escapeHtml(activePlaylistDetailId)}')">${ymsIcon('edit', 13)} Sửa tên &amp; ảnh bìa</button>
+      <button type="button" class="pa-opt-chip" onclick="closeAllOverlays(); cycleRepeatFromPlaylist()">${ymsIcon('repeat', 13)} Chế độ lặp</button>
     </div>`;
   } else {
     const isGroupMode = (mode === 'groups');
@@ -1113,7 +1113,7 @@ function openLibOptionsSheet(mode = 'tracks') {
       ? hasActiveLibFilters()
       : (libFormatFilter !== 'all' || (typeof libGenreFilter !== 'undefined' && libGenreFilter !== 'all'));
     html += `<div class="pa-opt-footer-actions">
-      <button type="button" class="pa-opt-clear-btn ${filterActive ? 'is-ready' : ''}" onclick="clearAllLibFilters()">✕ Xóa bộ lọc</button>
+      <button type="button" class="pa-opt-clear-btn ${filterActive ? 'is-ready' : ''}" onclick="clearAllLibFilters()">${ymsIcon('close', 14)} Xóa bộ lọc</button>
     </div>`;
   }
 
@@ -1132,7 +1132,7 @@ function openLibOptionsSheet(mode = 'tracks') {
 async function playEntirePlaylist(playlistId, forceShuffle = false) {
   const pl = ymsPlaylists.find(p => p.id === playlistId);
   if (!pl || !pl.items.length) {
-    showToast('Playlist đang trống — hãy thêm bài hát trước');
+    showToast('Playlist trống');
     return;
   }
   pl.lastPlayedAt = Date.now();
@@ -1173,7 +1173,7 @@ async function playAllPlaylistsLibrary(forceShuffle = false) {
     }
   }
   if (!merged.length) {
-    showToast('Chưa có bài hát nào trong các Playlist');
+    showToast('Playlist trống');
     return;
   }
   let startIdx = 0;
@@ -1194,18 +1194,18 @@ async function playAllPlaylistsLibrary(forceShuffle = false) {
   if (typeof syncPlayerMoreMenuState === 'function') syncPlayerMoreMenuState();
   await UnifiedPlaybackController.playUnifiedItem(merged[startIdx], merged, startIdx, null, 'Tất cả Playlist');
   if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-  showToast(forceShuffle ? `Trộn phát ${merged.length} bài từ Playlist` : `Đang phát ${merged.length} bài từ Playlist`);
+  showToast(forceShuffle ? `Trộn ${merged.length} bài` : `Phát ${merged.length} bài`);
   vibrate();
 }
 
 async function enqueueEntirePlaylist(playlistId) {
   const pl = ymsPlaylists.find(p => p.id === playlistId);
   if (!pl || !pl.items.length) {
-    showToast('Playlist đang trống');
+    showToast('Playlist trống');
     return;
   }
   const added = await UnifiedPlaybackController.enqueueTracks(pl.items, false);
-  showToast(`Đã thêm ${added} bài từ "${pl.name}" vào hàng đợi`);
+  showToast(`Đã thêm ${added} bài`);
   vibrate();
 }
 
@@ -1234,7 +1234,7 @@ function removeItemFromPlaylist(playlistId, itemIdx, e) {
   saveYmsPlaylists();
   if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
   if (typeof renderLibraryView === 'function') renderLibraryView();
-  showToast('Đã xóa bài khỏi playlist');
+  showToast('Đã xóa khỏi playlist');
 }
 
 /* --------------------------------------------------------------------------
@@ -1301,7 +1301,7 @@ function cyclePlaylistDetailSort(playlistId) {
   const nextMode = modes[(modes.indexOf(playlistDetailSortMode) + 1) % modes.length];
   applyPlaylistDetailSortMode(playlistId, nextMode);
   const labels = { alpha: 'Tên bài A-Z', artist: 'Nghệ sĩ A-Z', duration: 'Thời lượng giảm dần' };
-  showToast(`Đã sắp xếp theo ${labels[nextMode]}`);
+  showToast(`Sắp xếp: ${labels[nextMode]}`);
 }
 
 /* --------------------------------------------------------------------------
@@ -1340,7 +1340,7 @@ function updateUnifiedMultiSelectBarUI() {
     const selCount = selectedPlaylistTrackIndices.size;
     if (countLbl) countLbl.innerText = `Đã chọn ${selCount}/${total} bài`;
     if (selAllBtn) selAllBtn.innerText = (selCount > 0 && selCount === total) ? 'Bỏ chọn' : 'Chọn tất cả';
-    if (slot4Icon) slot4Icon.innerText = '↑';
+    if (slot4Icon) slot4Icon.innerHTML = ymsIcon('arrowUp', 15);
     if (slot4Lbl) slot4Lbl.innerText = 'Lên đầu';
     if (delLbl) delLbl.innerText = 'Xóa khỏi PL';
   } else if (ctx === 'playlist_hub') {
@@ -1348,7 +1348,7 @@ function updateUnifiedMultiSelectBarUI() {
     const selCount = selectedPlaylistIds.size;
     if (countLbl) countLbl.innerText = `Đã chọn ${selCount}/${total} playlist`;
     if (selAllBtn) selAllBtn.innerText = (selCount > 0 && selCount === total) ? 'Bỏ chọn' : 'Chọn tất cả';
-    if (slot4Icon) slot4Icon.innerText = '⧉';
+    if (slot4Icon) slot4Icon.innerHTML = ymsIcon('copy', 15);
     if (slot4Lbl) slot4Lbl.innerText = 'Nhân bản';
     if (delLbl) delLbl.innerText = 'Xóa PL';
   } else if (ctx === 'local') {
@@ -1357,7 +1357,7 @@ function updateUnifiedMultiSelectBarUI() {
     const selCount = selectedLocalSongKeys.size;
     if (countLbl) countLbl.innerText = `Đã chọn ${selCount}/${total} bài`;
     if (selAllBtn) selAllBtn.innerText = (total > 0 && selCount >= total) ? 'Bỏ chọn' : 'Chọn tất cả';
-    if (slot4Icon) slot4Icon.innerText = '♥';
+    if (slot4Icon) slot4Icon.innerHTML = ymsIcon('heart', 15);
     if (slot4Lbl) slot4Lbl.innerText = 'Yêu thích';
     if (delLbl) delLbl.innerText = 'Gỡ khỏi TV';
   }
@@ -1409,7 +1409,7 @@ async function handleMultiSelectAction(action) {
   if (ctx === 'playlist_hub') {
     const pickedPlaylists = ymsPlaylists.filter(p => selectedPlaylistIds.has(p.id));
     if (!pickedPlaylists.length) {
-      showToast('Hãy chọn ít nhất 1 playlist');
+      showToast('Chọn ít nhất 1 playlist');
       return;
     }
     const mergedItems = [];
@@ -1421,18 +1421,18 @@ async function handleMultiSelectAction(action) {
       });
     });
     if (action === 'play') {
-      if (!mergedItems.length) { showToast('Các playlist đã chọn đang trống'); return; }
+      if (!mergedItems.length) { showToast('Playlist trống'); return; }
       exitPlaylistHubMultiSelectMode(false);
       await UnifiedPlaybackController.playUnifiedItem(mergedItems[0], mergedItems, 0, null, `${pickedPlaylists.length} Playlist đã chọn`);
       if (typeof setTab === 'function') setTab('player', document.querySelectorAll('.nav-item')[0]);
-      showToast(`Đang phát ${mergedItems.length} bài từ ${pickedPlaylists.length} playlist`);
+      showToast(`Phát ${mergedItems.length} bài`);
     } else if (action === 'queue') {
-      if (!mergedItems.length) { showToast('Các playlist đã chọn đang trống'); return; }
+      if (!mergedItems.length) { showToast('Playlist trống'); return; }
       const added = await UnifiedPlaybackController.enqueueTracks(mergedItems, false);
       exitPlaylistHubMultiSelectMode(false);
-      showToast(`Đã thêm ${added} bài vào hàng đợi`);
+      showToast(`Đã thêm ${added} bài`);
     } else if (action === 'playlist') {
-      if (!mergedItems.length) { showToast('Các playlist đã chọn đang trống'); return; }
+      if (!mergedItems.length) { showToast('Playlist trống'); return; }
       openAddMultipleTracksToPlaylistModal(mergedItems);
     } else if (action === 'slot4') {
       pickedPlaylists.forEach(pl => duplicateYmsPlaylist(pl.id));
@@ -1465,7 +1465,7 @@ async function handleMultiSelectAction(action) {
   if (ctx === 'local') {
     const pickedSongs = getSelectedLocalSongsOrdered();
     if (!pickedSongs.length) {
-      showToast('Hãy chọn ít nhất 1 bài hát');
+      showToast('Chọn ít nhất 1 bài');
       return;
     }
     if (action === 'play') {
@@ -1475,7 +1475,7 @@ async function handleMultiSelectAction(action) {
       const descs = pickedSongs.map(buildUnifiedTrackDescriptorFromLocal);
       const added = await UnifiedPlaybackController.enqueueTracks(descs, false);
       exitLocalMultiSelectMode(false);
-      showToast(`Đã thêm ${added} bài vào hàng đợi`);
+      showToast(`Đã thêm ${added} bài`);
     } else if (action === 'playlist') {
       const descs = pickedSongs.map(buildUnifiedTrackDescriptorFromLocal);
       openAddMultipleTracksToPlaylistModal(descs);
@@ -1487,7 +1487,7 @@ async function handleMultiSelectAction(action) {
       safeSetStorage('yms_favs', JSON.stringify(Array.from(favorites)));
       if (curIndex >= 0 && allSongs[curIndex] && typeof updateFavUI === 'function') updateFavUI(allSongs[curIndex].fileName);
       exitLocalMultiSelectMode(false);
-      showToast(favAdded > 0 ? `Đã thêm ${favAdded} bài vào Yêu thích ♥` : 'Các bài đã nằm trong Yêu thích ♥');
+      showToast(favAdded > 0 ? `Đã thích ${favAdded} bài` : 'Đã nằm trong Yêu thích');
     } else if (action === 'delete') {
       const keys = pickedSongs.map(s => s.key);
       exitLocalMultiSelectMode(true);
@@ -1530,7 +1530,7 @@ function togglePlaylistHubSelection(playlistId) {
     const cb = card.querySelector('.pa-pl-grid-check, .pa-pl-checkbox');
     if (cb) {
       cb.classList.toggle('checked', checked);
-      cb.innerText = checked ? '✓' : '';
+      if (cb.textContent) cb.textContent = '';
     }
   }
   updateUnifiedMultiSelectBarUI();
@@ -1577,7 +1577,7 @@ function togglePlaylistTrackSelection(idx) {
     const cb = row.querySelector('.pa-pl-checkbox');
     if (cb) {
       cb.classList.toggle('checked', checked);
-      cb.innerText = checked ? '✓' : '';
+      if (cb.textContent) cb.textContent = '';
     }
   }
   updateUnifiedMultiSelectBarUI();
@@ -1609,7 +1609,7 @@ function getSelectedPlaylistItemsOrdered() {
 async function batchPlaySelectedTracks() {
   const picked = getSelectedPlaylistItemsOrdered();
   if (!picked.length) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   exitPlaylistMultiSelectMode(false);
@@ -1621,7 +1621,7 @@ async function batchPlaySelectedTracks() {
 async function batchEnqueueSelectedTracks() {
   const picked = getSelectedPlaylistItemsOrdered();
   if (!picked.length) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   const added = await UnifiedPlaybackController.enqueueTracks(picked, false);
@@ -1632,7 +1632,7 @@ async function batchEnqueueSelectedTracks() {
 function batchCopySelectedToOtherPlaylist() {
   const picked = getSelectedPlaylistItemsOrdered();
   if (!picked.length) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   openAddMultipleTracksToPlaylistModal(picked);
@@ -1641,7 +1641,7 @@ function batchCopySelectedToOtherPlaylist() {
 function batchMoveSelectedToTop() {
   const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
   if (!pl || !selectedPlaylistTrackIndices.size) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   const selSet = new Set(selectedPlaylistTrackIndices);
@@ -1657,13 +1657,13 @@ function batchMoveSelectedToTop() {
   saveYmsPlaylists();
   if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
   exitPlaylistMultiSelectMode(false);
-  showToast(`Đã đưa ${topItems.length} bài lên đầu danh sách`);
+  showToast(`Đã đưa ${topItems.length} bài lên đầu`);
 }
 
 function batchRemoveSelectedTracks() {
   const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
   if (!pl || !selectedPlaylistTrackIndices.size) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
   const count = selectedPlaylistTrackIndices.size;
@@ -1787,7 +1787,7 @@ function attachPlaylistTrackDragHandlers(handleEl, rowEl, playlistId, fromIdx) {
         saveYmsPlaylists();
         if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
         if (typeof renderLibraryView === 'function') renderLibraryView();
-        showToast('Đã cập nhật thứ tự bài hát');
+        showToast('Đã lưu thứ tự');
         vibrate();
       }
     };
@@ -1926,7 +1926,7 @@ function renderPlaylistBatchAddList() {
   updateBatchAddFooterUI();
 
   if (!filtered.length) {
-    listEl.innerHTML = '<div style="text-align:center; padding:24px 12px; color:var(--outline); font-size:12.5px;">Không tìm thấy bài hát phù hợp. Hãy thêm nhạc Local hoặc tìm bài trên tab YouTube trước!</div>';
+    listEl.innerHTML = '<div style="text-align:center; padding:24px 12px; color:var(--outline); font-size:12.5px;">Không tìm thấy bài phù hợp</div>';
     return;
   }
 
@@ -1950,8 +1950,8 @@ function renderPlaylistBatchAddList() {
     if (d.source === 'youtube') metaParts.push('YouTube');
 
     row.innerHTML = `
-      <span class="pa-pl-checkbox always-show ${isChecked ? 'checked' : ''}">${isChecked ? '✓' : ''}</span>
-      <img class="pa-pl-track-thumb" style="width:40px; height:40px; min-width:40px;" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+      <span class="pa-pl-checkbox always-show ${isChecked ? 'checked' : ''}"></span>
+      <img class="pa-pl-track-thumb" style="width:40px; height:40px; min-width:40px;" src="${escapeHtml(art)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
       <div class="pa-pl-track-meta">
         <span class="pa-pl-track-title" style="font-size:13.5px;">${escapeHtml(d.title)}</span>
         <span class="pa-pl-track-sub">${escapeHtml(metaParts.join(' · '))}</span>
@@ -1973,7 +1973,7 @@ function renderPlaylistBatchAddList() {
       const cb = row.querySelector('.pa-pl-checkbox');
       if (cb) {
         cb.classList.toggle('checked', nowChecked);
-        cb.innerText = nowChecked ? '✓' : '';
+        if (cb.textContent) cb.textContent = '';
       }
       updateBatchAddFooterUI();
       vibrate();
@@ -2003,7 +2003,7 @@ function confirmBatchAddTracksToPlaylist() {
   const pl = ymsPlaylists.find(p => p.id === batchAddTargetPlaylistId);
   if (!pl) return;
   if (!batchAddSelectedKeys.size) {
-    showToast('Hãy chọn ít nhất 1 bài hát');
+    showToast('Chọn ít nhất 1 bài');
     return;
   }
 
@@ -2028,7 +2028,7 @@ function confirmBatchAddTracksToPlaylist() {
   if (typeof UnifiedPlaybackController !== 'undefined') UnifiedPlaybackController.syncPlaylistQueueUpdate(pl.id, pl.items);
   if (typeof closeAllOverlays === 'function') closeAllOverlays();
   if (currentLibCategory === 'playlists' && typeof renderLibraryView === 'function') renderLibraryView();
-  showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Các bài đã có sẵn trong "${pl.name}"`);
+  showToast(addedCount > 0 ? `Đã thêm ${addedCount} bài vào "${pl.name}"` : `Đã có trong "${pl.name}"`);
   vibrate();
 }
 
@@ -2076,14 +2076,14 @@ function buildPlaylistTrackRowEl(pl, item, origIdx, qState, isAppPlaying, kw, lo
     : `${origIdx + 1}`;
 
   row.innerHTML = `
-    <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}">${isSelected ? '✓' : ''}</span>
+    <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}"></span>
     <span class="pa-pl-track-num">${numHtml}</span>
-    <img class="pa-pl-track-thumb" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+    <img class="pa-pl-track-thumb" src="${escapeHtml(art)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
     <div class="pa-pl-track-meta">
       <span class="pa-pl-track-title">${escapeHtml(item.title)}</span>
       <span class="pa-pl-track-sub">${escapeHtml(metaParts.join(' · '))}</span>
     </div>
-    <button type="button" class="pa-pl-track-more" onclick="openPlaylistTrackContextSheet('${escapeHtml(pl.id)}', ${origIdx}, event)" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">⋮</button>
+    <button type="button" class="pa-pl-track-more" onclick="openPlaylistTrackContextSheet('${escapeHtml(pl.id)}', ${origIdx}, event)" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">${ymsIcon('moreVertical', 18)}</button>
     <span class="pa-drag-handle" title="Giữ và kéo để sắp xếp" aria-label="Kéo để sắp xếp">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h16v2H4V9zm0 4h16v2H4v-2z"/></svg>
     </span>
@@ -2106,9 +2106,9 @@ function buildPlaylistTrackRowEl(pl, item, origIdx, qState, isAppPlaying, kw, lo
     }, 430);
   });
   const clearLp = () => { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } };
-  row.addEventListener('pointerup', clearLp);
-  row.addEventListener('pointercancel', clearLp);
-  row.addEventListener('pointermove', clearLp);
+  row.addEventListener('pointerup', clearLp, { passive: true });
+  row.addEventListener('pointercancel', clearLp, { passive: true });
+  row.addEventListener('pointermove', clearLp, { passive: true });
 
   row.onclick = (ev) => {
     if (longPressed) { longPressed = false; return; }
@@ -2135,31 +2135,37 @@ function ensurePlaylistLazyScrollListener() {
   const libTab = document.getElementById('tab-folders');
   if (!libTab || libTab.dataset.plLazyBound === '1') return;
   libTab.dataset.plLazyBound = '1';
+  let plScrollRafPending = false;
   libTab.addEventListener('scroll', () => {
-    if (currentLibCategory !== 'playlists' || !activePlaylistDetailId) return;
-    const kw = (document.getElementById('search-input')?.value || '').trim();
-    if (kw) return;
-    const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
-    if (!pl || playlistDetailRenderLimit >= pl.items.length) return;
-    if (libTab.scrollTop + libTab.clientHeight < libTab.scrollHeight - 240) return;
+    if (plScrollRafPending) return;
+    plScrollRafPending = true;
+    requestAnimationFrame(() => {
+      plScrollRafPending = false;
+      if (currentLibCategory !== 'playlists' || !activePlaylistDetailId) return;
+      const kw = (document.getElementById('search-input')?.value || '').trim();
+      if (kw) return;
+      const pl = ymsPlaylists.find(p => p.id === activePlaylistDetailId);
+      if (!pl || playlistDetailRenderLimit >= pl.items.length) return;
+      if (libTab.scrollTop + libTab.clientHeight < libTab.scrollHeight - 240) return;
 
-    const listEl = document.getElementById('pa-pl-track-list');
-    if (!listEl) return;
-    const prevLimit = playlistDetailRenderLimit;
-    playlistDetailRenderLimit = Math.min(pl.items.length, prevLimit + 80);
-    const qState = UnifiedPlaybackController.getQueueState();
-    const isAppPlaying = (typeof isAppPlayingNow === 'function') ? isAppPlayingNow() : false;
-    const lookup = buildPlaylistSongLookup();
-    const frag = document.createDocumentFragment();
-    for (let i = prevLimit; i < playlistDetailRenderLimit; i++) {
-      frag.appendChild(buildPlaylistTrackRowEl(pl, pl.items[i], i, qState, isAppPlaying, '', lookup));
-    }
-    listEl.appendChild(frag);
-    const moreBtn = document.getElementById('pa-pl-load-more-btn');
-    if (moreBtn) {
-      if (playlistDetailRenderLimit >= pl.items.length) moreBtn.remove();
-      else moreBtn.innerText = `Hiển thị thêm (${pl.items.length - playlistDetailRenderLimit} bài còn lại)`;
-    }
+      const listEl = document.getElementById('pa-pl-track-list');
+      if (!listEl) return;
+      const prevLimit = playlistDetailRenderLimit;
+      playlistDetailRenderLimit = Math.min(pl.items.length, prevLimit + 80);
+      const qState = UnifiedPlaybackController.getQueueState();
+      const isAppPlaying = (typeof isAppPlayingNow === 'function') ? isAppPlayingNow() : false;
+      const lookup = buildPlaylistSongLookup();
+      const frag = document.createDocumentFragment();
+      for (let i = prevLimit; i < playlistDetailRenderLimit; i++) {
+        frag.appendChild(buildPlaylistTrackRowEl(pl, pl.items[i], i, qState, isAppPlaying, '', lookup));
+      }
+      listEl.appendChild(frag);
+      const moreBtn = document.getElementById('pa-pl-load-more-btn');
+      if (moreBtn) {
+        if (playlistDetailRenderLimit >= pl.items.length) moreBtn.remove();
+        else moreBtn.innerText = `Hiển thị thêm (${pl.items.length - playlistDetailRenderLimit} bài còn lại)`;
+      }
+    });
   }, { passive: true });
 }
 
@@ -2256,7 +2262,7 @@ renderLibraryView = function(expandAll = false) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           <span>Playlist</span>
         </button>
-        <span class="pa-fav-pin-badge">★ Ghim đầu danh sách</span>
+        <span class="pa-fav-pin-badge">${ymsIcon('star', 11)} Ghim đầu danh sách</span>
       `;
       wrap.appendChild(backBar);
 
@@ -2303,9 +2309,9 @@ renderLibraryView = function(expandAll = false) {
         const emptyBox = document.createElement('div');
         emptyBox.className = 'pa-pl-empty-state';
         emptyBox.innerHTML = `
-          <div class="pa-pl-empty-icon">♥</div>
-          <div class="pa-pl-empty-title">Chưa có bài hát yêu thích</div>
-          <div class="pa-pl-empty-desc">Chạm biểu tượng ♥ ở trình phát hoặc menu bài hát để ghim vào danh sách này.</div>
+          <div class="pa-pl-empty-icon">${ymsIcon('heart', 28)}</div>
+          <div class="pa-pl-empty-title">Chưa có bài yêu thích</div>
+          <div class="pa-pl-empty-desc">Chạm ${ymsIcon('heart', 12)} để lưu bài tại đây.</div>
         `;
         wrap.appendChild(emptyBox);
         box.innerHTML = '';
@@ -2317,7 +2323,7 @@ renderLibraryView = function(expandAll = false) {
       if (!favSnap.filteredLocal.length && !favSnap.filteredYt.length) {
         const noMatch = document.createElement('div');
         noMatch.style.cssText = 'text-align:center; padding:28px 16px; color:var(--outline); font-size:13px;';
-        noMatch.innerText = 'Không tìm thấy bài hát yêu thích phù hợp.';
+        noMatch.innerText = 'Không tìm thấy bài phù hợp';
         wrap.appendChild(noMatch);
         box.innerHTML = '';
         box.appendChild(wrap);
@@ -2340,13 +2346,13 @@ renderLibraryView = function(expandAll = false) {
         row.setAttribute('data-firstchar', firstChar);
         row.innerHTML = `
           <span class="pa-pl-track-num">${isCurrent ? `<div class="eq-wave ${isAppPlaying ? 'playing' : ''}" style="display:flex; justify-content:center;"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>` : `${idx + 1}`}</span>
-          <img class="pa-pl-track-thumb" src="${escapeHtml(song.coverUrl || defaultSvgCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img class="pa-pl-track-thumb" src="${escapeHtml(song.coverUrl || defaultSvgCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
           <div class="pa-pl-track-meta">
             <span class="pa-pl-track-title">${escapeHtml(song.title)}</span>
             <span class="pa-pl-track-sub">${escapeHtml(spec)} · ${escapeHtml(song.artist || 'Nghệ sĩ chưa biết')}${durLabel}</span>
           </div>
-          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">♥</button>
-          <button type="button" class="pa-pl-track-more" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">⋮</button>
+          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">${ymsIcon('heart', 16)}</button>
+          <button type="button" class="pa-pl-track-more" title="Tùy chọn bài hát" aria-label="Tùy chọn bài hát">${ymsIcon('moreVertical', 18)}</button>
         `;
         const imgEl = row.querySelector('.pa-pl-track-thumb');
         if (imgEl && typeof bindSongCoverImg === 'function') bindSongCoverImg(imgEl, song);
@@ -2373,12 +2379,12 @@ renderLibraryView = function(expandAll = false) {
         row.setAttribute('data-firstchar', firstChar);
         row.innerHTML = `
           <span class="pa-pl-track-num">${rowNum + 1}</span>
-          <img class="pa-pl-track-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src=defaultSvgCover;">
+          <img class="pa-pl-track-thumb" src="${escapeHtml(it.thumbnail || defaultSvgCover)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=defaultSvgCover;">
           <div class="pa-pl-track-meta">
             <span class="pa-pl-track-title">${escapeHtml(it.title)}</span>
             <span class="pa-pl-track-sub"><span class="source-badge yt">YT</span> ${escapeHtml(it.channelTitle || it.artist || 'YouTube')}${durLabel}</span>
           </div>
-          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">♥</button>
+          <button type="button" class="pa-pl-track-more pa-fav-heart-btn" title="Bỏ yêu thích" aria-label="Bỏ yêu thích">${ymsIcon('heart', 16)}</button>
         `;
         const heartBtn = row.querySelector('.pa-fav-heart-btn');
         if (heartBtn) heartBtn.onclick = (ev) => removeTrackFromFavoritesInView(`yt:${it.videoId}`, ev);
@@ -2431,8 +2437,7 @@ renderLibraryView = function(expandAll = false) {
           const cb = row.querySelector('.pa-pl-checkbox');
           if (cb) {
             cb.classList.toggle('checked', isSel);
-            const nextChk = isSel ? '✓' : '';
-            if (cb.innerText !== nextChk) cb.innerText = nextChk;
+            if (cb.textContent) cb.textContent = '';
           }
           const numEl = row.querySelector('.pa-pl-track-num');
           if (numEl) {
@@ -2527,8 +2532,8 @@ renderLibraryView = function(expandAll = false) {
           <div class="pa-pl-empty-icon">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
           </div>
-          <div class="pa-pl-empty-title">Playlist chưa có bài hát</div>
-          <div class="pa-pl-empty-desc">Thêm nhiều bài hát từ thư viện nhạc Local hoặc YouTube Music ngay.</div>
+          <div class="pa-pl-empty-title">Playlist trống</div>
+          <div class="pa-pl-empty-desc">Thêm bài từ Local hoặc YouTube.</div>
           <button type="button" class="pa-pl-create-btn" onclick="openPlaylistBatchAddModal('${escapeHtml(pl.id)}')">+ Thêm bài hát</button>
         `;
         wrap.appendChild(emptyBox);
@@ -2545,7 +2550,7 @@ renderLibraryView = function(expandAll = false) {
       if (!indexedItems.length) {
         const noMatch = document.createElement('div');
         noMatch.style.cssText = 'text-align:center; padding:28px 16px; color:var(--outline); font-size:13px;';
-        noMatch.innerText = 'Không tìm thấy bài hát phù hợp trong playlist này.';
+        noMatch.innerText = 'Không tìm thấy bài phù hợp';
         wrap.appendChild(noMatch);
         box.innerHTML = '';
         box.appendChild(wrap);
@@ -2658,8 +2663,7 @@ renderLibraryView = function(expandAll = false) {
         const chk = card.querySelector('.pa-pl-checkbox, .pa-pl-grid-check');
         if (chk) {
           chk.classList.toggle('checked', isSel);
-          const nextTxt = isSel ? '✓' : '';
-          if (chk.textContent !== nextTxt) chk.textContent = nextTxt;
+          if (chk.textContent) chk.textContent = '';
         }
       }
       updateUnifiedMultiSelectBarUI();
@@ -2769,7 +2773,7 @@ renderLibraryView = function(expandAll = false) {
       card.style.setProperty('--stagger-i', idx);
 
       if (playlistViewMode === 'grid') {
-        const overlayHtml = `<span class="pa-pl-grid-check ${isSelected ? 'checked' : ''}">${isSelected ? '✓' : ''}</span>`;
+        const overlayHtml = `<span class="pa-pl-grid-check ${isSelected ? 'checked' : ''}"></span>`;
         card.innerHTML = `
           ${buildPlaylistMosaicHtml(pl, '', overlayHtml, lookup)}
           <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:2px;">
@@ -2777,18 +2781,18 @@ renderLibraryView = function(expandAll = false) {
               <div class="pa-pl-name" style="${isCurrentPl ? 'color:var(--primary);' : ''}">${escapeHtml(pl.name)}</div>
               <div class="pa-pl-sub-secondary">${escapeHtml(metaParts.join(' · '))}</div>
             </div>
-            <button type="button" class="pa-pl-more-btn" style="width:32px; height:36px; font-size:16px;" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">⋮</button>
+            <button type="button" class="pa-pl-more-btn" style="width:32px; height:36px;" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">${ymsIcon('moreVertical', 18)}</button>
           </div>
         `;
       } else {
         card.innerHTML = `
-          <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}">${isSelected ? '✓' : ''}</span>
+          <span class="pa-pl-checkbox ${isSelected ? 'checked' : ''}"></span>
           ${buildPlaylistMosaicHtml(pl, '', '', lookup)}
           <div class="pa-pl-info">
             <div class="pa-pl-name" style="${isCurrentPl ? 'color:var(--primary);' : ''}">${escapeHtml(pl.name)}</div>
             <div class="pa-pl-sub-secondary">${escapeHtml(metaParts.join(' · '))}</div>
           </div>
-          <button type="button" class="pa-pl-more-btn" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">⋮</button>
+          <button type="button" class="pa-pl-more-btn" onclick="openPlaylistContextSheet('${escapeHtml(pl.id)}', event)" title="Tùy chọn" aria-label="Tùy chọn">${ymsIcon('moreVertical', 18)}</button>
         `;
       }
 
@@ -2840,8 +2844,8 @@ renderLibraryView = function(expandAll = false) {
       emptyHero.className = 'pa-pl-empty-state';
       emptyHero.style.marginTop = '12px';
       emptyHero.innerHTML = `
-        <div class="pa-pl-empty-title">Chưa có playlist tự tạo</div>
-        <div class="pa-pl-empty-desc">Tạo playlist riêng để lưu trữ và phát nhanh nhạc Local hoặc YouTube Music.</div>
+        <div class="pa-pl-empty-title">Chưa có playlist</div>
+        <div class="pa-pl-empty-desc">Tạo playlist để lưu nhạc Local và YouTube.</div>
         <button type="button" class="pa-pl-create-btn" style="margin-top:4px;" onclick="openPlaylistEditorModal(null)">+ Tạo playlist đầu tiên</button>
       `;
       hubWrap.appendChild(emptyHero);

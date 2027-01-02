@@ -3389,7 +3389,7 @@ function renderQueueDrawer(showAll = false, preserveScroll = false) {
         `<div class="queue-swipe-bg" aria-hidden="true">${isCurrent ? 'Đang phát' : 'Xóa'}</div>` +
         `<div class="queue-item-row ${isCurrent ? 'active' : ''}${unplayable ? ' is-unplayable' : ''}" data-q-idx="${idx}"${unplayable ? ' style="opacity:0.55"' : ''}>` +
           `<div class="queue-item-main">` +
-            `<span class="queue-item-num" style="color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? '▶' : (idx + 1)}</span>` +
+            `<span class="queue-item-num" style="color:${isCurrent ? 'var(--primary)' : 'var(--outline)'};">${isCurrent ? ymsIcon('play', 11) : (idx + 1)}</span>` +
             `<img class="queue-item-thumb" src="${escapeHtml(coverUrl)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${safeDefaultCover}'" alt="">` +
             `<div class="queue-item-text">` +
               `<div class="queue-item-title" style="color:${isCurrent ? 'var(--primary)' : 'var(--on-surface)'};">${escapeHtml(title)}</div>` +

@@ -170,12 +170,12 @@ function initWebViewSettingsDiagnostics() {
 
   if (badge) {
     if (bridge) {
-      badge.innerText = '● Android Bridge Đã Kết Nối';
+      badge.innerHTML = `${ymsDot('solid')} Android Bridge Đã Kết Nối`;
       badge.classList.add('connected');
     } else if (isWebView) {
-      badge.innerText = '● Android WebView';
+      badge.innerHTML = `${ymsDot('solid')} Android WebView`;
     } else {
-      badge.innerText = '● WebView / PWA Mode';
+      badge.innerHTML = `${ymsDot('solid')} WebView / PWA Mode`;
     }
   }
   if (info) {
@@ -810,7 +810,7 @@ var YMSSettings = (() => {
       btn.className = 'sheet-item';
       btn.style.cssText = 'width:100%; border:none; background:transparent; justify-content:space-between; min-height:48px; text-align:left;';
       if (isSelected) btn.style.color = 'var(--primary)';
-      btn.innerHTML = `<span>${escapeHtml(opt.label)}</span><span style="font-weight:800; color:var(--primary);">${isSelected ? '✓' : ''}</span>`;
+      btn.innerHTML = `<span>${escapeHtml(opt.label)}</span><span style="display:inline-flex; align-items:center; color:var(--primary);">${isSelected ? ymsIcon('check', 15) : ''}</span>`;
       btn.onclick = () => {
         if (typeof closeAllOverlays === 'function') closeAllOverlays();
         if (typeof onSelect === 'function') onSelect(opt.val);

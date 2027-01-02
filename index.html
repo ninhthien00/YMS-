@@ -68,11 +68,11 @@
   <div class="alpha-float-bubble" id="alpha-bubble">A</div>
 
   <div class="app-container" id="app-container">
-        <canvas id="visualizer-canvas" class="visualizer-canvas" width="360" height="124"></canvas>
+        <canvas id="visualizer-canvas" class="visualizer-canvas" width="360" height="196"></canvas>
 
     <!-- POLICY-COMPLIANT VISIBLE YOUTUBE EMBEDDED PLAYER DOCK -->
     <div id="yt-player-dock" class="yt-player-dock">
-      <button type="button" class="yt-pip-expand-chip" data-action="confirmYouTubeInteractiveFrame">▶ Chạm để phát</button>
+      <button type="button" class="yt-pip-expand-chip" data-action="confirmYouTubeInteractiveFrame"><svg class="yms-ico" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/></svg> Chạm để phát</button>
       <div id="yt-iframe-target"></div>
     </div>
 
@@ -80,7 +80,7 @@
     <div id="tab-player" class="tab-content active">
       <div class="now-playing-header">
         <span>YMS HYBRID</span>
-        <span id="net-status-badge" class="glass-pill-badge" style="color: var(--primary);">● ONLINE</span>
+        <span id="net-status-badge" class="glass-pill-badge" style="color: var(--primary);"><span class="yms-dot" aria-hidden="true"></span> ONLINE</span>
         <span id="playing-status-badge" data-i18n="ready">Tạm dừng</span>
       </div>
 
@@ -289,9 +289,9 @@
           <span id="lrc-mode-pill-label">Lời thường</span>
         </button>
         <div class="lrc-font-stepper" role="group" aria-label="Cỡ chữ lời">
-          <button type="button" class="lrc-font-btn" data-action="changeFontSize" data-param="-2" data-vibrate="1" title="Giảm cỡ chữ" aria-label="Giảm cỡ chữ">A−</button>
+          <button type="button" class="lrc-font-btn" data-action="changeFontSize" data-param="-2" data-vibrate="1" title="Giảm cỡ chữ" aria-label="Giảm cỡ chữ">A<svg class="yms-ico" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
           <span id="font-size-val" class="lrc-font-val">20px</span>
-          <button type="button" class="lrc-font-btn" data-action="changeFontSize" data-param="2" data-vibrate="1" title="Tăng cỡ chữ" aria-label="Tăng cỡ chữ">A+</button>
+          <button type="button" class="lrc-font-btn" data-action="changeFontSize" data-param="2" data-vibrate="1" title="Tăng cỡ chữ" aria-label="Tăng cỡ chữ">A<svg class="yms-ico" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
         </div>
         <button type="button" id="btn-word-sync-chip" class="btn-lrc-chip btn-lrc-word-chip active" data-action="toggleWordSyncButton" data-vibrate="1" aria-pressed="true" aria-haspopup="menu" aria-expanded="false" title="Chạm: Word / Line • Nhấn giữ: chọn Từng từ / Từng chữ cái" aria-label="Chuyển chạy theo từng chữ hoặc từng dòng, nhấn giữ để chọn kiểu">
           <span class="lrc-ws-svg-wrap" aria-hidden="true">
@@ -317,7 +317,7 @@
           <div id="lyrics-track" class="lyrics-gpu-track"><div class="lrc-line-card lyric-line active" style="top:38%;transform:translate3d(0,-50%,0);opacity:1;"><div class="lrc-line">Chưa có lời bài hát</div></div></div>
         </div>
         <button type="button" id="btn-resync-lyrics" class="lrc-resync-pill" data-action="resumeAutoScroll">
-          <span>●</span> Đồng bộ lời
+          <span class="yms-dot" aria-hidden="true"></span> Đồng bộ lời
         </button>
       </div>
     </div>
@@ -371,7 +371,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><line x1="20" y1="20" x2="16.4" y2="16.4"/></svg>
         </span>
         <input type="text" id="search-input" class="search-bar" placeholder="Tìm bài, nghệ sĩ, album..." data-input-action="debouncedFilterSongs">
-        <button type="button" id="btn-lib-search-clear" class="pa-search-clear" data-action="clearLibrarySearch" data-param="false" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">✕</button>
+        <button type="button" id="btn-lib-search-clear" class="pa-search-clear" data-action="clearLibrarySearch" data-param="false" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm"><svg class="yms-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
 
       <div class="lib-nav-pills" id="lib-nav-pills">
@@ -406,7 +406,7 @@
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"></circle><line x1="20" y1="20" x2="16.4" y2="16.4"></line></svg>
             </span>
             <input type="search" id="settings-search-input" class="settings-search-input" placeholder="Tìm cài đặt..." aria-label="Tìm cài đặt" data-input-action="settingsSearchInput" data-esc-action="settingsSearchClearBlur">
-            <button type="button" id="settings-search-clear" class="settings-search-clear" aria-label="Xóa tìm kiếm" data-action="settingsClearSearch">✕</button>
+            <button type="button" id="settings-search-clear" class="settings-search-clear" aria-label="Xóa tìm kiếm" data-action="settingsClearSearch"><svg class="yms-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
           </div>
 
           <!-- REAL-TIME SEARCH RESULTS -->
@@ -1255,8 +1255,8 @@
                   <div class="set-row-sub"></div>
                 </div>
                 <div class="set-action-pair">
-                  <button type="button" class="btn-tool active" data-action="exportYmsBackupJson">↓ Xuất JSON</button>
-                  <button type="button" class="btn-tool" data-action="triggerClickTarget" data-param="wv-backup-import-input">↑ Khôi phục</button>
+                  <button type="button" class="btn-tool active" data-action="exportYmsBackupJson"><svg class="yms-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="6 13 12 19 18 13"/></svg> Xuất JSON</button>
+                  <button type="button" class="btn-tool" data-action="triggerClickTarget" data-param="wv-backup-import-input"><svg class="yms-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg> Khôi phục</button>
                 </div>
                 <input type="file" id="wv-backup-import-input" accept=".json,application/json" style="display:none;" data-change-action="importYmsBackupJson">
               </div>
@@ -1286,7 +1286,7 @@
               <div class="set-row set-progressive-hidden" id="set-row-wv-bridge" hidden>
                 <div class="set-row-head-inline">
                   <span class="setting-label">Developer Mode · WebView Bridge</span>
-                  <span id="wv-bridge-badge" class="wv-status-pill">● WebView / PWA</span>
+                  <span id="wv-bridge-badge" class="wv-status-pill"><span class="yms-dot" aria-hidden="true"></span> WebView / PWA</span>
                 </div>
                 <div id="wv-runtime-info" class="set-row-sub">Đang kiểm tra...</div>
                 <div class="set-action-pair">
@@ -1348,7 +1348,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
         </span>
         <input type="search" id="yt-search-input" class="yt-search-input" enterkeyhint="search" placeholder="Tìm nhạc hoặc dán link..." data-focus-action="ytSearchEnterMode" data-input-action="ytSearchInput" data-enter-action="ytSearchEnterSubmit" data-esc-action="ytSearchEscExit">
-        <button type="button" id="yt-clear-btn" class="yt-clear-btn" data-action="clearYouTubeSearch" title="Xóa hoặc đóng tìm kiếm" aria-label="Xóa hoặc đóng tìm kiếm">✕</button>
+        <button type="button" id="yt-clear-btn" class="yt-clear-btn" data-action="clearYouTubeSearch" title="Xóa hoặc đóng tìm kiếm" aria-label="Xóa hoặc đóng tìm kiếm"><svg class="yms-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
 
       <div class="yt-chips-row yt-history-strip" id="yt-history-chips" style="display:none;"></div>
@@ -1605,10 +1605,10 @@
     <div class="lq-section">
       <div class="lq-row-head">
         <span class="lq-label">Độ trễ đồng bộ</span>
-        <button type="button" class="lq-reset-btn" data-action="resetOffset" title="Đặt lại độ trễ">↺ Đặt lại</button>
+        <button type="button" class="lq-reset-btn" data-action="resetOffset" title="Đặt lại độ trễ"><svg class="yms-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg> Đặt lại</button>
       </div>
       <div class="lq-stepper">
-        <button type="button" class="lq-step-btn" data-action="adjustOffset" data-param="-0.5" title="Lùi lời 0.5s" aria-label="Lùi lời 0.5 giây">−0.5s</button>
+        <button type="button" class="lq-step-btn" data-action="adjustOffset" data-param="-0.5" title="Lùi lời 0.5s" aria-label="Lùi lời 0.5 giây"><svg class="yms-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>0.5s</button>
         <span id="offset-val" class="lq-value">0.0s</span>
         <button type="button" class="lq-step-btn" data-action="adjustOffset" data-param="0.5" title="Tiến lời 0.5s" aria-label="Tiến lời 0.5 giây">+0.5s</button>
       </div>
@@ -1659,15 +1659,15 @@
     <div class="sheet-drag-handle"></div>
     <div style="font-size:16px; font-weight:800; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="sheet-song-title">Tên bài hát</div>
     <div id="sheet-song-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
-    <div class="sheet-item" data-action="sheetPlayNext">▶ Phát ngay</div>
-    <div class="sheet-item" data-action="sheetEnqueueNext">⏭ Phát tiếp theo</div>
-    <div class="sheet-item" data-action="sheetEnqueueLast">➕ Thêm vào hàng đợi</div>
-    <div class="sheet-item" data-action="sheetToggleFav">♥ Yêu thích / Bỏ yêu thích</div>
-    <div class="sheet-item" data-action="sheetAddToPlaylist">📁 Thêm vào Playlist YMS</div>
-    <div class="sheet-item" data-action="openMetadataEditor">✎ Sửa thông tin bài hát</div>
-    <div class="sheet-item" data-action="sheetViewLyrics">📝 Xem lời bài hát</div>
-    <div class="sheet-item" data-action="sheetViewInfo">ℹ Chi tiết tệp</div>
-    <div class="sheet-item danger" data-action="sheetRemoveFromLibrary">🗑 Xóa khỏi thư viện</div>
+    <div class="sheet-item" data-action="sheetPlayNext"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/></svg>Phát ngay</div>
+    <div class="sheet-item" data-action="sheetEnqueueNext"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>Phát tiếp theo</div>
+    <div class="sheet-item" data-action="sheetEnqueueLast"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12"/><path d="M3 12h9"/><path d="M3 18h9"/><path d="M18 11v8"/><path d="M14 15h8"/></svg>Thêm vào hàng đợi</div>
+    <div class="sheet-item" data-action="sheetToggleFav"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.6l-1.45-1.32C5.4 14.66 2 11.58 2 7.85 2 4.86 4.34 2.5 7.3 2.5c1.69 0 3.31.8 4.7 2.13 1.39-1.33 3.01-2.13 4.7-2.13 2.96 0 5.3 2.36 5.3 5.35 0 3.73-3.4 6.81-8.55 11.43L12 20.6z"/></svg>Yêu thích / Bỏ yêu thích</div>
+    <div class="sheet-item" data-action="sheetAddToPlaylist"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><line x1="12" y1="10.5" x2="12" y2="16.5"/><line x1="9" y1="13.5" x2="15" y2="13.5"/></svg>Thêm vào Playlist YMS</div>
+    <div class="sheet-item" data-action="openMetadataEditor"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>Sửa thông tin bài hát</div>
+    <div class="sheet-item" data-action="sheetViewLyrics"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>Xem lời bài hát</div>
+    <div class="sheet-item" data-action="sheetViewInfo"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><line x1="12" y1="16" x2="12" y2="12"/><circle cx="12" cy="8.2" r="0.8" fill="currentColor" stroke="none"/></svg>Chi tiết tệp</div>
+    <div class="sheet-item danger" data-action="sheetRemoveFromLibrary"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>Xóa khỏi thư viện</div>
   </div>
 
   <!-- METADATA EDITOR MODAL -->
@@ -1719,7 +1719,7 @@
     <div class="sheet-drag-handle"></div>
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
       <div style="font-size:16px; font-weight:800;">Tài khoản Google</div>
-      <button type="button" class="btn-tool" style="min-width:38px; min-height:38px; padding:0 10px;" data-action="closeYouTubeAccountSheet" aria-label="Đóng">✕</button>
+      <button type="button" class="btn-tool" style="min-width:38px; min-height:38px; padding:0 10px;" data-action="closeYouTubeAccountSheet" aria-label="Đóng"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
 
     <div class="yt-account-sheet-scroll">
@@ -1732,7 +1732,7 @@
           <div style="flex:1; min-width:0;">
             <div style="display:flex; flex-direction:column; gap:2px;">
               <span id="yt-user-name" style="font-size:16px; font-weight:800; color:var(--on-surface);">Chưa kết nối tài khoản</span>
-              <span id="yt-account-status-badge" class="yt-status-line">● Chưa kết nối</span>
+              <span id="yt-account-status-badge" class="yt-status-line"><span class="yms-dot" aria-hidden="true"></span> Chưa kết nối</span>
             </div>
             <div id="yt-user-email" style="font-size:12px; color:var(--outline); word-break:break-all; margin-top:4px;">Đăng nhập Google để đồng bộ kênh &amp; playlist cá nhân</div>
             <div id="yt-channel-summary" style="font-size:12px; color:var(--primary); font-weight:700; margin-top:4px; display:none;"></div>
@@ -1751,8 +1751,8 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"></path></svg>
             <span>Đăng nhập Google</span>
           </button>
-          <button type="button" id="btn-yt-account-sync-now" class="btn-tool active" style="display:none; flex:1 1 140px; min-height:44px; padding:10px 12px;" data-action="syncYouTubeAccountNow">↻ Đồng bộ ngay</button>
-          <button type="button" id="btn-yt-oauth-reconnect" class="btn-tool" style="display:none; flex:1 1 140px; min-height:44px; padding:10px 12px;" data-action="ytOAuthReconnect">↻ Kết nối lại</button>
+          <button type="button" id="btn-yt-account-sync-now" class="btn-tool active" style="display:none; flex:1 1 140px; min-height:44px; padding:10px 12px;" data-action="syncYouTubeAccountNow"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> Đồng bộ ngay</button>
+          <button type="button" id="btn-yt-oauth-reconnect" class="btn-tool" style="display:none; flex:1 1 140px; min-height:44px; padding:10px 12px;" data-action="ytOAuthReconnect"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> Kết nối lại</button>
           <button type="button" id="btn-yt-oauth-signout" class="btn-tool danger" style="display:none; flex:1 1 120px; min-height:44px; padding:10px 12px;" data-action="confirmYouTubeSignOutAction">Đăng xuất</button>
         </div>
       </div>
@@ -1837,23 +1837,23 @@
         <button type="button" id="pa-ms-select-all-btn" class="btn-tool" style="padding:5px 10px; font-size:11px;" data-action="toggleMultiSelectAll">Chọn tất cả</button>
         <span id="pa-ms-count-label" style="font-size:12px; font-weight:800; color:var(--primary);">Đã chọn 0</span>
       </div>
-      <button type="button" class="btn-tool" style="padding:5px 10px; font-size:11px;" data-action="exitAnyMultiSelectMode">✕ Xong</button>
+      <button type="button" class="btn-tool" style="padding:5px 10px; font-size:11px;" data-action="exitAnyMultiSelectMode"><svg class="yms-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Xong</button>
     </div>
     <div class="pa-ms-actions" id="pa-ms-actions-grid">
       <button type="button" class="pa-ms-btn" data-ms-action="play" data-action="handleMultiSelectAction" data-param="play">
-        <span style="font-size:13px;">▶</span><span>Phát</span>
+        <span aria-hidden="true"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/></svg></span><span>Phát</span>
       </button>
       <button type="button" class="pa-ms-btn" data-ms-action="queue" data-action="handleMultiSelectAction" data-param="queue">
-        <span style="font-size:13px;">➕</span><span>Hàng đợi</span>
+        <span aria-hidden="true"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12"/><path d="M3 12h9"/><path d="M3 18h9"/><path d="M18 11v8"/><path d="M14 15h8"/></svg></span><span>Hàng đợi</span>
       </button>
       <button type="button" class="pa-ms-btn" data-ms-action="playlist" data-action="handleMultiSelectAction" data-param="playlist">
-        <span style="font-size:13px;">📁</span><span>Thêm PL</span>
+        <span aria-hidden="true"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><line x1="12" y1="10.5" x2="12" y2="16.5"/><line x1="9" y1="13.5" x2="15" y2="13.5"/></svg></span><span>Thêm PL</span>
       </button>
       <button type="button" class="pa-ms-btn" id="pa-ms-slot4-btn" data-ms-action="top" data-action="handleMultiSelectAction" data-param="slot4">
-        <span style="font-size:13px;" id="pa-ms-slot4-icon">↑</span><span id="pa-ms-slot4-lbl">Lên đầu</span>
+        <span id="pa-ms-slot4-icon" aria-hidden="true"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg></span><span id="pa-ms-slot4-lbl">Lên đầu</span>
       </button>
       <button type="button" class="pa-ms-btn danger" data-ms-action="delete" data-action="handleMultiSelectAction" data-param="delete">
-        <span style="font-size:13px;">🗑</span><span id="pa-ms-delete-lbl">Xóa</span>
+        <span aria-hidden="true"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></span><span id="pa-ms-delete-lbl">Xóa</span>
       </button>
     </div>
   </div>
@@ -1871,12 +1871,12 @@
     <div class="sheet-drag-handle"></div>
     <div id="pl-trk-ctx-title" style="font-size:16px; font-weight:800; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Tên bài hát</div>
     <div id="pl-trk-ctx-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Nghệ sĩ</div>
-    <div class="sheet-item" data-action="plTrackCtxAction" data-param="play">▶ Phát ngay</div>
-    <div class="sheet-item" data-action="plTrackCtxAction" data-param="play_next">⏭ Phát tiếp theo</div>
-    <div class="sheet-item" data-action="plTrackCtxAction" data-param="queue">➕ Thêm vào hàng đợi</div>
-    <div class="sheet-item" data-action="plTrackCtxAction" data-param="copy_to_pl">📁 Thêm vào Playlist khác</div>
-    <div class="sheet-item" data-action="plTrackCtxAction" data-param="move_top">↑ Đưa lên đầu Playlist</div>
-    <div class="sheet-item danger" data-action="plTrackCtxAction" data-param="remove">🗑 Xóa khỏi Playlist này</div>
+    <div class="sheet-item" data-action="plTrackCtxAction" data-param="play"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/></svg>Phát ngay</div>
+    <div class="sheet-item" data-action="plTrackCtxAction" data-param="play_next"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>Phát tiếp theo</div>
+    <div class="sheet-item" data-action="plTrackCtxAction" data-param="queue"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12"/><path d="M3 12h9"/><path d="M3 18h9"/><path d="M18 11v8"/><path d="M14 15h8"/></svg>Thêm vào hàng đợi</div>
+    <div class="sheet-item" data-action="plTrackCtxAction" data-param="copy_to_pl"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><line x1="12" y1="10.5" x2="12" y2="16.5"/><line x1="9" y1="13.5" x2="15" y2="13.5"/></svg>Thêm vào Playlist khác</div>
+    <div class="sheet-item" data-action="plTrackCtxAction" data-param="move_top"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg>Đưa lên đầu Playlist</div>
+    <div class="sheet-item danger" data-action="plTrackCtxAction" data-param="remove"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>Xóa khỏi Playlist này</div>
   </div>
 
   <!-- POWERAMP PLAYLIST CONTEXT BOTTOM SHEET -->
@@ -1884,14 +1884,14 @@
     <div class="sheet-drag-handle"></div>
     <div id="pl-ctx-title" style="font-size:16px; font-weight:800; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Tên Playlist</div>
     <div id="pl-ctx-sub" style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:10px;">0 bài hát</div>
-    <div class="sheet-item" data-action="plCtxAction" data-param="play">▶ Phát playlist từ đầu</div>
-    <div class="sheet-item" data-action="plCtxAction" data-param="shuffle">🔀 Phát ngẫu nhiên (Shuffle)</div>
-    <div class="sheet-item" data-action="plCtxAction" data-param="queue">➕ Thêm vào hàng đợi phát</div>
-    <div class="sheet-item" data-action="plCtxAction" data-param="add_tracks">+ Thêm nhiều bài hát</div>
-    <div class="sheet-item" data-action="plCtxAction" data-param="sort">⇅ Sắp xếp &amp; tùy chọn danh sách</div>
-    <div class="sheet-item" data-action="plCtxAction" data-param="edit">✎ Đổi tên &amp; ảnh bìa</div>
-    <div class="sheet-item" data-action="plCtxAction" data-param="duplicate">⧉ Nhân bản playlist</div>
-    <div class="sheet-item danger" data-action="plCtxAction" data-param="delete">🗑 Xóa playlist</div>
+    <div class="sheet-item" data-action="plCtxAction" data-param="play"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.53 4.35A1 1 0 0 0 8 5.2z"/></svg>Phát playlist từ đầu</div>
+    <div class="sheet-item" data-action="plCtxAction" data-param="shuffle"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>Phát ngẫu nhiên (Shuffle)</div>
+    <div class="sheet-item" data-action="plCtxAction" data-param="queue"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12"/><path d="M3 12h9"/><path d="M3 18h9"/><path d="M18 11v8"/><path d="M14 15h8"/></svg>Thêm vào hàng đợi phát</div>
+    <div class="sheet-item" data-action="plCtxAction" data-param="add_tracks"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Thêm nhiều bài hát</div>
+    <div class="sheet-item" data-action="plCtxAction" data-param="sort"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 15l-3 3-3-3" transform="translate(2 0)"/><path d="M4 18V6" transform="translate(2 0)"/><path d="M17 9l3-3 3 3" transform="translate(-3 0)"/><path d="M20 6v12" transform="translate(-3 0)"/></svg>Sắp xếp &amp; tùy chọn danh sách</div>
+    <div class="sheet-item" data-action="plCtxAction" data-param="edit"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>Đổi tên &amp; ảnh bìa</div>
+    <div class="sheet-item" data-action="plCtxAction" data-param="duplicate"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Nhân bản playlist</div>
+    <div class="sheet-item danger" data-action="plCtxAction" data-param="delete"><svg class="yms-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>Xóa playlist</div>
   </div>
 
   <!-- CREATE / EDIT / RENAME PLAYLIST BOTTOM SHEET -->
@@ -1926,7 +1926,7 @@
         <h3 style="margin:0; font-size:16.5px; font-weight:800;">Thêm nhiều bài hát</h3>
         <div id="pl-batch-target-sub" style="font-size:12px; color:var(--primary); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Playlist</div>
       </div>
-      <button type="button" class="btn-tool" style="min-width:40px; min-height:40px; padding:0 10px;" data-action="closeAllOverlays">✕</button>
+      <button type="button" class="btn-tool" style="min-width:40px; min-height:40px; padding:0 10px;" data-action="closeAllOverlays" aria-label="Đóng"><svg class="yms-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
 
     <input type="search" id="pl-batch-search" class="search-bar" style="min-height:44px; margin-bottom:8px;" placeholder="Tìm bài Local / YouTube..." data-input-action="renderPlaylistBatchAddList">
@@ -1935,7 +1935,7 @@
       <button type="button" class="yt-chip active" data-bfilter="all" data-action="setBatchAddFilter" data-param="all">Tất cả</button>
       <button type="button" class="yt-chip" data-bfilter="local" data-action="setBatchAddFilter" data-param="local">Nhạc Local</button>
       <button type="button" class="yt-chip" data-bfilter="youtube" data-action="setBatchAddFilter" data-param="youtube">YouTube</button>
-      <button type="button" class="yt-chip" data-bfilter="favs" data-action="setBatchAddFilter" data-param="favs">Yêu thích ♥</button>
+      <button type="button" class="yt-chip" data-bfilter="favs" data-action="setBatchAddFilter" data-param="favs">Yêu thích <svg class="yms-ico" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.6l-1.45-1.32C5.4 14.66 2 11.58 2 7.85 2 4.86 4.34 2.5 7.3 2.5c1.69 0 3.31.8 4.7 2.13 1.39-1.33 3.01-2.13 4.7-2.13 2.96 0 5.3 2.36 5.3 5.35 0 3.73-3.4 6.81-8.55 11.43L12 20.6z"/></svg></button>
     </div>
 
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:12px;">

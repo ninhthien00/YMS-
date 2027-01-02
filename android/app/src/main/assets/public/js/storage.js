@@ -374,11 +374,11 @@
       var perm = await root.currentDirHandle.requestPermission({ mode: 'read' });
       if (perm === 'granted') {
         if (typeof root.setLibraryPermissionWarning === 'function') root.setLibraryPermissionWarning(false);
-        root.showToast('Đã khôi phục quyền truy cập thư mục');
+        root.showToast('Đã khôi phục quyền');
         if (typeof root.rescanLibraryIncremental === 'function') root.rescanLibraryIncremental();
       }
     } catch (e) {
-      root.showToast('Hãy chọn lại thư mục nhạc');
+      root.showToast('Chọn lại thư mục nhạc');
     }
   };
 
@@ -516,11 +516,11 @@
     var missingKeys = root.allSongs.filter(function (s) { return s && s.missing; }).map(function (s) { return s.key; });
     if (!missingKeys.length) {
       root.updateMissingFilesBanner();
-      root.showToast('Không có bài hát lỗi nào cần dọn dẹp');
+      root.showToast('Không có bài lỗi');
       return;
     }
     var n = root.deleteLibrarySongsByKeys(missingKeys);
-    root.showToast('Đã dọn ' + n + ' bài hát bị mất đường dẫn khỏi thư viện');
+    root.showToast('Đã dọn ' + n + ' bài lỗi');
     root.vibrate();
   };
 
@@ -1020,10 +1020,10 @@
       if (typeof root.writeBlobToChosenLocation === 'function') {
         await root.writeBlobToChosenLocation(blob, 'yms-music-backup-' + dateTag + '.json', 'application/json');
       }
-      root.showToast('Đã xuất tệp sao lưu dữ liệu YMS (.json)');
+      root.showToast('Đã xuất JSON');
       root.vibrate();
     } catch (e) {
-      root.showToast('Không thể xuất sao lưu dữ liệu');
+      root.showToast('Lỗi xuất sao lưu');
     }
   };
 
@@ -1145,10 +1145,10 @@
       if (typeof root.YouTubeLibraryModule !== 'undefined' && typeof root.YouTubeLibraryModule.refreshActiveHighlights === 'function') {
         root.YouTubeLibraryModule.refreshActiveHighlights();
       }
-      root.showToast('Đã khôi phục dữ liệu thành công!');
+      root.showToast('Đã khôi phục');
       root.vibrate();
     } catch (e) {
-      root.showToast('Tệp sao lưu JSON không hợp lệ');
+      root.showToast('File JSON không hợp lệ');
     } finally {
       var inp = document.getElementById('wv-backup-import-input');
       if (inp) inp.value = '';

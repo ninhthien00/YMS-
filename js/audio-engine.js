@@ -1935,8 +1935,8 @@ var UnifiedPlaybackController = (() => {
     loadBestYouTubeCoverImage(track, activeToken);
 
     const specBadge = document.getElementById('audio-spec-badge');
-    if (specBadge && specBadge.innerText !== 'YOUTUBE MUSIC • POWERAMP STREAM') {
-      specBadge.innerText = 'YOUTUBE MUSIC • POWERAMP STREAM';
+    if (specBadge && specBadge.innerText !== 'YOUTUBE MUSIC') {
+      specBadge.innerText = 'YOUTUBE MUSIC';
     }
     const explicitRestorePos = (opts && typeof opts.restoredPosition === 'number') ? opts.restoredPosition : null;
     const resumePos = explicitRestorePos !== null
